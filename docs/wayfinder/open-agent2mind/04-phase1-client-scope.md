@@ -1,6 +1,6 @@
 # Phase-1 desktop client scope and workstation target
 
-Type: `wayfinder:grilling` · Status: open · Assignee: — · Blocked by: [gpui-kit fit](02-gpui-kit-fit.md), [API inventory](03-agent2mind-api-inventory.md)
+Type: `wayfinder:grilling` · Status: open · Assignee: claude · Blocked by: [gpui-kit fit](02-gpui-kit-fit.md), [API inventory](03-agent2mind-api-inventory.md)
 Map: [open-agent2mind](MAP.md)
 
 ## Question
