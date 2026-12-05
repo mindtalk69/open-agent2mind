@@ -9,3 +9,5 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-06 | codebuddy | review & second opinion | docs/reviews/oa2m-phase1-wave1-codebuddy.md | merged (1441995) | R1 review of T0-T3: reject, 4 blocking (redirects, SSE idle hang, no polling after body failures, ResyncNeeded unhandled), 3 should-fix
 2026-12-06 | claude | orchestrator | crates/a2m-api/src/live.rs (+ mechanical a2m-model) | merged (f212ae2) | R1 W1-06: presence-aware Patch.coordination
 2026-12-06 | codex | core implementation | crates/a2m-client/{src/lib.rs,src/live.rs,Cargo.toml} | dispatched | T1-fix for W1-01..05; ResyncHandle API defined by orchestrator; JEV accept 0.96
+2026-12-06 | codex | core implementation | crates/a2m-client/{src/lib.rs,src/live.rs,Cargo.toml} | merged (63e89fb) | T1-fix W1-01..05; 26 tests; codebuddy gate review accept (report gitignored -> 0 commits -> Hermes "failed"; fixed .gitignore 7f60018, accepted via review ref)
+2026-12-06 | pi | tests & CI | crates/a2m-client/tests/sse.rs, Cargo.toml | dispatched | T7 rev 2: new live() signature + resync test; depends on T1-fix; first pi run after binding fix
