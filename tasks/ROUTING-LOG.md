@@ -6,3 +6,6 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-06 | codex | core implementation | crates/a2m-client/** | merged (3cad9da) | T1, 19 tests; preferred copilot (lane unverified); JEV unsure-policy; gate accept after Files glob expanded
 2026-12-06 | codex | core implementation | crates/a2m-model/** | merged (ab93f4e) | T2, 18 tests; preferred omp (lane unverified); orchestrator override of JEV escalate; nit: patch does not reset stale
 2026-12-06 | pi | tests & CI | .github/workflows/ci.yml | blocked (3 attempts, 0 commits) | T3: (1) lane pin grok-4.7 vs azure/grok-4.7, re-verified; (2) supervisor PATH lacked ~/.local/bin + nvm bin, fixed in env.sh; (3) provider binding azure-foundry passes --model grok-4.7, ambiguous in pi
+2026-12-06 | codebuddy | review & second opinion | docs/reviews/oa2m-phase1-wave1-codebuddy.md | merged (1441995) | R1 review of T0-T3: reject, 4 blocking (redirects, SSE idle hang, no polling after body failures, ResyncNeeded unhandled), 3 should-fix
+2026-12-06 | claude | orchestrator | crates/a2m-api/src/live.rs (+ mechanical a2m-model) | merged (f212ae2) | R1 W1-06: presence-aware Patch.coordination
+2026-12-06 | codex | core implementation | crates/a2m-client/{src/lib.rs,src/live.rs,Cargo.toml} | dispatched | T1-fix for W1-01..05; ResyncHandle API defined by orchestrator; JEV accept 0.96
