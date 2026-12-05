@@ -1,0 +1,50 @@
+# Map: open-agent2mind
+
+Label: `wayfinder:map` · Tracker: local markdown (this folder). Tickets are the `NN-*.md` files
+beside this one; each carries `Type`, `Status`, `Assignee` (the claim) and `Blocked by`. The
+**frontier** is every ticket with `Status: open`, no `Assignee`, and every `Blocked by` ticket closed.
+
+## Destination
+
+A hand-off **spec** for open-agent2mind, a new Rust project derived from agent2mind. It has a
+gpui-kit desktop client, and its workers run inside OpenShell sandboxes. The spec covers the PRD,
+the architecture, the ADRs and a phased build plan that the fleet can execute.
+
+## Notes
+
+- Decided while charting (2026-12-06, operator): new **fresh repo** `open-agent2mind`, not a fork and
+  not a folder in this repo. Carry over the domain model (`CONTEXT.md`) and the data-file contracts
+  (`strategy.json`, `providers.json`, `docs/agents/fleet.json`), not the JS code.
+- **Staged Rust core.** Phase 1 is a client of agent2mind's existing HTTP API. Backend modules then
+  port one at a time; the Node service stays authoritative and in production until a cutover.
+- **OpenShell = worker execution only.** Each Dispatch runs in a sandbox; Provider credentials become
+  OpenShell placeholders. Claude, Hermes and JEV stay Coordinators; only the coordinator dispatches.
+- **Desktop app runs on the operator's workstation** and reaches mlk-server over the network.
+- Prior context: nsh (Longbridge's sibling framework) was deferred on 2026-12-03 "until desktop". gpui-kit
+  sends web, mobile and embedded targets to nsh.
+- Skills for every session: `grilling` + `domain-modeling`; `research` for research tickets;
+  read `docs/orchestration-policy.md` before any decision on dispatch or credentials.
+- Plan, don't do: tickets produce decisions, not code.
+
+## Decisions so far
+
+<!-- one line per closed ticket -->
+
+## Not yet specified
+
+- **Cutover criteria:** when the Rust core replaces the Node service, and how to roll back.
+- **Coordinators in the Rust core:** how Hermes, JEV and the assessment and plan gates talk to the
+  Rust core (port them, or call the Node or MCP surface).
+- **Policy approvals:** whether OpenShell's policy prover and human-review step for new credentialed
+  reach go through JEV or the operator, and how they show up in the desktop client.
+- **Packaging and updates:** how the desktop app is distributed, built in CI and auto-updated.
+- **Observation parity:** whether OpenShell's supervisor hooks can replace the activity, session and
+  claude-hooks observation agent2mind does today.
+- **Orca plugin:** what happens to the plugin that reads the 7417 instance.
+
+## Out of scope
+
+- Browser or WebAssembly replacement of the current dashboard. The web dashboard stays in agent2mind.
+- Mobile, terminal and embedded clients (nsh territory).
+- Replacing Hermes or JEV with OpenShell's gateway.
+- A full rewrite of the backend before any switch-over.
