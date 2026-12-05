@@ -30,9 +30,19 @@ T0 workspace + API types (orchestrator foundation)
 T4–T6 wait on the layout prototype (ticket 08). T1 auth wiring assumes PRD R9's provisional transport until
 ticket 05 closes.
 
-## Dispatch readiness (checked 2026-12-06)
+## Status (2026-12-06)
 
-- **Blocked:** no lane in `docs/agents/fleet.json` declares `capabilities` or `generalist: true`. Under the lane
-  rules every lane is ineligible for typed tasks until that changes.
-- **qwen** has no lane in this project.
-- T0 is orchestrator foundation work and has to land before any wave.
+| id | State | Notes |
+|---|---|---|
+| T0 | merged | orchestrator; reviewed in R1 |
+| T1 | merged + fixed | codex (copilot lane unverified); R1 found 4 blocking issues, fixed in T1-fix (codex), gate review accept |
+| T2 | merged | codex (omp lane unverified) |
+| T3 | merged | codex after 3 pi failures (lane pin, supervisor PATH, provider binding — all fixed) |
+| T7 | merged | pi hit an Azure 429; Hermes reassigned to codex; gate review accept |
+| R1 | merged | codebuddy review of T0–T3: `docs/reviews/oa2m-phase1-wave1-codebuddy.md` |
+| T4–T6 | waiting | layout prototype, ticket 08 |
+| T8 | waiting | after T4–T6 |
+
+Open: R1 W1-07 (lavapipe in Linux CI) must land before T4–T6. Only codebuddy declares a lane capability (`review`);
+copilot and omp lanes still need a first verified run; qwen has no lane. Hermes cannot accept T1/T2/T3's
+original records (review gate held for a shortfall never re-runs) — an agent2mind fix, not blocking.
