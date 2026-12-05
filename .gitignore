@@ -3,3 +3,4 @@
 # agent-dispatch task files
 tasks/*
 !tasks/TEMPLATE.md
+!tasks/reviews/
