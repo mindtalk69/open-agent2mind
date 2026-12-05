@@ -37,6 +37,18 @@ impl Lifecycle {
     pub fn is_terminal(self) -> bool {
         matches!(self, Self::Completed | Self::Failed | Self::Cancelled)
     }
+    /// Sort rank (`LIFECYCLE[x].rank`): 1 queued … 5 waiting/review, 8 unknown, 9 terminal.
+    pub fn rank(self) -> u8 {
+        match self {
+            Self::Queued => 1,
+            Self::VerifyingAssignment => 2,
+            Self::Dispatching => 3,
+            Self::Running => 4,
+            Self::Unknown => 8,
+            Self::Completed | Self::Failed | Self::Cancelled => 9,
+            _ => 5,
+        }
+    }
     /// `REVIEW_STATES` in live-state.mjs.
     pub fn is_review(self) -> bool {
         matches!(
