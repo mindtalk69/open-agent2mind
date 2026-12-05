@@ -1,6 +1,6 @@
 # Map: open-agent2mind
 
-Label: `wayfinder:map` · Tracker: local markdown in the open-agent2mind repo (this folder; no GitHub remote yet). Tickets are the `NN-*.md` files
+Label: `wayfinder:map` · Tracker: local markdown in this folder of the private repo github.com/mindtalk69/open-agent2mind. Tickets are the `NN-*.md` files
 beside this one; each carries `Type`, `Status`, `Assignee` (the claim) and `Blocked by`. The
 **frontier** is every ticket with `Status: open`, no `Assignee`, and every `Blocked by` ticket closed.
 
