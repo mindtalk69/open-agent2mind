@@ -24,7 +24,9 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
   sends web, mobile and embedded targets to nsh.
 - Skills for every session: `grilling` + `domain-modeling`; `research` for research tickets;
   read `docs/orchestration-policy.md` before any decision on dispatch or credentials.
-- Plan, don't do: tickets produce decisions, not code.
+- Plan, don't do: tickets produce decisions, not code. **Override (operator, 2026-12-06):** draft the spec
+  now from the decisions so far ([PRD r1](../../spec/PRD.md), [Phase-1 build plan](../../spec/phase1-build-plan.md)),
+  marking each open ticket as OPEN, and distribute Phase-1 tasks that no open ticket blocks to the fleet.
 
 ## Decisions so far
 
