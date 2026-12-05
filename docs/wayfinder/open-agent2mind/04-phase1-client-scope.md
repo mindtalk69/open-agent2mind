@@ -21,3 +21,6 @@ What does the first shippable open-agent2mind desktop client contain?
 - The Linux build stays a secondary target.
 - Confirm or revise this once [gpui-kit fit](02-gpui-kit-fit.md) reports on Windows support and on
   GPUI under WSLg.
+- **Decided by the operator, 2026-12-06:** Phase-1 build target is **native Windows**. The operator's
+  checkout is at `C:\DEV\open-agent2mind` (cloned from GitHub); development and builds happen there.
+  The rest of this ticket (which views ship first, read-only or write) is still open.
