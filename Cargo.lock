@@ -15,6 +15,7 @@ name = "a2m-client"
 version = "0.1.0"
 dependencies = [
  "a2m-api",
+ "a2m-model",
  "async-stream",
  "futures-core",
  "futures-util",
