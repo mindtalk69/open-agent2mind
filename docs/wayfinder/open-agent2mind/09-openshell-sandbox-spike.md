@@ -1,6 +1,6 @@
 # OpenShell first-sandbox spike on mlk-server
 
-Type: `wayfinder:task` (HITL: changes the host) · Status: open · Assignee: — · Blocked by: —
+Type: `wayfinder:task` (HITL: changes the host; operator approved 2026-12-06) · Status: open · Assignee: — · Blocked by: —
 Map: [open-agent2mind](MAP.md)
 
 ## Question

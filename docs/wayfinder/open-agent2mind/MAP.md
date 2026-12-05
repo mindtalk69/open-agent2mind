@@ -33,6 +33,7 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 - [gpui-kit fit for a remote fleet dashboard](02-gpui-kit-fit.md): feasible. Bring your own reqwest + SSE; Architecture graph is custom `canvas`; pin Kit exactly; Windows has no headless renderer.
 - [agent2mind API and data-contract inventory](03-agent2mind-api-inventory.md): 77 routes; one SSE live feed; single shared token, no scopes; policy gates written by CLI/MCP/supervisors, not HTTP, so file formats are the real contract.
 - [OpenShell integration surface for running a Dispatch](01-openshell-integration-surface.md): feasible on paper; worktree needs isolation-bypassing bind mount + UID match; credential driver can keep secrets in our vault; no push from sandbox; host meets requirements, spike needed.
+- [Phase-1 desktop client scope and workstation target](04-phase1-client-scope.md): native Windows; Live runs + Fleet + Plans/Assessments/Coordination; strictly read-only; in-app alerts; Architecture graph in Phase 1b.
 
 ## Not yet specified
 
@@ -41,6 +42,8 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
   Rust core (port them, or call the Node or MCP surface).
 - **Policy approvals:** whether OpenShell's policy prover and human-review step for new credentialed
   reach go through JEV or the operator, and how they show up in the desktop client.
+- **Phase 1b Architecture graph:** the canvas-drawn topology view, its layout algorithm, and how it scales.
+- **Scoped tokens:** a read-only and a write scope in the Rust core, the prerequisite for desktop writes.
 - **Packaging and updates:** how the desktop app is distributed, built in CI and auto-updated.
 - **Observation parity:** whether OpenShell's supervisor hooks can replace the activity, session and
   claude-hooks observation agent2mind does today.

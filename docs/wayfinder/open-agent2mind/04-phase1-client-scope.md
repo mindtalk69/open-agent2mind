@@ -1,6 +1,6 @@
 # Phase-1 desktop client scope and workstation target
 
-Type: `wayfinder:grilling` · Status: open · Assignee: claude · Blocked by: [gpui-kit fit](02-gpui-kit-fit.md), [API inventory](03-agent2mind-api-inventory.md)
+Type: `wayfinder:grilling` · Status: closed · Assignee: claude · Blocked by: [gpui-kit fit](02-gpui-kit-fit.md), [API inventory](03-agent2mind-api-inventory.md)
 Map: [open-agent2mind](MAP.md)
 
 ## Question
@@ -24,3 +24,15 @@ What does the first shippable open-agent2mind desktop client contain?
 - **Decided by the operator, 2026-12-06:** Phase-1 build target is **native Windows**. The operator's
   checkout is at `C:\DEV\open-agent2mind` (cloned from GitHub); development and builds happen there.
   The rest of this ticket (which views ship first, read-only or write) is still open.
+
+## Resolution (2026-12-06, operator accepted every recommendation)
+
+- **Target:** native Windows. The operator's checkout is at `C:\DEV\open-agent2mind`.
+- **Views in Phase 1:** Live runs (the `/api/live/stream` SSE feed), Fleet (agents, models, lanes),
+  and read-only Plans / Assessments / Coordination.
+- **Phase 1b:** the Architecture graph, drawn on a GPUI `canvas`, after the
+  [layout prototype](08-client-layout-prototype.md).
+- **Web dashboard only, for now:** Providers, Settings, Notices.
+- **Strictly read-only.** Every write (Apply, Deploy, keys, tooling) stays in the web dashboard and
+  CLI until a scoped token exists. That token belongs to the Rust core.
+- **Alerts:** in-app only. Windows toasts wait for packaging.
