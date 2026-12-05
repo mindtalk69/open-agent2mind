@@ -1,0 +1,14 @@
+{
+  "type": "heartbeat",
+  "at": "2026-12-06T10:00:00.000Z",
+  "revision": 4,
+  "seq": 4,
+  "connection": {
+    "state": "connected",
+    "detail": "reconnected; state reconciled from a fresh snapshot",
+    "at": "2026-12-06T10:00:00.000Z",
+    "since": "2026-12-06T10:00:00.000Z"
+  },
+  "lastSyncAt": "2026-12-06T10:00:00.000Z",
+  "stale": false
+}

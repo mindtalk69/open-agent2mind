@@ -1,0 +1,203 @@
+{
+  "type": "snapshot",
+  "seq": 4,
+  "revision": 4,
+  "snapshot": {
+    "schemaVersion": 1,
+    "kind": "snapshot",
+    "source": "dispatch",
+    "bootId": "00000000-0000-4000-8000-000000000001",
+    "revision": 4,
+    "seq": 4,
+    "generatedAt": "2026-12-06T10:00:00.000Z",
+    "lastSyncAt": "2026-12-06T10:00:00.000Z",
+    "stale": false,
+    "connection": {
+      "state": "connected",
+      "detail": "reconnected; state reconciled from a fresh snapshot",
+      "at": "2026-12-06T10:00:00.000Z",
+      "since": "2026-12-06T10:00:00.000Z"
+    },
+    "scope": {
+      "project": null,
+      "runId": null,
+      "scopeKind": "project"
+    },
+    "context": null,
+    "dispatcher": null,
+    "orca": null,
+    "run": null,
+    "tasks": [
+      {
+        "id": "proj/agent-pi-fix@2026-12-06T10:00:00+07:00",
+        "source": "live",
+        "sourceKind": "dispatch",
+        "project": "proj",
+        "projectScope": "proj",
+        "runId": "2026-12-06T03:00:00.000Z",
+        "worktree": "agent-pi-fix",
+        "dispatch": null,
+        "agent": "pi",
+        "label": "agent-pi-fix",
+        "taskType": null,
+        "category": null,
+        "categorySource": null,
+        "lifecycle": "completed",
+        "state": "completed",
+        "stageLabel": "Completed",
+        "stageTone": "mint",
+        "active": false,
+        "terminal": true,
+        "accepted": false,
+        "verification": "pending",
+        "review": {
+          "state": "unreviewed",
+          "required": true
+        },
+        "attempt": 1,
+        "attemptId": "proj/agent-pi-fix@2026-12-06T10:00:00+07:00#1",
+        "attempts": [],
+        "assignedAt": "2026-12-06T03:00:00.000Z",
+        "startedAt": "2026-12-06T03:00:00.000Z",
+        "endedAt": "2026-12-06T03:05:00.000Z",
+        "exit": 0,
+        "commits": 2,
+        "reason": "agent exited with code 0 · 2 commit(s) ahead of main (result not yet reviewed)",
+        "dependsOn": [],
+        "statusRaw": "done",
+        "uncertain": false,
+        "tool": null,
+        "log": {
+          "bytes": 120,
+          "mtime": "2026-12-06T03:01:00.000Z",
+          "phase": "agent",
+          "at": "2026-12-06T03:00:01.000Z"
+        },
+        "output": "",
+        "outputBytes": 0,
+        "truncated": false,
+        "updatedAt": "2026-12-06T03:05:00.000Z",
+        "stale": false
+      }
+    ],
+    "agents": [
+      {
+        "id": "pi",
+        "availability": "ready",
+        "readiness": "ready",
+        "dispatchable": true,
+        "availabilitySource": "machine scan",
+        "model": "grok-4.7",
+        "lane": "tests",
+        "execution": "unknown",
+        "executionKnown": false,
+        "connection": "disconnected",
+        "activeTaskIds": [],
+        "runningTaskIds": [],
+        "waitingTaskIds": [],
+        "lastResult": {
+          "taskId": "proj/agent-pi-fix@2026-12-06T10:00:00+07:00",
+          "lifecycle": "completed",
+          "state": "completed",
+          "at": "2026-12-06T03:05:00.000Z",
+          "reason": "agent exited with code 0 · 2 commit(s) ahead of main (result not yet reviewed)"
+        },
+        "historicalFailure": null,
+        "health": "ok",
+        "lastKnownExecution": "idle"
+      }
+    ],
+    "coordination": {
+      "observed": true,
+      "recent": [
+        {
+          "id": "c1",
+          "type": "objective.submitted",
+          "project": "proj",
+          "at": "2026-12-06T10:00:00Z"
+        }
+      ]
+    },
+    "gates": [],
+    "review": {
+      "pending": 1,
+      "awaitingReview": 1,
+      "awaitingOrchestrator": 0,
+      "awaitingHuman": 0,
+      "accepted": 0,
+      "items": [
+        {
+          "taskId": "proj/agent-pi-fix@2026-12-06T10:00:00+07:00",
+          "state": "awaiting_review",
+          "label": "agent-pi-fix",
+          "agent": "pi",
+          "at": "2026-12-06T03:05:00.000Z"
+        }
+      ]
+    },
+    "counts": {
+      "scopeKind": "project",
+      "project": null,
+      "fleet": {
+        "total": 1,
+        "active": 0,
+        "queued": 0,
+        "queuedOnly": 0,
+        "verifyingAssignment": 0,
+        "assigned": 0,
+        "dispatching": 0,
+        "running": 0,
+        "waiting": 0,
+        "verifying": 0,
+        "awaitingReview": 0,
+        "awaitingOrchestrator": 0,
+        "awaitingHuman": 0,
+        "cancelling": 0,
+        "completed": 1,
+        "failed": 0,
+        "cancelled": 0,
+        "unknown": 0,
+        "accepted": 0,
+        "byLifecycle": {
+          "completed": 1
+        },
+        "byState": {
+          "completed": 1
+        }
+      },
+      "scope": {
+        "total": 1,
+        "active": 0,
+        "queued": 0,
+        "queuedOnly": 0,
+        "verifyingAssignment": 0,
+        "assigned": 0,
+        "dispatching": 0,
+        "running": 0,
+        "waiting": 0,
+        "verifying": 0,
+        "awaitingReview": 0,
+        "awaitingOrchestrator": 0,
+        "awaitingHuman": 0,
+        "cancelling": 0,
+        "completed": 1,
+        "failed": 0,
+        "cancelled": 0,
+        "unknown": 0,
+        "accepted": 0,
+        "byLifecycle": {
+          "completed": 1
+        },
+        "byState": {
+          "completed": 1
+        }
+      }
+    },
+    "events": [],
+    "missed": {
+      "from": 1,
+      "to": 1,
+      "updates": 1
+    }
+  }
+}

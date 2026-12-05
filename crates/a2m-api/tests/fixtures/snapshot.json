@@ -1,0 +1,170 @@
+{
+  "schemaVersion": 1,
+  "kind": "snapshot",
+  "source": "dispatch",
+  "bootId": "00000000-0000-4000-8000-000000000001",
+  "revision": 1,
+  "seq": 1,
+  "generatedAt": "2026-12-06T10:00:00.000Z",
+  "lastSyncAt": "2026-12-06T10:00:00.000Z",
+  "stale": false,
+  "connection": {
+    "state": "connected",
+    "detail": "initial snapshot",
+    "at": "2026-12-06T10:00:00.000Z",
+    "since": null
+  },
+  "scope": {
+    "project": null,
+    "runId": null,
+    "scopeKind": "project"
+  },
+  "context": null,
+  "dispatcher": null,
+  "orca": null,
+  "run": null,
+  "tasks": [
+    {
+      "id": "proj/agent-pi-fix@2026-12-06T10:00:00+07:00",
+      "source": "live",
+      "sourceKind": "dispatch",
+      "project": "proj",
+      "projectScope": "proj",
+      "runId": "proj/agent-pi-fix@2026-12-06T10:00:00+07:00",
+      "worktree": "agent-pi-fix",
+      "dispatch": null,
+      "agent": "pi",
+      "label": "agent-pi-fix",
+      "taskType": null,
+      "category": null,
+      "categorySource": null,
+      "lifecycle": "queued",
+      "state": "queued",
+      "stageLabel": "Queued",
+      "stageTone": "violet",
+      "active": true,
+      "terminal": false,
+      "accepted": false,
+      "verification": "none",
+      "review": {
+        "state": "none",
+        "required": false
+      },
+      "attempt": 1,
+      "attemptId": "proj/agent-pi-fix@2026-12-06T10:00:00+07:00#1",
+      "attempts": [],
+      "assignedAt": null,
+      "startedAt": null,
+      "endedAt": null,
+      "exit": null,
+      "commits": null,
+      "reason": "",
+      "dependsOn": [],
+      "statusRaw": "queued",
+      "uncertain": false,
+      "tool": null,
+      "log": null,
+      "output": "",
+      "outputBytes": 0,
+      "truncated": false,
+      "updatedAt": "2026-12-05T20:07:23.500Z",
+      "stale": false
+    }
+  ],
+  "agents": [
+    {
+      "id": "pi",
+      "availability": "ready",
+      "readiness": "ready",
+      "dispatchable": true,
+      "availabilitySource": "machine scan",
+      "model": "grok-4.7",
+      "lane": "tests",
+      "execution": "unknown",
+      "executionKnown": false,
+      "connection": "connecting",
+      "activeTaskIds": [
+        "proj/agent-pi-fix@2026-12-06T10:00:00+07:00"
+      ],
+      "runningTaskIds": [],
+      "waitingTaskIds": [
+        "proj/agent-pi-fix@2026-12-06T10:00:00+07:00"
+      ],
+      "lastResult": null,
+      "historicalFailure": null,
+      "health": "ok",
+      "lastKnownExecution": "waiting"
+    }
+  ],
+  "coordination": {
+    "observed": false
+  },
+  "gates": [],
+  "review": {
+    "pending": 0,
+    "awaitingReview": 0,
+    "awaitingOrchestrator": 0,
+    "awaitingHuman": 0,
+    "accepted": 0,
+    "items": []
+  },
+  "counts": {
+    "scopeKind": "project",
+    "project": null,
+    "fleet": {
+      "total": 1,
+      "active": 1,
+      "queued": 1,
+      "queuedOnly": 1,
+      "verifyingAssignment": 0,
+      "assigned": 0,
+      "dispatching": 0,
+      "running": 0,
+      "waiting": 0,
+      "verifying": 0,
+      "awaitingReview": 0,
+      "awaitingOrchestrator": 0,
+      "awaitingHuman": 0,
+      "cancelling": 0,
+      "completed": 0,
+      "failed": 0,
+      "cancelled": 0,
+      "unknown": 0,
+      "accepted": 0,
+      "byLifecycle": {
+        "queued": 1
+      },
+      "byState": {
+        "queued": 1
+      }
+    },
+    "scope": {
+      "total": 1,
+      "active": 1,
+      "queued": 1,
+      "queuedOnly": 1,
+      "verifyingAssignment": 0,
+      "assigned": 0,
+      "dispatching": 0,
+      "running": 0,
+      "waiting": 0,
+      "verifying": 0,
+      "awaitingReview": 0,
+      "awaitingOrchestrator": 0,
+      "awaitingHuman": 0,
+      "cancelling": 0,
+      "completed": 0,
+      "failed": 0,
+      "cancelled": 0,
+      "unknown": 0,
+      "accepted": 0,
+      "byLifecycle": {
+        "queued": 1
+      },
+      "byState": {
+        "queued": 1
+      }
+    }
+  },
+  "events": []
+}

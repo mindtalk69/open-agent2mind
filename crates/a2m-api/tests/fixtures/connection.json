@@ -1,0 +1,17 @@
+{
+  "type": "connection",
+  "source": "dispatch",
+  "bootId": "00000000-0000-4000-8000-000000000001",
+  "seq": 3,
+  "revision": 3,
+  "at": "2026-12-06T10:00:00.000Z",
+  "lastSyncAt": "2026-12-06T10:00:00.000Z",
+  "connection": {
+    "state": "reconnecting",
+    "detail": "source unavailable",
+    "at": "2026-12-06T10:00:00.000Z",
+    "since": "2026-12-06T10:00:00.000Z"
+  },
+  "stale": true,
+  "detail": "source unavailable"
+}

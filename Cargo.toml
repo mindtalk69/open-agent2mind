@@ -1,0 +1,15 @@
+[workspace]
+resolver = "3"
+members = ["crates/a2m-api", "crates/a2m-client", "crates/a2m-model"]
+# app/ (gpui-kit =0.12.0) joins the workspace with the view tasks T4-T6, after the layout prototype.
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.92"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+a2m-api = { path = "crates/a2m-api" }
