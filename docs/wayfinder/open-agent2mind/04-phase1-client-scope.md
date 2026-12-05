@@ -36,3 +36,13 @@ What does the first shippable open-agent2mind desktop client contain?
 - **Strictly read-only.** Every write (Apply, Deploy, keys, tooling) stays in the web dashboard and
   CLI until a scoped token exists. That token belongs to the Rust core.
 - **Alerts:** in-app only. Windows toasts wait for packaging.
+
+## Amendment (2026-12-06, operator)
+
+- **Development and worker builds run on Linux (mlk-server); the product target stays native Windows.**
+  The fleet runs only on Linux and Windows has no headless renderer, so workers build and test there,
+  including lavapipe render tests. A `windows-latest` CI job checks that the app compiles, and the
+  operator smoke-tests from `C:\DEV\open-agent2mind` at each milestone.
+- Workers (copilot in the core lane, plus a qwen lane still to be added) start only after the spec is
+  handed off. The map stays plan-only.
+
