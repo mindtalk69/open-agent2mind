@@ -189,7 +189,7 @@ pub struct MissedRange {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum LiveMessage {
     /// Full state. Replace local state; never merge.
-    Snapshot(SnapshotMessage),
+    Snapshot(Box<SnapshotMessage>),
     /// Changed tasks plus ids removed since the previous `seq`.
     Patch(Patch),
     Connection(ConnectionMessage),
@@ -284,7 +284,7 @@ pub enum LiveState {
         messages: Vec<LiveMessage>,
     },
     Snapshot {
-        snapshot: Snapshot,
+        snapshot: Box<Snapshot>,
     },
 }
 
