@@ -167,7 +167,7 @@ fn patch_upserts_deletes_and_replaces_supplied_metadata() {
     update.agents = vec![json!({"id": "new-agent"})];
     update.review = None;
     update.counts = Some(json!({"total": 3}));
-    update.coordination = Some(json!({"observed": false}));
+    update.coordination = Some(Some(json!({"observed": false})));
     update.last_sync_at = Some("2026-12-06T11:00:00Z".into());
     expected.tasks = vec![update.tasks[0].clone(), retained, inserted];
     expected.seq = update.seq;
@@ -175,7 +175,7 @@ fn patch_upserts_deletes_and_replaces_supplied_metadata() {
     expected.agents = update.agents.clone();
     expected.review = update.review.clone();
     expected.counts = update.counts.clone();
-    expected.coordination = update.coordination.clone();
+    expected.coordination = update.coordination.clone().flatten();
     expected.connection = update.connection.clone();
     expected.last_sync_at = update.last_sync_at.clone();
 

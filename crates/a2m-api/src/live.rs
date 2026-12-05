@@ -238,9 +238,23 @@ pub struct Patch {
     pub agents: Vec<Value>,
     pub review: Option<Value>,
     pub counts: Option<Value>,
-    /// Present only when coordination changed.
-    pub coordination: Option<Value>,
+    /// `None`: field absent, coordination unchanged. `Some(None)`: changed to `null`. `Some(Some(v))`: changed to `v`.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub coordination: Option<Option<Value>>,
     pub connection: Connection,
+}
+
+/// Deserialize a field that is present (even as `null`) into `Some(..)`; `#[serde(default)]` covers absence.
+fn present<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(d).map(Some)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

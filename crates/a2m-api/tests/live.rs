@@ -126,3 +126,18 @@ fn routes_are_get_paths() {
         "/api/plans/oa2m"
     );
 }
+
+#[test]
+fn patch_coordination_absent_null_and_value_are_distinct() {
+    let mut v: serde_json::Value = serde_json::from_str(&fixture("patch.json")).unwrap();
+    let parse =
+        |v: &serde_json::Value| match serde_json::from_value::<LiveMessage>(v.clone()).unwrap() {
+            LiveMessage::Patch(p) => p.coordination,
+            _ => panic!("not a patch"),
+        };
+    assert!(matches!(parse(&v), Some(Some(_))));
+    v["coordination"] = serde_json::Value::Null;
+    assert_eq!(parse(&v), Some(None));
+    v.as_object_mut().unwrap().remove("coordination");
+    assert_eq!(parse(&v), None);
+}

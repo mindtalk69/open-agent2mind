@@ -52,8 +52,8 @@ impl LiveStore {
                 state.agents.clone_from(&patch.agents);
                 state.review.clone_from(&patch.review);
                 state.counts.clone_from(&patch.counts);
-                if patch.coordination.is_some() {
-                    state.coordination.clone_from(&patch.coordination);
+                if let Some(coordination) = &patch.coordination {
+                    state.coordination.clone_from(coordination);
                 }
                 state.connection.clone_from(&patch.connection);
                 state.last_sync_at.clone_from(&patch.last_sync_at);
