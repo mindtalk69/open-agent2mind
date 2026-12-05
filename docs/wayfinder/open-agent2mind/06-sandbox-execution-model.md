@@ -1,6 +1,6 @@
 # Dispatch-to-sandbox execution model
 
-Type: `wayfinder:grilling` · Status: open · Assignee: — · Blocked by: [OpenShell integration surface](01-openshell-integration-surface.md)
+Type: `wayfinder:grilling` · Status: open · Assignee: — · Blocked by: [OpenShell integration surface](01-openshell-integration-surface.md), [OpenShell first-sandbox spike](09-openshell-sandbox-spike.md)
 Map: [open-agent2mind](MAP.md)
 
 ## Question
