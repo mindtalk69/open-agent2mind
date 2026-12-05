@@ -2,7 +2,7 @@
 
 mod live;
 pub mod sse;
-pub use live::{LiveEvent, StreamStatus};
+pub use live::{LiveEvent, ResyncHandle, StreamStatus};
 
 use std::time::Duration;
 
@@ -58,6 +58,7 @@ impl Client {
         base_url.set_fragment(None);
         let client = Client {
             http: reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
                 .connect_timeout(REQUEST_TIMEOUT)
                 .build()?,
             base_url,
@@ -124,6 +125,42 @@ mod tests {
             token: token.map(str::to_owned),
         })
         .unwrap()
+    }
+
+    #[tokio::test]
+    async fn redirects_return_an_error_without_a_second_request() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = Client::new(Config {
+            base_url: format!("http://{}", listener.local_addr().unwrap()),
+            token: None,
+        })
+        .unwrap();
+        let server = tokio::spawn(async move {
+            let mut requests = 0;
+            while let Ok(Ok((mut socket, _))) =
+                tokio::time::timeout(Duration::from_millis(200), listener.accept()).await
+            {
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    request.push(socket.read_u8().await.unwrap());
+                }
+                requests += 1;
+                let response = if requests == 1 {
+                    "HTTP/1.1 302 Found\r\nLocation: /outside-allowlist\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                } else {
+                    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
+                };
+                socket.write_all(response.as_bytes()).await.unwrap();
+            }
+            requests
+        });
+        let result = client.get::<serde_json::Value>(&Route::State).await;
+        let requests = server.await.unwrap();
+        assert!(matches!(result, Err(Error::HttpStatus { code: 302 })));
+        assert_eq!(requests, 1);
     }
 
     #[test]

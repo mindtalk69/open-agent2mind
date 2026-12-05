@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use a2m_api::{LiveMessage, LiveSource, LiveState, Route, SnapshotMessage};
 use futures_core::Stream;
@@ -7,6 +7,7 @@ use futures_util::{
     future::{Either, select},
     pin_mut,
 };
+use tokio::sync::Notify;
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use crate::{Client, Error, REQUEST_TIMEOUT, checked_response, sse};
@@ -28,19 +29,81 @@ pub enum StreamStatus {
     Polling,
 }
 
+/// Cheap to clone; Send + Sync. Requests a fresh snapshot from its associated live feed.
+#[derive(Clone)]
+pub struct ResyncHandle {
+    notify: Arc<Notify>,
+}
+
+impl ResyncHandle {
+    /// Drop the resume cursor and fetch a fresh snapshot. The current session is closed,
+    /// its last id and bootId are cleared, and the next request carries no Last-Event-ID
+    /// (stream) or since/boot (poll). The stream emits Status(Connecting) and, on success,
+    /// a Snapshot message. Call when the store reports that a resync is needed.
+    pub fn resync(&self) {
+        self.notify.notify_one();
+    }
+}
+
 const POLL_INTERVAL: Duration = Duration::from_millis(1500);
 const STREAM_RETRY_INTERVAL: Duration = Duration::from_secs(10);
+const IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 
 impl Client {
     /// Follow a feed until dropped. Dropping the stream cancels its requests and timers.
     ///
     /// Transport and decode failures trigger recovery; the stream reports recovery through
     /// statuses, since its public item type is deliberately not a `Result`.
-    pub fn live(&self, source: LiveSource, run: Option<String>) -> impl Stream<Item = LiveEvent> {
+    pub fn live(
+        &self,
+        source: LiveSource,
+        run: Option<String>,
+    ) -> (impl Stream<Item = LiveEvent>, ResyncHandle) {
+        let notify = Arc::new(Notify::new());
+        let handle = ResyncHandle {
+            notify: notify.clone(),
+        };
+        let stream = async_stream::stream! {
+            let mut polling = false;
+            loop {
+                // A session owns all cursor, parser, request and timer state. Dropping it
+                // cancels recovery as well as reads, and discards any buffered messages.
+                let session = self.live_session(source, run.clone(), polling);
+                pin_mut!(session);
+                loop {
+                    let event = {
+                        let resync = notify.notified();
+                        let next = session.next();
+                        pin_mut!(resync, next);
+                        // Poll notification first so a pending resync precedes buffered data.
+                        match select(resync, next).await {
+                            Either::Left(_) => break,
+                            Either::Right((event, _)) => event,
+                        }
+                    };
+                    let Some(event) = event else { return };
+                    match event {
+                        LiveEvent::Status(StreamStatus::Polling) => polling = true,
+                        LiveEvent::Status(StreamStatus::Live) => polling = false,
+                        _ => {}
+                    }
+                    yield event;
+                }
+            }
+        };
+        (stream, handle)
+    }
+
+    fn live_session(
+        &self,
+        source: LiveSource,
+        run: Option<String>,
+        polling: bool,
+    ) -> impl Stream<Item = LiveEvent> {
         async_stream::stream! {
             let mut cursor = Cursor::default();
             let mut retry_ms = 1500;
-            let mut failed_connects = 0_u32;
+            let mut failed_connects = if polling { 3_u32 } else { 0 };
             let mut attempt = 0_u32;
             yield LiveEvent::Status(StreamStatus::Connecting);
 
@@ -108,13 +171,12 @@ impl Client {
 
                 match response {
                     Ok(response) => {
-                        failed_connects = 0;
-                        attempt = 0;
+                        let mut decoded = false;
                         yield LiveEvent::Status(StreamStatus::Live);
                         let mut parser = sse::Parser::default();
                         let chunks = response.bytes_stream();
                         pin_mut!(chunks);
-                        'read: while let Some(chunk) = chunks.next().await {
+                        'read: while let Ok(Some(chunk)) = timeout(IDLE_TIMEOUT, chunks.next()).await {
                             let Ok(chunk) = chunk else { break };
                             for event in parser.push(&chunk) {
                                 if let Some(retry) = event.retry {
@@ -128,9 +190,17 @@ impl Client {
                                     // Never advance the cursor past an undecodable message.
                                     break 'read;
                                 };
+                                if !decoded {
+                                    failed_connects = 0;
+                                    attempt = 0;
+                                    decoded = true;
+                                }
                                 cursor.observe(&message, event.id);
                                 yield LiveEvent::Message(message);
                             }
+                        }
+                        if !decoded {
+                            failed_connects = failed_connects.saturating_add(1);
                         }
                     }
                     Err(_) => failed_connects = failed_connects.saturating_add(1),
@@ -203,13 +273,13 @@ impl Cursor {
     }
 
     fn observe(&mut self, message: &LiveMessage, id: Option<String>) {
-        self.set_id(id);
         let boot = match message {
             LiveMessage::Snapshot(m) => &m.snapshot.boot_id,
             LiveMessage::Patch(m) => &m.boot_id,
             LiveMessage::Connection(m) => &m.boot_id,
             LiveMessage::Heartbeat(_) => return,
         };
+        self.set_id(id);
         self.boot = Some(boot.clone());
     }
 }
@@ -237,6 +307,283 @@ fn backoff(retry_ms: u64, attempt: u32) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures_util::FutureExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+
+    async fn loopback() -> (TcpListener, Client) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = Client::new(crate::Config {
+            base_url: format!("http://{}", listener.local_addr().unwrap()),
+            token: None,
+        })
+        .unwrap();
+        (listener, client)
+    }
+
+    async fn respond(listener: &TcpListener, response: &str) -> (TcpStream, String) {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            request.push(socket.read_u8().await.unwrap());
+        }
+        socket.write_all(response.as_bytes()).await.unwrap();
+        (socket, String::from_utf8(request).unwrap())
+    }
+
+    fn snapshot_frame(id: u64) -> String {
+        let mut snapshot = message(include_str!(
+            "../../a2m-api/tests/fixtures/sse-initial-snapshot.json"
+        ));
+        if let LiveMessage::Snapshot(m) = &mut snapshot {
+            m.seq = id;
+            m.snapshot.seq = id;
+        }
+        format!(
+            "id: {id}\ndata: {}\n\n",
+            serde_json::to_string(&snapshot).unwrap()
+        )
+    }
+
+    fn sse_response(frame: &str) -> String {
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n{frame}"
+        )
+    }
+
+    fn poll_response() -> String {
+        let body = include_str!("../../a2m-api/tests/fixtures/state-snapshot.json");
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    async fn expect_status(
+        stream: &mut (impl Stream<Item = LiveEvent> + Unpin),
+        expected: StreamStatus,
+    ) {
+        assert_eq!(stream.next().await, Some(LiveEvent::Status(expected)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn silent_stream_reconnects_after_idle_deadline() {
+        // Real I/O must finish before advancing the virtual idle deadline.
+        tokio::time::resume();
+        let (listener, client) = loopback().await;
+        let server = tokio::spawn(async move {
+            let (_socket, _) = respond(&listener, &sse_response(&snapshot_frame(2))).await;
+            std::future::pending::<()>().await;
+        });
+        let (stream, _) = client.live(LiveSource::Dispatch, None);
+        pin_mut!(stream);
+        expect_status(&mut stream, StreamStatus::Connecting).await;
+        expect_status(&mut stream, StreamStatus::Live).await;
+        assert!(matches!(
+            stream.next().await,
+            Some(LiveEvent::Message(LiveMessage::Snapshot(_)))
+        ));
+        tokio::time::pause();
+        let next = stream.next();
+        pin_mut!(next);
+        assert!(next.as_mut().now_or_never().is_none());
+        tokio::time::advance(Duration::from_secs(44)).await;
+        assert!(next.as_mut().now_or_never().is_none());
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert_eq!(
+            timeout(Duration::from_secs(1), next).await.unwrap(),
+            Some(LiveEvent::Status(StreamStatus::Reconnecting { attempt: 1 }))
+        );
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn three_empty_stream_sessions_fall_back_to_polling() {
+        let (listener, client) = loopback().await;
+        let server = tokio::spawn(async move {
+            for _ in 0..3 {
+                let (_socket, request) = respond(&listener, &sse_response("")).await;
+                assert!(request.starts_with("GET /api/live/stream?"));
+            }
+            let (_socket, request) = respond(&listener, &poll_response()).await;
+            assert!(request.starts_with("GET /api/live/state?"));
+        });
+        let (stream, _) = client.live(LiveSource::Dispatch, None);
+        pin_mut!(stream);
+        timeout(Duration::from_secs(8), async {
+            expect_status(&mut stream, StreamStatus::Connecting).await;
+            for attempt in 1..=3 {
+                expect_status(&mut stream, StreamStatus::Live).await;
+                expect_status(
+                    &mut stream,
+                    if attempt == 3 {
+                        StreamStatus::Polling
+                    } else {
+                        StreamStatus::Reconnecting { attempt }
+                    },
+                )
+                .await;
+            }
+            assert!(matches!(
+                stream.next().await,
+                Some(LiveEvent::Message(LiveMessage::Snapshot(_)))
+            ));
+            server.await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn resync_closes_stream_and_clears_resume_header() {
+        let (listener, client) = loopback().await;
+        let server = tokio::spawn(async move {
+            let frames = snapshot_frame(2) + &snapshot_frame(3);
+            let (mut socket, _) = respond(&listener, &sse_response(&frames)).await;
+            // Resync must close the old body, even with a decoded event still buffered.
+            assert_eq!(socket.read(&mut [0]).await.unwrap(), 0);
+            let (_socket, request) = respond(&listener, &sse_response(&snapshot_frame(4))).await;
+            assert!(!request.to_ascii_lowercase().contains("last-event-id:"));
+        });
+        let (stream, resync) = client.live(LiveSource::Dispatch, None);
+        pin_mut!(stream);
+        expect_status(&mut stream, StreamStatus::Connecting).await;
+        expect_status(&mut stream, StreamStatus::Live).await;
+        assert!(matches!(stream.next().await, Some(LiveEvent::Message(m)) if m.seq() == 2));
+        resync.clone().resync();
+        timeout(Duration::from_millis(500), async {
+            expect_status(&mut stream, StreamStatus::Connecting).await;
+            expect_status(&mut stream, StreamStatus::Live).await;
+            assert!(matches!(stream.next().await, Some(LiveEvent::Message(LiveMessage::Snapshot(m))) if m.seq == 4));
+            server.await.unwrap();
+        }).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn resync_interrupts_backoff_and_clears_resume_header() {
+        let (listener, client) = loopback().await;
+        let server = tokio::spawn(async move {
+            drop(respond(&listener, &sse_response(&snapshot_frame(2))).await);
+            let (_socket, request) = respond(&listener, &sse_response(&snapshot_frame(4))).await;
+            assert!(!request.to_ascii_lowercase().contains("last-event-id:"));
+        });
+        let (stream, resync) = client.live(LiveSource::Dispatch, None);
+        pin_mut!(stream);
+        expect_status(&mut stream, StreamStatus::Connecting).await;
+        expect_status(&mut stream, StreamStatus::Live).await;
+        assert!(matches!(stream.next().await, Some(LiveEvent::Message(_))));
+        expect_status(&mut stream, StreamStatus::Reconnecting { attempt: 1 }).await;
+        // Start the backoff timer before requesting resync.
+        assert!(stream.next().now_or_never().is_none());
+        resync.resync();
+        timeout(Duration::from_millis(500), async {
+            expect_status(&mut stream, StreamStatus::Connecting).await;
+            expect_status(&mut stream, StreamStatus::Live).await;
+            assert!(matches!(
+                stream.next().await,
+                Some(LiveEvent::Message(LiveMessage::Snapshot(_)))
+            ));
+            server.await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn resync_during_polling_clears_since_and_boot_without_waiting() {
+        let (listener, client) = loopback().await;
+        let server = tokio::spawn(async move {
+            for _ in 0..3 {
+                drop(respond(&listener, &sse_response("")).await);
+            }
+            drop(respond(&listener, &poll_response()).await);
+            let (_socket, request) = respond(&listener, &poll_response()).await;
+            assert!(request.starts_with("GET /api/live/state?source=dispatch HTTP/1.1\r\n"));
+            assert!(!request.contains("since="));
+            assert!(!request.contains("boot="));
+        });
+        let (stream, resync) = client.live(LiveSource::Dispatch, None);
+        pin_mut!(stream);
+        timeout(Duration::from_secs(8), async {
+            loop {
+                if matches!(
+                    stream.next().await,
+                    Some(LiveEvent::Message(LiveMessage::Snapshot(_)))
+                ) {
+                    break;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        // Begin the poll interval, then ensure resync interrupts it.
+        assert!(stream.next().now_or_never().is_none());
+        resync.resync();
+        timeout(Duration::from_millis(500), async {
+            expect_status(&mut stream, StreamStatus::Connecting).await;
+            expect_status(&mut stream, StreamStatus::Polling).await;
+            assert!(matches!(
+                stream.next().await,
+                Some(LiveEvent::Message(LiveMessage::Snapshot(_)))
+            ));
+            server.await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn resync_cancels_an_in_flight_poll_and_clears_its_cursor() {
+        let (listener, client) = loopback().await;
+        let (requested, request_seen) = tokio::sync::oneshot::channel();
+        let server = tokio::spawn(async move {
+            for _ in 0..3 {
+                drop(respond(&listener, &sse_response("")).await);
+            }
+            drop(respond(&listener, &poll_response()).await);
+            // Leave this response body pending until the client cancels it.
+            let (mut socket, request) = respond(
+                &listener,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n",
+            )
+            .await;
+            assert!(request.contains("since=4"));
+            assert!(request.contains("boot=00000000-0000-4000-8000-000000000001"));
+            requested.send(()).unwrap();
+            assert_eq!(socket.read(&mut [0]).await.unwrap(), 0);
+            let (_socket, request) = respond(&listener, &poll_response()).await;
+            assert!(request.starts_with("GET /api/live/state?source=dispatch HTTP/1.1\r\n"));
+        });
+        let (stream, resync) = client.live(LiveSource::Dispatch, None);
+        pin_mut!(stream);
+        timeout(Duration::from_secs(8), async {
+            loop {
+                if matches!(stream.next().await, Some(LiveEvent::Message(_))) {
+                    break;
+                }
+            }
+            let next = stream.next();
+            pin_mut!(next);
+            match select(request_seen, next).await {
+                Either::Left((result, _)) => result.unwrap(),
+                Either::Right(_) => panic!("poll must remain pending until resync"),
+            }
+        })
+        .await
+        .unwrap();
+        resync.resync();
+        timeout(Duration::from_millis(500), async {
+            expect_status(&mut stream, StreamStatus::Connecting).await;
+            expect_status(&mut stream, StreamStatus::Polling).await;
+            assert!(matches!(
+                stream.next().await,
+                Some(LiveEvent::Message(LiveMessage::Snapshot(_)))
+            ));
+            server.await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
 
     fn message(json: &str) -> LiveMessage {
         serde_json::from_str(json).unwrap()
@@ -255,6 +602,8 @@ mod tests {
         );
         let heartbeat = message(include_str!("../../a2m-api/tests/fixtures/heartbeat.json"));
         cursor.observe(&heartbeat, None);
+        assert_eq!(cursor.last_id.as_deref(), Some("12"));
+        cursor.observe(&heartbeat, Some("999".into()));
         assert_eq!(cursor.last_id.as_deref(), Some("12"));
         cursor.observe(&patch, Some(String::new()));
         assert_eq!(cursor.last_id, None);
@@ -371,7 +720,7 @@ mod tests {
             token: None,
         })
         .unwrap();
-        let stream = client.live(LiveSource::Dispatch, None);
+        let (stream, _) = client.live(LiveSource::Dispatch, None);
         futures_util::pin_mut!(stream);
         assert!(matches!(
             stream.next().await,
