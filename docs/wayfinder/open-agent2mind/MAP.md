@@ -30,6 +30,8 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 
 <!-- one line per closed ticket -->
 
+- [gpui-kit fit for a remote fleet dashboard](02-gpui-kit-fit.md): feasible. Bring your own reqwest + SSE; Architecture graph is custom `canvas`; pin Kit exactly; Windows has no headless renderer.
+
 ## Not yet specified
 
 - **Cutover criteria:** when the Rust core replaces the Node service, and how to roll back.
