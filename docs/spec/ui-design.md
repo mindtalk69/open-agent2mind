@@ -1,6 +1,6 @@
 # Phase-1 UI design (draft for ticket 08)
 
-Status: **draft, awaiting operator reaction.** Grounded in the gpui-kit
+Status: **decided 2026-12-06** (section 8 answered; the operator ran T4a on Windows). Grounded in the gpui-kit
 [Design Guides](https://gpui-kit.com/docs/design-guides.md) and
 [Coding Guides](https://gpui-kit.com/docs/coding-guides.md) (normative for this project). It answers
 [ticket 08](../wayfinder/open-agent2mind/08-client-layout-prototype.md) and PRD R10–R14; the T4a shell
@@ -108,13 +108,11 @@ T4a is a throwaway prototype, so these are **fixes for T4–T6**, not defects in
 | D-08 | Plan detail and task rows are plain `div` strings. | Data-heavy interfaces | Task table with aligned columns. |
 | D-09 | Window is not yet verified to sit under `Root` (overlays, notifications, focus restore). | Coding Guides, bootstrap | Confirm `open_window` provides it; add a test before T6 adds `Notification`. |
 
-## 8. Decisions for the operator
+## 8. Operator decisions (2026-12-06)
 
-1. **R14: sidebar + master-detail instead of DockArea?** Recommended: yes, for Phase 1. DockArea comes back
-   when users need to arrange tools.
-2. **Five destinations** (`Runs`, `Fleet`, `Plans`, `Assessments`, `Coordination`) instead of three? Recommended:
-   five; the guides favour one object per destination.
-3. **Log under the runs table** (as drawn) or **to the right**? Under suits long lines; right suits tall
-   windows. Recommended: under, switchable later.
+1. **R14: sidebar + master-detail instead of DockArea.** Accepted. DockArea comes back when users need to
+   arrange tools.
+2. **Five destinations** (`Runs`, `Fleet`, `Plans`, `Assessments`, `Coordination`). Accepted.
+3. **Log under the runs table.** Accepted.
 
 Reacting to the running app is still the real test (guides, review item 8: "tested in a real window").

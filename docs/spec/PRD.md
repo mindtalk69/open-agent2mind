@@ -87,11 +87,15 @@ mlk-server. The operator wants:
   reconnecting or polling.
 - R11. **Fleet:** a DataTable of agents (agent, model, lane, ready, busy, provider) from `/api/state`, plus a
   read-only coordinator strip (Claude, Hermes, JEV).
-- R12. **Plans / Assessments / Coordination:** read-only lists with detail panes. Show each plan's lifecycle
-  state and revision, each assessment's state and stages, and the coordination inbox.
+- R12. **Plans, Assessments, Coordination:** three sidebar destinations, read-only. Plans and Assessments are
+  master-detail (table plus detail pane): each plan's lifecycle state and revision, each assessment's state and
+  stages. Coordination is the inbox list.
 - R13. **Alerts:** in-app Notification for new `/api/notices` entries. No Windows toasts until packaging exists.
-- R14. Arrange the layout with DockArea. **OPEN:** final arrangement, pending the
-  [layout prototype](../wayfinder/open-agent2mind/08-client-layout-prototype.md).
+- R14. Layout: a persistent sidebar with five destinations (Runs, Fleet, Plans, Assessments, Coordination), a
+  status bar with the connection indicator, and resizable master-detail views. Runs puts the log of the selected
+  run **under** the runs table. No DockArea in Phase 1; it returns when users need to arrange tools. Decided by the
+  operator 2026-12-06 ([ticket 08](../wayfinder/open-agent2mind/08-client-layout-prototype.md),
+  [UI design](ui-design.md)).
 
 ### 5.4 Quality
 - R15. SSE handling survives server restarts (a new `bootId`), network drops and workstation sleep.
