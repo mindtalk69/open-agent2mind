@@ -54,6 +54,8 @@ mlk-server. The operator wants:
   lavapipe. A `windows-latest` CI job must compile the app. The operator smoke-tests from
   `C:\DEV\open-agent2mind` at each milestone.
 - R3. Pin `gpui-kit` with `=0.12.0`, and through it `gpui-pre =0.3.15`. Upgrades are deliberate tasks.
+  The UI framework is gpui-kit only. nsh (nsh.dev/docs) is a design reference, not a dependency: no
+  `nsh-*` crates and no nsh backend (operator decision, 2026-12-06).
 - R4. Check gpui-kit's LICENSE before distributing any binary.
 
 ### 5.2 Data access
