@@ -16,3 +16,6 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-06 | codex | tests & CI (Hermes pick over pi: model flag unverified) | .github/workflows/ci.yml | dispatched | W1-07 lavapipe in Linux CI; JEV unsure p=0.54 via jev-unsure-policy
 2026-12-06 | codex | tests & CI (Hermes pick) | .github/workflows/ci.yml | merged (3fd7d08) | W1-07 lavapipe install + loader env + vulkaninfo probe; codebuddy gate review accept (no findings), Hermes accepted; probe unverified until CI runs (not pushed)
 2026-12-06 | codex | ui (Hermes pick, rank #2; agy eligible) | app/**, Cargo.toml, Cargo.lock, ci.yml | dispatched (run 2) | T4a app shell / ticket 08 prototype; run 1 cancelled: orchestrator passed invalid base ref
+2026-12-06 | codebuddy | review (gate) | — | timeout (exit 124, 0 commits) | T4a gate review hit 30m (GPUI build); Hermes held: no replacement reviewer
+2026-12-06 | — | orchestrator | Cargo.toml (rustybuzz entry), crates/a2m-{api,model} | preview/app-shell pushed (bc9746f) | T4a + serde_json preserve_order fixes (a54a035); 58 tests; main untouched pending R2
+2026-12-06 | codebuddy | review | docs/reviews/oa2m-t4a-app-shell-codebuddy.md | dispatched | R2 independent review of preview/app-shell, 60m; JEV accept 0.95
