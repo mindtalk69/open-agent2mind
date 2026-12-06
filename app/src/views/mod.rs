@@ -139,7 +139,7 @@ impl Shell {
                 drop(store);
                 live::LiveView::new(&state, window, cx)
             }),
-            fleet: cx.new(|cx| fleet::FleetView::new(window, cx)),
+            fleet: cx.new(|cx| fleet::FleetView::new(&state, window, cx)),
             plans: cx.new(|_| plans::PlansView::new()),
             assessments: cx.new(|cx| assessments::AssessmentsView::new(&state, window, cx)),
             coordination: cx.new(|cx| coordination::CoordinationView::new(&state, window, cx)),
