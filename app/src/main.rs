@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod sample;
+mod state;
 mod views;
 
 use gpui_kit::AppContext;
