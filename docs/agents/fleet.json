@@ -1,0 +1,169 @@
+{
+  "schema": 1,
+  "source": "agent2mind",
+  "updated": "2026-12-05T19:42:22.044Z",
+  "reviewed": "2026-12-05",
+  "policy": {
+    "maxConcurrent": 8,
+    "onlyCoordinatorDispatches": true,
+    "exclude": [
+      "claude"
+    ],
+    "laneRule": "a lane exists only after ~3 logged dispatches",
+    "note": "Model + flags are set here and applied with Apply. env.sh wins over agent-dispatch defaults.",
+    "delegation": {
+      "delegationFirst": true,
+      "directOrchestratorExecution": "exception-only",
+      "maxDelegatedRecoveryAttempts": 2,
+      "maxDirectExecutionMinutes": 30,
+      "maxDirectExecutionCostUsd": 5,
+      "requireReviewForOrchestratorChanges": true,
+      "integrationConcurrency": 1,
+      "integrationOwner": "worker"
+    },
+    "recovery": {
+      "maxAttempts": 2,
+      "unknown": "reassign"
+    },
+    "maxConcurrentCeiling": null
+  },
+  "runtime": {
+    "defaultLane": "core implementation"
+  },
+  "lanes": [
+    {
+      "agent": "codex",
+      "enabled": true,
+      "lane": "core implementation",
+      "model": "gpt-6.1-sol",
+      "effort": null,
+      "provider": "native",
+      "providerFallback": [
+        "azure-foundry-1"
+      ],
+      "providerModels": {
+        "native": "gpt-6.1-sol",
+        "azure-foundry-1": "gpt-6.1-sol"
+      },
+      "fallbackModels": [],
+      "flags": "--approve-for-me --model gpt-6.1-sol",
+      "ready": true,
+      "verified": "2026-12-05",
+      "dispatchable": true,
+      "usedHere": false,
+      "caveats": []
+    },
+    {
+      "agent": "agy",
+      "enabled": true,
+      "lane": "UI & frontend",
+      "model": "gemini-4-carbon-medium",
+      "effort": null,
+      "fallbackModels": [],
+      "flags": "--dangerously-skip-permissions --model gemini-4-carbon-medium",
+      "ready": true,
+      "verified": "2026-12-05",
+      "dispatchable": true,
+      "usedHere": false,
+      "caveats": []
+    },
+    {
+      "agent": "dsh",
+      "enabled": true,
+      "lane": "long-tail fixes",
+      "model": "deepseek-flash",
+      "effort": null,
+      "provider": "deepseek",
+      "providerFallback": [],
+      "providerModels": {
+        "deepseek": "deepseek-flash"
+      },
+      "fallbackModels": [],
+      "flags": "--profile headless",
+      "ready": true,
+      "verified": "2026-12-05",
+      "dispatchable": true,
+      "usedHere": false,
+      "caveats": []
+    },
+    {
+      "agent": "pi",
+      "enabled": true,
+      "lane": "tests & CI",
+      "model": "azure/grok-4.7",
+      "effort": null,
+      "fallbackModels": [],
+      "flags": "--model azure/grok-4.7",
+      "ready": true,
+      "verified": "2026-12-05",
+      "dispatchable": true,
+      "usedHere": false,
+      "caveats": [],
+      "verifiedAt": "2026-12-05T20:17:47.244Z"
+    },
+    {
+      "agent": "opencode",
+      "enabled": true,
+      "lane": "API & integration",
+      "model": "opencode-go/glm-5.3-flash",
+      "effort": null,
+      "provider": "opencode-go",
+      "providerFallback": [],
+      "providerModels": {
+        "opencode-go": "glm-5.3-flash"
+      },
+      "fallbackModels": [],
+      "flags": "-m opencode-go/glm-5.3-flash",
+      "ready": true,
+      "verified": "2026-12-05",
+      "dispatchable": true,
+      "usedHere": false,
+      "caveats": []
+    },
+    {
+      "agent": "codebuddy",
+      "enabled": true,
+      "lane": "review & second opinion",
+      "model": "kimi-k3.1-pro",
+      "effort": null,
+      "fallbackModels": [],
+      "flags": "--dangerously-skip-permissions --model kimi-k3.1-pro",
+      "ready": true,
+      "verified": "2026-12-05",
+      "dispatchable": true,
+      "usedHere": false,
+      "caveats": [],
+      "capabilities": [
+        "review"
+      ]
+    },
+    {
+      "agent": "copilot",
+      "enabled": true,
+      "lane": "core implementation",
+      "model": "fusion",
+      "effort": null,
+      "fallbackModels": [],
+      "flags": "--model fusion",
+      "ready": true,
+      "verified": "2026-12-05",
+      "dispatchable": true,
+      "usedHere": false,
+      "caveats": []
+    },
+    {
+      "agent": "omp",
+      "enabled": true,
+      "lane": "core implementation",
+      "model": "openrouter/tencent/hy4-flash",
+      "effort": null,
+      "fallbackModels": [],
+      "flags": "-p --auto-approve --model openrouter/tencent/hy4-flash",
+      "ready": true,
+      "verified": "2026-12-05",
+      "dispatchable": true,
+      "usedHere": false,
+      "caveats": []
+    }
+  ]
+}

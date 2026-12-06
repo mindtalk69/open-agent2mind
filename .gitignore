@@ -4,3 +4,8 @@
 tasks/*
 !tasks/TEMPLATE.md
 !tasks/reviews/
+
+# agent2mind backups and local tool state
+*.agent2mind.bak.*
+.harnesskit/
+**/.harnesskit/
