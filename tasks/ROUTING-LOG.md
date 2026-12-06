@@ -27,3 +27,4 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-06 | codex->agy | ui | app/src/views/coordination.rs app/tests/coordination.rs | auto-reassigned | rate_limit: rate limited with no reset time; use another lane (hermes, pre-authorized by claude)
 2026-12-06 | codex->agy | ui | app/src/views/plans.rs app/src/views/mod.rs app/tests/plans.rs | auto-reassigned | rate_limit: rate limited with no reset time; use another lane (hermes, pre-authorized by claude)
 2026-12-06 | codex | ui | app/src/views/fleet.rs,mod.rs(1 line),tests/fleet.rs | merged | T5 Fleet; first run failed on codex usage limit, retry after reset + vendored docs
+2026-12-06 | codex | ui | app/src/views/coordination.rs,tests/coordination.rs | merged | T6c Coordination; earlier dispatch collided with stale zero-commit branch name
