@@ -29,3 +29,5 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-06 | codex | ui | app/src/views/fleet.rs,mod.rs(1 line),tests/fleet.rs | merged | T5 Fleet; first run failed on codex usage limit, retry after reset + vendored docs
 2026-12-06 | codex | ui | app/src/views/coordination.rs,tests/coordination.rs | merged | T6c Coordination; earlier dispatch collided with stale zero-commit branch name
 2026-12-06 | codex | ui | app/src/views/plans.rs,mod.rs(1 line),tests/plans.rs | merged | T6a Plans; I resolved the mod.rs wiring conflict with T5, removed dead drop(store)/sample import, and updated stale shell.rs plan-row ids
+2026-12-06 | pi->codex | tests | app/tests/views.rs | auto-reassigned | rate_limit: rate limited with no reset time; use another lane (hermes, pre-authorized by claude)
+2026-12-06 | pi->codex | tests | app/tests/views.rs | merged | T7b; pi dispatch failed at start, Hermes fell back to codex
