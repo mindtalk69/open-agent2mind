@@ -1,0 +1,10 @@
+[
+  {"agent":"codex","model":"gpt-6.1-sol","lane":"core implementation","ready":true,"busy":true,"provider":"native"},
+  {"agent":"agy","model":"gemini-4-carbon-medium","lane":"UI & frontend","ready":true,"busy":true,"provider":"Google"},
+  {"agent":"dsh","model":"deepseek-flash","lane":"long-tail fixes","ready":true,"busy":false,"provider":"deepseek"},
+  {"agent":"pi","model":"azure/grok-4.7","lane":"tests & CI","ready":true,"busy":false,"provider":"Azure"},
+  {"agent":"opencode","model":"opencode-go/glm-5.3-flash","lane":"API & integration","ready":false,"busy":false,"provider":"opencode-go"},
+  {"agent":"codebuddy","model":"kimi-k3.1-pro","lane":"review & second opinion","ready":true,"busy":true,"provider":"Moonshot"},
+  {"agent":"copilot","model":"fusion","lane":"core implementation","ready":true,"busy":false,"provider":"GitHub"},
+  {"agent":"omp","model":"openrouter/tencent/hy4-flash","lane":"core implementation","ready":false,"busy":false,"provider":"OpenRouter"}
+]
