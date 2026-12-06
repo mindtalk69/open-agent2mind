@@ -49,7 +49,8 @@ mlk-server. The operator wants:
 
 ### 5.1 Platform and build
 - R1. Ships as a **native Windows** app (Windows 10 or later, MSVC, VS 2022 C++ build tools and a Windows SDK,
-  CMake, Rust ≥ 1.92).
+  CMake, Rust ≥ 1.100). gpui-pre 0.3.15 uses std features stabilized in 1.100 (`trim_prefix_suffix`);
+  GPUI tracks the latest stable Rust, so each gpui-kit upgrade may raise this again.
 - R2. **Development and worker builds run on Linux (mlk-server).** Behaviour and render tests run there with
   lavapipe. A `windows-latest` CI job must compile the app. The operator smoke-tests from
   `C:\DEV\open-agent2mind` at each milestone.

@@ -4,7 +4,7 @@ members = ["crates/a2m-api", "crates/a2m-client", "crates/a2m-model", "app"]
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.92"
+rust-version = "1.100"
 license = "MIT"
 publish = false
 
