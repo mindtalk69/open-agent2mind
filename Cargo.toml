@@ -24,4 +24,3 @@ opt-level = 3
 
 [profile.dev.package.taffy]
 opt-level = 3
-
