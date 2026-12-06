@@ -46,3 +46,48 @@ Runs, Fleet, Plans, Assessments, Coordination (ids `nav-runs`, `nav-fleet`, `nav
 
 Module map: `views/live.rs` (Runs, T4), `fleet.rs` (T5), `plans.rs` (T6a), `assessments.rs` (T6b),
 `coordination.rs` (T6c), `mod.rs` (Shell, S0), `state.rs` (S1). One task owns one file.
+
+## Amendment A1 (2026-12-07, plan `oa2m-design`, task D3): design screens
+
+Written by the orchestrator; workers must not change it. Owner of the code: D3 (`app/src/state.rs`, new `app/src/model.rs`,
+`app/samples/*.json`). The views D4-D8 only read these selectors. All types are plain data (`Clone, Debug, PartialEq`), built
+from agent2mind route responses (PRD R25); until the client is wired they come from `app/samples/`. Fields the server does not send are
+`Option` and render as an em dash, never invented.
+
+```rust
+// app/src/model.rs
+pub enum KeyState { Accepted, Rejected, Unknown }
+pub struct ModelUse { pub model: String, pub used_by: Option<String> }          // e.g. Some("goose · default")
+pub struct ProviderRow { pub id: String, pub label: String, pub key_state: KeyState, pub model_count: usize,
+    pub endpoint: Option<String>, pub masked_key: Option<String>, pub key_source: Option<String>,
+    pub fingerprint: Option<String>, pub last_checked: Option<String>,
+    pub bound_agents: Vec<(String, String)>,   // (agent, "Default" | "Role" | "Fallback")
+    pub models: Vec<ModelUse> }
+pub enum DocPresence { Present, Missing }
+pub struct ProjectRow { pub name: String, pub orchestrator: String, pub workers: Vec<String>,
+    pub docs: [DocPresence; 4],                // schema, index, log, glossary
+    pub stale_lanes: u32, pub has_lanes: bool, pub in_apply: bool }
+pub enum ToolState { Installed, Missing, Outdated }
+pub struct ProjectTooling { pub project: String, pub rtk: ToolState, pub codex_hook: ToolState,
+    pub exploration_policy: ToolState, pub jcodemunch: ToolState }
+pub struct AgentTooling { pub agent: String, pub registered: bool }             // TokenEconomizer
+pub struct OrchestratorProfile { pub id: String, pub runtime: String, pub model: String, pub is_default: bool,
+    pub role_check: String, pub projects: u32 }
+pub enum RuleWhen { Project(String), TaskType(Vec<String>), TaskTypeAndDifficulty(Vec<String>, String), Anything }
+pub struct OrchestratorRule { pub when: RuleWhen, pub profile: String }          // ordered; first match wins
+pub struct Notice { pub id: String, pub severity: NoticeSeverity, pub title: String, pub body: String,
+    pub action: Option<NoticeAction> }                                           // action label + target destination
+pub enum NoticeSeverity { Info, Warning, Danger }
+pub struct Dispatch { pub at: String, pub agent: String, pub lane: String, pub work: String, pub result: DispatchResult }
+pub enum DispatchResult { Running, Merged, Review, Held, Failed, Queued }
+pub struct Summary { pub running: u32, pub queued: u32, pub merged_today: u32, pub held: u32, pub reassigned: u32 }
+```
+
+New `AppState` selectors (same rules as above): `providers() -> &[ProviderRow]`, `projects() -> &[ProjectRow]`,
+`project_tooling() -> &[ProjectTooling]`, `agent_tooling() -> &[AgentTooling]`, `orchestrator_profiles() -> &[OrchestratorProfile]`,
+`orchestrator_rules() -> &[OrchestratorRule]`, `notices() -> &[Notice]`, `recent_dispatches() -> &[Dispatch]`,
+`summary() -> Summary`, `server_label() -> &str`. `FleetRow` gains `status: AgentStatus { Ready, ModelDrift, NeedsSetup }`,
+`merged_7d: Option<(u32, u32)>`, `flags: Option<String>`, `command: Option<String>`, `provider_order: Vec<String>`;
+existing fields and callers stay valid. `rule_matches(project, task_type, difficulty) -> Option<usize>` is a pure function in
+`model.rs` (Settings "Try it"). Samples use the numbers in the design (17 agents, 11 providers, 17 projects).
+View ids: `view-dashboard`, `view-fleet`, `view-providers`, `view-projects`, `view-tooling`, `view-settings`.
