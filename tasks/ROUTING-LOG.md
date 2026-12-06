@@ -21,3 +21,4 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-06 | codebuddy | review | docs/reviews/oa2m-t4a-app-shell-codebuddy.md | dispatched | R2 independent review of preview/app-shell, 60m; JEV accept 0.95
 2026-12-06 | codex + codebuddy | ui / review | app/**, Cargo.*, ci.yml | merged (a51b4e2) | T4a app shell; R2 reject on A-01 (msrv lacked GPUI deps; brief scope error) + A-02 nit, both fixed by orchestrator b8ad518
 2026-12-06 | codex | core | app/src/state.rs,app/tests/state.rs,sample.rs,shell.rs,coordination.json | merged | S1 AppState; gate scope-escalate accepted (brief Files line omitted sample.rs/shell.rs/coordination.json)
+2026-12-06 | codex | ui | app/src/views/{mod,assessments,coordination}.rs,main.rs,tests/shell.rs | merged | S0 shell; first route opencode held (JEV objects 0.49), reassigned; Hermes picked codex over busy agy
