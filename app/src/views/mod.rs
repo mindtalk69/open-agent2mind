@@ -140,7 +140,7 @@ impl Shell {
                 live::LiveView::new(&state, window, cx)
             }),
             fleet: cx.new(|cx| fleet::FleetView::new(window, cx)),
-            plans: cx.new(|_| plans::PlansView::new()),
+            plans: cx.new(|cx| plans::PlansView::new(&state, window, cx)),
             assessments: cx.new(|cx| assessments::AssessmentsView::new(&state, window, cx)),
             coordination: cx.new(|cx| coordination::CoordinationView::new(&state, window, cx)),
             state,
