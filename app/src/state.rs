@@ -12,14 +12,10 @@ use serde::Deserialize;
 
 use crate::sample;
 
-// Integration tests include state.rs directly without main.rs's module declarations.
-#[cfg(test)]
+// Keep one model module for both the application and tests that include state.rs directly.
 #[path = "model.rs"]
 mod model;
-#[cfg(test)]
 pub use self::model::*;
-#[cfg(not(test))]
-pub use crate::model::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ConnectionStatus {

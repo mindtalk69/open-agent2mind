@@ -1,6 +1,5 @@
 #![forbid(unsafe_code)]
 
-mod model;
 mod sample;
 mod state;
 mod views;

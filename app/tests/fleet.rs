@@ -63,7 +63,7 @@ fn sample_rows_expose_all_six_fields_and_coordinator_placeholders(cx: &mut TestA
         window.render_frame(cx);
         assert!(window.find("view-fleet").visible());
         assert!(window.find("fleet-table").visible());
-        assert_eq!(agent_order(window).len(), 8);
+        assert_eq!(agent_order(window).len(), 17);
         for row in rows {
             let label = format!(
                 "{}, {}, {}, {}, {}, {}",
@@ -112,13 +112,22 @@ fn agent_and_lane_header_clicks_reverse_order_and_preserve_selection(cx: &mut Te
         cx,
         handle,
         &[
+            "qwen",
             "pi",
             "opencode",
             "omp",
+            "muse",
+            "kimi",
+            "kilocode",
+            "grok",
+            "goose",
+            "freebuff",
             "dsh",
             "copilot",
             "codex",
             "codebuddy",
+            "amp",
+            "aider",
             "agy",
         ],
         "codex",
@@ -132,13 +141,22 @@ fn agent_and_lane_header_clicks_reverse_order_and_preserve_selection(cx: &mut Te
         handle,
         &[
             "agy",
+            "aider",
+            "amp",
             "codebuddy",
             "codex",
             "copilot",
             "dsh",
+            "freebuff",
+            "goose",
+            "grok",
+            "kilocode",
+            "kimi",
+            "muse",
             "omp",
             "opencode",
             "pi",
+            "qwen",
         ],
         "codex",
     );
@@ -155,12 +173,21 @@ fn agent_and_lane_header_clicks_reverse_order_and_preserve_selection(cx: &mut Te
         cx,
         handle,
         &[
+            "freebuff",
+            "kilocode",
             "pi",
             "codebuddy",
+            "grok",
+            "aider",
             "dsh",
+            "muse",
+            "amp",
             "codex",
             "copilot",
+            "goose",
+            "kimi",
             "omp",
+            "qwen",
             "agy",
             "opencode",
         ],
@@ -176,12 +203,21 @@ fn agent_and_lane_header_clicks_reverse_order_and_preserve_selection(cx: &mut Te
         &[
             "opencode",
             "agy",
+            "amp",
             "codex",
             "copilot",
+            "goose",
+            "kimi",
             "omp",
+            "qwen",
+            "muse",
+            "aider",
             "dsh",
+            "grok",
             "codebuddy",
             "pi",
+            "freebuff",
+            "kilocode",
         ],
         "copilot",
     );
@@ -208,6 +244,15 @@ fn agent_and_lane_header_clicks_reverse_order_and_preserve_selection(cx: &mut Te
             "codebuddy",
             "copilot",
             "omp",
+            "qwen",
+            "goose",
+            "muse",
+            "grok",
+            "kimi",
+            "aider",
+            "amp",
+            "freebuff",
+            "kilocode",
         ],
         "copilot",
     );
@@ -256,7 +301,7 @@ fn fleet_tracks_state_changes_and_recovers_from_empty(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         assert!(window.find("fleet-table").visible());
-        assert_eq!(agent_order(window).len(), 8);
+        assert_eq!(agent_order(window).len(), 17);
         window.click("omp", cx);
         assert_eq!(window.find("omp").selected(), Some(true));
     })
