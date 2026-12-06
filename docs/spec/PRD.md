@@ -27,6 +27,10 @@ mlk-server. The operator wants:
   the existing agent2mind API.
 - G2. Phase 2: every Dispatch executes in an OpenShell sandbox, and credentials never leave the vault.
 - G3. Phase 3: backend modules port to Rust one at a time. Node stays authoritative until cutover.
+- G0. **End state: feature parity with the agent2mind web dashboard** (operator decision 2026-12-06), including
+  write functions (Apply, deploy, providers, agents, strategy) and the Architecture graph. It is reached in phases:
+  read-only first, writes only after scoped tokens exist (Phase 3, tickets 05 and 07). Every phase below is a step
+  toward G0; the web dashboard stays until parity is verified.
 - G4. Keep the data-file contracts (`data/strategy.json`, `data/providers.json`, `docs/agents/fleet.json`,
   `tasks/ROUTING-LOG.md`) byte-compatible throughout.
 
@@ -43,7 +47,7 @@ mlk-server. The operator wants:
 | **1** | Read-only desktop client: Live runs, Fleet, Plans / Assessments / Coordination | [Phase-1 scope](../wayfinder/open-agent2mind/04-phase1-client-scope.md) (closed); auth **OPEN** ([05](../wayfinder/open-agent2mind/05-remote-access-auth.md)); layout **OPEN** ([08](../wayfinder/open-agent2mind/08-client-layout-prototype.md)) |
 | **1b** | Architecture graph drawn on a GPUI `canvas` | layout prototype (08) |
 | **2** | Dispatch in OpenShell sandboxes | **OPEN** ([06](../wayfinder/open-agent2mind/06-sandbox-execution-model.md), blocked by the [spike](../wayfinder/open-agent2mind/09-openshell-sandbox-spike.md)) |
-| **3** | Rust core ports modules and adds a scoped token; desktop writes become possible | **OPEN** ([07](../wayfinder/open-agent2mind/07-backend-porting-strategy.md)); cutover criteria still in fog |
+| **3** | Rust core ports modules and adds a scoped token; desktop writes become possible. Remaining dashboard views (Projects, Providers, Settings, Apply) reach parity here | **OPEN** ([07](../wayfinder/open-agent2mind/07-backend-porting-strategy.md)); cutover criteria still in fog |
 
 ## 5. Phase 1 requirements
 
