@@ -1,0 +1,42 @@
+[
+  {
+    "id": "model-drift",
+    "severity": "Warning",
+    "title": "Model drift on qwen and omp",
+    "body": "Sample model configuration differs from the saved strategy.",
+    "action": {
+      "label": "Preview plan\u2026",
+      "target": "apply"
+    }
+  },
+  {
+    "id": "rejected-key",
+    "severity": "Danger",
+    "title": "OpenAI key rejected",
+    "body": "Replace the sample credential in the web dashboard.",
+    "action": {
+      "label": "Open provider",
+      "target": "providers/openai"
+    }
+  },
+  {
+    "id": "pi-no-verdict",
+    "severity": "Warning",
+    "title": "pi review returned no verdict",
+    "body": "The sample review needs an independent verdict.",
+    "action": {
+      "label": "Open pi",
+      "target": "fleet/pi"
+    }
+  },
+  {
+    "id": "kilocode-no-lane",
+    "severity": "Info",
+    "title": "kilocode has no lane",
+    "body": "Assign a project lane before dispatching work.",
+    "action": {
+      "label": "Assign lane\u2026",
+      "target": "fleet/kilocode"
+    }
+  }
+]

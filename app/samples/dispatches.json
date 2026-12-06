@@ -1,0 +1,47 @@
+{
+  "summary": {
+    "running": 3,
+    "queued": 2,
+    "merged_today": 14,
+    "held": 1,
+    "reassigned": 9
+  },
+  "server_label": "mlk-server",
+  "dispatches": [
+    {
+      "at": "2026-12-06T10:59:00Z",
+      "agent": "codex",
+      "lane": "core",
+      "work": "Sample state selectors",
+      "result": "Running"
+    },
+    {
+      "at": "2026-12-06T10:54:00Z",
+      "agent": "agy",
+      "lane": "ui",
+      "work": "Sample providers screen",
+      "result": "Merged"
+    },
+    {
+      "at": "2026-12-06T10:49:00Z",
+      "agent": "codebuddy",
+      "lane": "review",
+      "work": "Sample independent review",
+      "result": "Review"
+    },
+    {
+      "at": "2026-12-06T10:44:00Z",
+      "agent": "pi",
+      "lane": "tests",
+      "work": "Sample gate without verdict",
+      "result": "Held"
+    },
+    {
+      "at": "2026-12-06T10:39:00Z",
+      "agent": "muse",
+      "lane": "docs",
+      "work": "Sample documentation update",
+      "result": "Queued"
+    }
+  ]
+}

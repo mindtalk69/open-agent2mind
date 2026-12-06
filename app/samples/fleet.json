@@ -1,10 +1,257 @@
 [
-  {"agent":"codex","model":"gpt-6.1-sol","lane":"core implementation","ready":true,"busy":true,"provider":"native"},
-  {"agent":"agy","model":"gemini-4-carbon-medium","lane":"UI & frontend","ready":true,"busy":true,"provider":"Google"},
-  {"agent":"dsh","model":"deepseek-flash","lane":"long-tail fixes","ready":true,"busy":false,"provider":"deepseek"},
-  {"agent":"pi","model":"azure/grok-4.7","lane":"tests & CI","ready":true,"busy":false,"provider":"Azure"},
-  {"agent":"opencode","model":"opencode-go/glm-5.3-flash","lane":"API & integration","ready":false,"busy":false,"provider":"opencode-go"},
-  {"agent":"codebuddy","model":"kimi-k3.1-pro","lane":"review & second opinion","ready":true,"busy":true,"provider":"Moonshot"},
-  {"agent":"copilot","model":"fusion","lane":"core implementation","ready":true,"busy":false,"provider":"GitHub"},
-  {"agent":"omp","model":"openrouter/tencent/hy4-flash","lane":"core implementation","ready":false,"busy":false,"provider":"OpenRouter"}
+  {
+    "agent": "codex",
+    "model": "gpt-6.1-sol",
+    "lane": "core implementation",
+    "ready": true,
+    "busy": true,
+    "provider": "native",
+    "status": "Ready",
+    "merged_7d": null,
+    "flags": "--approve-for-me --model gpt-6.1-sol",
+    "command": "codex --approve-for-me --model gpt-6.1-sol",
+    "provider_order": [
+      "native"
+    ]
+  },
+  {
+    "agent": "agy",
+    "model": "gemini-4-carbon-medium",
+    "lane": "UI & frontend",
+    "ready": true,
+    "busy": true,
+    "provider": "Google",
+    "status": "Ready",
+    "merged_7d": null,
+    "flags": "--dangerously-skip-permissions --model gemini-4-carbon-medium",
+    "command": "agy --dangerously-skip-permissions --model gemini-4-carbon-medium",
+    "provider_order": [
+      "Google"
+    ]
+  },
+  {
+    "agent": "dsh",
+    "model": "deepseek-flash",
+    "lane": "long-tail fixes",
+    "ready": true,
+    "busy": false,
+    "provider": "deepseek",
+    "status": "Ready",
+    "merged_7d": null,
+    "flags": "--profile headless",
+    "command": "dsh --profile headless",
+    "provider_order": [
+      "deepseek"
+    ]
+  },
+  {
+    "agent": "pi",
+    "model": "azure/grok-4.7",
+    "lane": "tests & CI",
+    "ready": true,
+    "busy": false,
+    "provider": "Azure",
+    "status": "Ready",
+    "merged_7d": null,
+    "flags": "--model azure/grok-4.7",
+    "command": "pi --model azure/grok-4.7",
+    "provider_order": [
+      "Azure"
+    ]
+  },
+  {
+    "agent": "opencode",
+    "model": "opencode-go/glm-5.3-flash",
+    "lane": "API & integration",
+    "ready": true,
+    "busy": false,
+    "provider": "opencode-go",
+    "status": "Ready",
+    "merged_7d": null,
+    "flags": "-m opencode-go/glm-5.3-flash",
+    "command": "opencode -m opencode-go/glm-5.3-flash",
+    "provider_order": [
+      "opencode-go"
+    ]
+  },
+  {
+    "agent": "codebuddy",
+    "model": "kimi-k3.1-pro",
+    "lane": "review & second opinion",
+    "ready": true,
+    "busy": true,
+    "provider": "Moonshot",
+    "status": "Ready",
+    "merged_7d": null,
+    "flags": "--dangerously-skip-permissions --model kimi-k3.1-pro",
+    "command": "codebuddy --dangerously-skip-permissions --model kimi-k3.1-pro",
+    "provider_order": [
+      "Moonshot"
+    ]
+  },
+  {
+    "agent": "copilot",
+    "model": "fusion",
+    "lane": "core implementation",
+    "ready": true,
+    "busy": false,
+    "provider": "GitHub",
+    "status": "Ready",
+    "merged_7d": null,
+    "flags": "--model fusion",
+    "command": "copilot --model fusion",
+    "provider_order": [
+      "GitHub"
+    ]
+  },
+  {
+    "agent": "omp",
+    "model": "openrouter/tencent/hy4-flash",
+    "lane": "core implementation",
+    "ready": false,
+    "busy": false,
+    "provider": "OpenRouter",
+    "status": "ModelDrift",
+    "merged_7d": null,
+    "flags": "-p --auto-approve --model openrouter/tencent/hy4-flash",
+    "command": "omp -p --auto-approve --model openrouter/tencent/hy4-flash",
+    "provider_order": [
+      "OpenRouter"
+    ]
+  },
+  {
+    "agent": "qwen",
+    "model": "qwen-sample",
+    "lane": "core implementation",
+    "provider": "alibaba",
+    "ready": false,
+    "busy": true,
+    "status": "ModelDrift",
+    "merged_7d": null,
+    "flags": null,
+    "command": null,
+    "provider_order": [
+      "alibaba"
+    ]
+  },
+  {
+    "agent": "goose",
+    "model": "goose-sample",
+    "lane": "core implementation",
+    "provider": "azure-openai",
+    "ready": true,
+    "busy": false,
+    "status": "Ready",
+    "merged_7d": null,
+    "flags": null,
+    "command": null,
+    "provider_order": [
+      "azure-openai"
+    ]
+  },
+  {
+    "agent": "muse",
+    "model": "muse-sample",
+    "lane": "docs",
+    "provider": "anthropic",
+    "ready": true,
+    "busy": true,
+    "status": "Ready",
+    "merged_7d": null,
+    "flags": null,
+    "command": null,
+    "provider_order": [
+      "anthropic"
+    ]
+  },
+  {
+    "agent": "grok",
+    "model": "grok-sample",
+    "lane": "research",
+    "provider": "azure-openai",
+    "ready": true,
+    "busy": false,
+    "status": "Ready",
+    "merged_7d": null,
+    "flags": null,
+    "command": null,
+    "provider_order": [
+      "azure-openai"
+    ]
+  },
+  {
+    "agent": "kimi",
+    "model": "kimi-sample",
+    "lane": "core implementation",
+    "provider": "moonshot",
+    "ready": true,
+    "busy": false,
+    "status": "Ready",
+    "merged_7d": null,
+    "flags": null,
+    "command": null,
+    "provider_order": [
+      "moonshot"
+    ]
+  },
+  {
+    "agent": "aider",
+    "model": "aider-sample",
+    "lane": "long-tail fixes",
+    "provider": "openrouter",
+    "ready": true,
+    "busy": false,
+    "status": "Ready",
+    "merged_7d": null,
+    "flags": null,
+    "command": null,
+    "provider_order": [
+      "openrouter"
+    ]
+  },
+  {
+    "agent": "amp",
+    "model": "amp-sample",
+    "lane": "core implementation",
+    "provider": "anthropic",
+    "ready": true,
+    "busy": false,
+    "status": "Ready",
+    "merged_7d": null,
+    "flags": null,
+    "command": null,
+    "provider_order": [
+      "anthropic"
+    ]
+  },
+  {
+    "agent": "freebuff",
+    "model": "unconfigured",
+    "lane": "unassigned",
+    "provider": "openai",
+    "ready": false,
+    "busy": false,
+    "status": "NeedsSetup",
+    "merged_7d": null,
+    "flags": null,
+    "command": null,
+    "provider_order": [
+      "openai"
+    ]
+  },
+  {
+    "agent": "kilocode",
+    "model": "unconfigured",
+    "lane": "unassigned",
+    "provider": "openrouter",
+    "ready": false,
+    "busy": false,
+    "status": "NeedsSetup",
+    "merged_7d": null,
+    "flags": null,
+    "command": null,
+    "provider_order": [
+      "openrouter"
+    ]
+  }
 ]

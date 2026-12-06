@@ -12,6 +12,15 @@ use serde::Deserialize;
 
 use crate::sample;
 
+// Integration tests include state.rs directly without main.rs's module declarations.
+#[cfg(test)]
+#[path = "model.rs"]
+mod model;
+#[cfg(test)]
+pub use self::model::*;
+#[cfg(not(test))]
+pub use crate::model::*;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ConnectionStatus {
     Connecting,
@@ -34,6 +43,16 @@ pub struct FleetRow {
     pub ready: bool,
     pub busy: bool,
     pub provider: String,
+    #[serde(default)]
+    pub status: AgentStatus,
+    #[serde(default)]
+    pub merged_7d: Option<(u32, u32)>,
+    #[serde(default)]
+    pub flags: Option<String>,
+    #[serde(default)]
+    pub command: Option<String>,
+    #[serde(default)]
+    pub provider_order: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -48,6 +67,16 @@ pub struct AppState {
     status: ConnectionStatus,
     live: LiveStore,
     fleet: Vec<FleetRow>,
+    providers: Vec<ProviderRow>,
+    projects: Vec<ProjectRow>,
+    project_tooling: Vec<ProjectTooling>,
+    agent_tooling: Vec<AgentTooling>,
+    orchestrator_profiles: Vec<OrchestratorProfile>,
+    orchestrator_rules: Vec<OrchestratorRule>,
+    notices: Vec<Notice>,
+    recent_dispatches: Vec<Dispatch>,
+    summary: Summary,
+    server_label: String,
     plans: Vec<PlanRow>,
     plan_details: Vec<PlanSummary>,
     assessments: Vec<AssessmentRow>,
@@ -126,10 +155,23 @@ impl AppState {
                 .collect(),
             extra: Default::default(),
         };
+        let tooling = sample::tooling()?;
+        let orchestrators = sample::orchestrators()?;
+        let dispatches = sample::dispatches()?;
         Ok(Self {
             status: ConnectionStatus::Offline,
             live,
             fleet: sample::fleet()?,
+            providers: sample::providers()?,
+            projects: sample::projects()?,
+            project_tooling: tooling.projects,
+            agent_tooling: tooling.agents,
+            orchestrator_profiles: orchestrators.profiles,
+            orchestrator_rules: orchestrators.rules,
+            notices: sample::notices()?,
+            recent_dispatches: dispatches.dispatches,
+            summary: dispatches.summary,
+            server_label: dispatches.server_label,
             plans: plan_rows(&plans),
             plan_details: plans.plans,
             assessments: assessment_rows(&assessments),
@@ -177,6 +219,46 @@ impl AppState {
 
     pub fn fleet(&self) -> &[FleetRow] {
         &self.fleet
+    }
+
+    pub fn providers(&self) -> &[ProviderRow] {
+        &self.providers
+    }
+
+    pub fn projects(&self) -> &[ProjectRow] {
+        &self.projects
+    }
+
+    pub fn project_tooling(&self) -> &[ProjectTooling] {
+        &self.project_tooling
+    }
+
+    pub fn agent_tooling(&self) -> &[AgentTooling] {
+        &self.agent_tooling
+    }
+
+    pub fn orchestrator_profiles(&self) -> &[OrchestratorProfile] {
+        &self.orchestrator_profiles
+    }
+
+    pub fn orchestrator_rules(&self) -> &[OrchestratorRule] {
+        &self.orchestrator_rules
+    }
+
+    pub fn notices(&self) -> &[Notice] {
+        &self.notices
+    }
+
+    pub fn recent_dispatches(&self) -> &[Dispatch] {
+        &self.recent_dispatches
+    }
+
+    pub fn summary(&self) -> Summary {
+        self.summary.clone()
+    }
+
+    pub fn server_label(&self) -> &str {
+        &self.server_label
     }
 
     pub fn plans(&self) -> &[PlanRow] {
