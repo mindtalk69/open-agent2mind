@@ -34,10 +34,11 @@ fn samples_parse() {
     assert_eq!(live.apply(&patch), Applied::Ignored);
     assert_eq!(live.seq(), 4);
     let fleet = sample::fleet().expect("fleet parses");
-    assert_eq!(fleet.len(), 8);
+    assert_eq!(fleet.len(), 17);
     assert_eq!(
         fleet
             .iter()
+            .take(8)
             .map(|row| row.agent.as_str())
             .collect::<Vec<_>>(),
         [

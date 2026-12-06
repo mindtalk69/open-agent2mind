@@ -1,0 +1,319 @@
+[
+  {
+    "name": "agent2mind",
+    "orchestrator": "opus-lead",
+    "workers": [
+      "codex",
+      "agy",
+      "dsh",
+      "pi",
+      "opencode",
+      "codebuddy",
+      "copilot",
+      "goose",
+      "muse",
+      "grok",
+      "kimi",
+      "amp"
+    ],
+    "docs": [
+      "Present",
+      "Present",
+      "Present",
+      "Present"
+    ],
+    "stale_lanes": 0,
+    "has_lanes": true,
+    "in_apply": true
+  },
+  {
+    "name": "sapa-bnn",
+    "orchestrator": "codex-lead",
+    "workers": [
+      "codex",
+      "agy",
+      "dsh",
+      "pi",
+      "opencode",
+      "codebuddy",
+      "copilot",
+      "goose",
+      "muse",
+      "grok",
+      "kimi",
+      "amp"
+    ],
+    "docs": [
+      "Present",
+      "Present",
+      "Present",
+      "Present"
+    ],
+    "stale_lanes": 0,
+    "has_lanes": true,
+    "in_apply": true
+  },
+  {
+    "name": "bais-malware",
+    "orchestrator": "opus-lead",
+    "workers": [
+      "codex",
+      "agy",
+      "dsh",
+      "pi",
+      "opencode",
+      "codebuddy",
+      "copilot"
+    ],
+    "docs": [
+      "Present",
+      "Present",
+      "Present",
+      "Present"
+    ],
+    "stale_lanes": 0,
+    "has_lanes": true,
+    "in_apply": true
+  },
+  {
+    "name": "bedool",
+    "orchestrator": "opus-lead",
+    "workers": [
+      "codex",
+      "agy",
+      "dsh",
+      "pi",
+      "opencode",
+      "codebuddy"
+    ],
+    "docs": [
+      "Present",
+      "Present",
+      "Present",
+      "Present"
+    ],
+    "stale_lanes": 1,
+    "has_lanes": true,
+    "in_apply": true
+  },
+  {
+    "name": "open-agent2mind",
+    "orchestrator": "opus-lead",
+    "workers": [
+      "codex",
+      "agy",
+      "dsh",
+      "pi",
+      "opencode",
+      "codebuddy",
+      "copilot",
+      "goose"
+    ],
+    "docs": [
+      "Present",
+      "Present",
+      "Present",
+      "Present"
+    ],
+    "stale_lanes": 0,
+    "has_lanes": true,
+    "in_apply": false
+  },
+  {
+    "name": "fleet-geo-mcp",
+    "orchestrator": "opus-lead",
+    "workers": [],
+    "docs": [
+      "Present",
+      "Missing",
+      "Missing",
+      "Present"
+    ],
+    "stale_lanes": 0,
+    "has_lanes": false,
+    "in_apply": false
+  },
+  {
+    "name": "design-kit",
+    "orchestrator": "opus-lead",
+    "workers": [],
+    "docs": [
+      "Present",
+      "Missing",
+      "Missing",
+      "Present"
+    ],
+    "stale_lanes": 0,
+    "has_lanes": false,
+    "in_apply": false
+  },
+  {
+    "name": "sample-api",
+    "orchestrator": "opus-lead",
+    "workers": [
+      "codex",
+      "agy",
+      "dsh",
+      "pi"
+    ],
+    "docs": [
+      "Present",
+      "Missing",
+      "Missing",
+      "Present"
+    ],
+    "stale_lanes": 0,
+    "has_lanes": true,
+    "in_apply": false
+  },
+  {
+    "name": "sample-web",
+    "orchestrator": "opus-lead",
+    "workers": [
+      "codex",
+      "agy",
+      "dsh"
+    ],
+    "docs": [
+      "Present",
+      "Missing",
+      "Missing",
+      "Present"
+    ],
+    "stale_lanes": 0,
+    "has_lanes": true,
+    "in_apply": false
+  },
+  {
+    "name": "sample-cli",
+    "orchestrator": "opus-lead",
+    "workers": [
+      "codex",
+      "agy"
+    ],
+    "docs": [
+      "Present",
+      "Missing",
+      "Missing",
+      "Present"
+    ],
+    "stale_lanes": 0,
+    "has_lanes": true,
+    "in_apply": false
+  },
+  {
+    "name": "sample-docs",
+    "orchestrator": "sonnet-quick",
+    "workers": [
+      "codex",
+      "agy"
+    ],
+    "docs": [
+      "Present",
+      "Missing",
+      "Missing",
+      "Present"
+    ],
+    "stale_lanes": 0,
+    "has_lanes": true,
+    "in_apply": false
+  },
+  {
+    "name": "sample-tools",
+    "orchestrator": "sonnet-quick",
+    "workers": [
+      "codex"
+    ],
+    "docs": [
+      "Present",
+      "Missing",
+      "Missing",
+      "Present"
+    ],
+    "stale_lanes": 0,
+    "has_lanes": true,
+    "in_apply": false
+  },
+  {
+    "name": "sample-mobile",
+    "orchestrator": "opus-lead",
+    "workers": [
+      "codex",
+      "agy",
+      "dsh",
+      "pi"
+    ],
+    "docs": [
+      "Present",
+      "Missing",
+      "Missing",
+      "Present"
+    ],
+    "stale_lanes": 0,
+    "has_lanes": true,
+    "in_apply": false
+  },
+  {
+    "name": "sample-data",
+    "orchestrator": "opus-lead",
+    "workers": [
+      "codex",
+      "agy",
+      "dsh"
+    ],
+    "docs": [
+      "Present",
+      "Missing",
+      "Missing",
+      "Present"
+    ],
+    "stale_lanes": 0,
+    "has_lanes": true,
+    "in_apply": false
+  },
+  {
+    "name": "sample-infra",
+    "orchestrator": "opus-lead",
+    "workers": [
+      "codex",
+      "agy"
+    ],
+    "docs": [
+      "Present",
+      "Missing",
+      "Missing",
+      "Present"
+    ],
+    "stale_lanes": 0,
+    "has_lanes": true,
+    "in_apply": false
+  },
+  {
+    "name": "sample-archive",
+    "orchestrator": "opus-lead",
+    "workers": [],
+    "docs": [
+      "Present",
+      "Missing",
+      "Missing",
+      "Present"
+    ],
+    "stale_lanes": 0,
+    "has_lanes": false,
+    "in_apply": false
+  },
+  {
+    "name": "sample-lab",
+    "orchestrator": "opus-lead",
+    "workers": [],
+    "docs": [
+      "Present",
+      "Missing",
+      "Missing",
+      "Present"
+    ],
+    "stale_lanes": 0,
+    "has_lanes": false,
+    "in_apply": false
+  }
+]

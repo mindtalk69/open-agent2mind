@@ -1,0 +1,253 @@
+[
+  {
+    "id": "azure-openai",
+    "label": "Azure OpenAI",
+    "key_state": "Accepted",
+    "model_count": 12,
+    "endpoint": null,
+    "masked_key": null,
+    "key_source": null,
+    "fingerprint": null,
+    "last_checked": null,
+    "bound_agents": [
+      [
+        "goose",
+        "Default"
+      ]
+    ],
+    "models": [
+      {
+        "model": "sample-deployment-1",
+        "used_by": "goose \u00b7 default"
+      },
+      {
+        "model": "sample-deployment-2",
+        "used_by": null
+      },
+      {
+        "model": "sample-deployment-3",
+        "used_by": null
+      },
+      {
+        "model": "sample-deployment-4",
+        "used_by": null
+      },
+      {
+        "model": "sample-deployment-5",
+        "used_by": null
+      },
+      {
+        "model": "sample-deployment-6",
+        "used_by": null
+      },
+      {
+        "model": "sample-deployment-7",
+        "used_by": null
+      },
+      {
+        "model": "sample-deployment-8",
+        "used_by": null
+      },
+      {
+        "model": "sample-deployment-9",
+        "used_by": null
+      },
+      {
+        "model": "sample-deployment-10",
+        "used_by": null
+      },
+      {
+        "model": "sample-deployment-11",
+        "used_by": null
+      },
+      {
+        "model": "sample-deployment-12",
+        "used_by": null
+      }
+    ]
+  },
+  {
+    "id": "openai",
+    "label": "OpenAI",
+    "key_state": "Rejected",
+    "model_count": 1,
+    "endpoint": null,
+    "masked_key": null,
+    "key_source": null,
+    "fingerprint": null,
+    "last_checked": null,
+    "bound_agents": [],
+    "models": [
+      {
+        "model": "sample-openai",
+        "used_by": null
+      }
+    ]
+  },
+  {
+    "id": "anthropic",
+    "label": "Anthropic",
+    "key_state": "Accepted",
+    "model_count": 2,
+    "endpoint": null,
+    "masked_key": null,
+    "key_source": null,
+    "fingerprint": null,
+    "last_checked": null,
+    "bound_agents": [],
+    "models": [
+      {
+        "model": "claude-opus-5-5",
+        "used_by": null
+      },
+      {
+        "model": "claude-sonnet-5-5",
+        "used_by": null
+      }
+    ]
+  },
+  {
+    "id": "google",
+    "label": "Google",
+    "key_state": "Accepted",
+    "model_count": 1,
+    "endpoint": null,
+    "masked_key": null,
+    "key_source": null,
+    "fingerprint": null,
+    "last_checked": null,
+    "bound_agents": [],
+    "models": [
+      {
+        "model": "gemini-4-carbon-medium",
+        "used_by": null
+      }
+    ]
+  },
+  {
+    "id": "deepseek",
+    "label": "DeepSeek",
+    "key_state": "Accepted",
+    "model_count": 1,
+    "endpoint": null,
+    "masked_key": null,
+    "key_source": null,
+    "fingerprint": null,
+    "last_checked": null,
+    "bound_agents": [],
+    "models": [
+      {
+        "model": "deepseek-flash",
+        "used_by": null
+      }
+    ]
+  },
+  {
+    "id": "moonshot",
+    "label": "Moonshot",
+    "key_state": "Accepted",
+    "model_count": 1,
+    "endpoint": null,
+    "masked_key": null,
+    "key_source": null,
+    "fingerprint": null,
+    "last_checked": null,
+    "bound_agents": [],
+    "models": [
+      {
+        "model": "kimi-k3.1-pro",
+        "used_by": null
+      }
+    ]
+  },
+  {
+    "id": "github",
+    "label": "GitHub",
+    "key_state": "Accepted",
+    "model_count": 1,
+    "endpoint": null,
+    "masked_key": null,
+    "key_source": null,
+    "fingerprint": null,
+    "last_checked": null,
+    "bound_agents": [],
+    "models": [
+      {
+        "model": "fusion",
+        "used_by": null
+      }
+    ]
+  },
+  {
+    "id": "openrouter",
+    "label": "OpenRouter",
+    "key_state": "Accepted",
+    "model_count": 1,
+    "endpoint": null,
+    "masked_key": null,
+    "key_source": null,
+    "fingerprint": null,
+    "last_checked": null,
+    "bound_agents": [],
+    "models": [
+      {
+        "model": "tencent/hy4-flash",
+        "used_by": null
+      }
+    ]
+  },
+  {
+    "id": "opencode-go",
+    "label": "OpenCode Go",
+    "key_state": "Accepted",
+    "model_count": 1,
+    "endpoint": null,
+    "masked_key": null,
+    "key_source": null,
+    "fingerprint": null,
+    "last_checked": null,
+    "bound_agents": [],
+    "models": [
+      {
+        "model": "glm-5.3-flash",
+        "used_by": null
+      }
+    ]
+  },
+  {
+    "id": "alibaba",
+    "label": "Alibaba",
+    "key_state": "Accepted",
+    "model_count": 1,
+    "endpoint": null,
+    "masked_key": null,
+    "key_source": null,
+    "fingerprint": null,
+    "last_checked": null,
+    "bound_agents": [],
+    "models": [
+      {
+        "model": "qwen-sample",
+        "used_by": null
+      }
+    ]
+  },
+  {
+    "id": "mistral",
+    "label": "Mistral",
+    "key_state": "Accepted",
+    "model_count": 1,
+    "endpoint": null,
+    "masked_key": null,
+    "key_source": null,
+    "fingerprint": null,
+    "last_checked": null,
+    "bound_agents": [],
+    "models": [
+      {
+        "model": "sample-mistral",
+        "used_by": null
+      }
+    ]
+  }
+]

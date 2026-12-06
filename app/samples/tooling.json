@@ -1,0 +1,137 @@
+{
+  "projects": [
+    {
+      "project": "agent2mind",
+      "rtk": "Installed",
+      "codex_hook": "Installed",
+      "exploration_policy": "Installed",
+      "jcodemunch": "Installed"
+    },
+    {
+      "project": "sapa-bnn",
+      "rtk": "Installed",
+      "codex_hook": "Installed",
+      "exploration_policy": "Installed",
+      "jcodemunch": "Installed"
+    },
+    {
+      "project": "bais-malware",
+      "rtk": "Installed",
+      "codex_hook": "Installed",
+      "exploration_policy": "Installed",
+      "jcodemunch": "Installed"
+    },
+    {
+      "project": "bedool",
+      "rtk": "Installed",
+      "codex_hook": "Missing",
+      "exploration_policy": "Installed",
+      "jcodemunch": "Missing"
+    },
+    {
+      "project": "open-agent2mind",
+      "rtk": "Installed",
+      "codex_hook": "Missing",
+      "exploration_policy": "Installed",
+      "jcodemunch": "Missing"
+    },
+    {
+      "project": "fleet-geo-mcp",
+      "rtk": "Installed",
+      "codex_hook": "Missing",
+      "exploration_policy": "Installed",
+      "jcodemunch": "Missing"
+    },
+    {
+      "project": "design-kit",
+      "rtk": "Installed",
+      "codex_hook": "Missing",
+      "exploration_policy": "Outdated",
+      "jcodemunch": "Missing"
+    },
+    {
+      "project": "sample-api",
+      "rtk": "Installed",
+      "codex_hook": "Missing",
+      "exploration_policy": "Outdated",
+      "jcodemunch": "Missing"
+    },
+    {
+      "project": "sample-web",
+      "rtk": "Installed",
+      "codex_hook": "Missing",
+      "exploration_policy": "Outdated",
+      "jcodemunch": "Missing"
+    }
+  ],
+  "agents": [
+    {
+      "agent": "codex",
+      "registered": true
+    },
+    {
+      "agent": "agy",
+      "registered": true
+    },
+    {
+      "agent": "dsh",
+      "registered": true
+    },
+    {
+      "agent": "pi",
+      "registered": true
+    },
+    {
+      "agent": "opencode",
+      "registered": true
+    },
+    {
+      "agent": "codebuddy",
+      "registered": true
+    },
+    {
+      "agent": "copilot",
+      "registered": true
+    },
+    {
+      "agent": "omp",
+      "registered": true
+    },
+    {
+      "agent": "qwen",
+      "registered": true
+    },
+    {
+      "agent": "goose",
+      "registered": true
+    },
+    {
+      "agent": "muse",
+      "registered": true
+    },
+    {
+      "agent": "grok",
+      "registered": true
+    },
+    {
+      "agent": "kimi",
+      "registered": true
+    },
+    {
+      "agent": "aider",
+      "registered": false
+    },
+    {
+      "agent": "amp",
+      "registered": false
+    },
+    {
+      "agent": "freebuff",
+      "registered": false
+    },
+    {
+      "agent": "kilocode",
+      "registered": false
+    }
+  ]
+}
