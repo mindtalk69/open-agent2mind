@@ -24,3 +24,6 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-06 | codex | ui | app/src/views/{mod,assessments,coordination}.rs,main.rs,tests/shell.rs | merged | S0 shell; first route opencode held (JEV objects 0.49), reassigned; Hermes picked codex over busy agy
 2026-12-06 | codex->opencode | ui | app/src/views/fleet.rs app/src/views/mod.rs app/tests/fleet.rs | auto-reassigned | rate_limit: rate limited with no reset time; use another lane (hermes, pre-authorized by claude)
 2026-12-06 | codex | ui | app/src/views/live.rs,mod.rs(1 line),tests/runs.rs | merged | T4 Runs; gate scope-escalate accepted (Files line parenthetical); nit drop(store) in Shell::new
+2026-12-06 | codex->agy | ui | app/src/views/coordination.rs app/tests/coordination.rs | auto-reassigned | rate_limit: rate limited with no reset time; use another lane (hermes, pre-authorized by claude)
+2026-12-06 | codex->agy | ui | app/src/views/plans.rs app/src/views/mod.rs app/tests/plans.rs | auto-reassigned | rate_limit: rate limited with no reset time; use another lane (hermes, pre-authorized by claude)
+2026-12-06 | codex | ui | app/src/views/fleet.rs,mod.rs(1 line),tests/fleet.rs | merged | T5 Fleet; first run failed on codex usage limit, retry after reset + vendored docs
