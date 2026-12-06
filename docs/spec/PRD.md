@@ -1,4 +1,4 @@
-# open-agent2mind — Product Requirements (draft r1, 2026-12-06)
+# open-agent2mind — Product Requirements (draft r2, 2026-12-07)
 
 Status: **draft**. Built from the closed tickets on the [wayfinder map](../wayfinder/open-agent2mind/MAP.md).
 Sections that depend on an open ticket are marked **OPEN** with a link to that ticket. Each one gets filled in
@@ -44,8 +44,8 @@ mlk-server. The operator wants:
 
 | Phase | Delivers | Depends on |
 |---|---|---|
-| **1** | Read-only desktop client: Live runs, Fleet, Plans / Assessments / Coordination | [Phase-1 scope](../wayfinder/open-agent2mind/04-phase1-client-scope.md) (closed); auth **OPEN** ([05](../wayfinder/open-agent2mind/05-remote-access-auth.md)); layout **OPEN** ([08](../wayfinder/open-agent2mind/08-client-layout-prototype.md)) |
-| **1b** | Architecture graph drawn on a GPUI `canvas` | layout prototype (08) |
+| **1** | Read-only desktop client in the operator's design ([desktop design](desktop-design-2026-12-06.md)): theme and window shell, Dashboard, Fleet, Providers, Projects, Tooling, Settings (orchestrators), plus the Work views (Runs, Plans, Assessments, Coordination) | [Phase-1 scope](../wayfinder/open-agent2mind/04-phase1-client-scope.md) (closed); auth **OPEN** ([05](../wayfinder/open-agent2mind/05-remote-access-auth.md)); layout **OPEN** ([08](../wayfinder/open-agent2mind/08-client-layout-prototype.md)) |
+| **1b** | Architecture graph and the Dashboard Map (GPUI `canvas`, hand-drawn) | Phase 1 shell; Map also needs fleet-geo-mcp lane and residency fixes |
 | **2** | Dispatch in OpenShell sandboxes | **OPEN** ([06](../wayfinder/open-agent2mind/06-sandbox-execution-model.md), blocked by the [spike](../wayfinder/open-agent2mind/09-openshell-sandbox-spike.md)) |
 | **3** | Rust core ports modules and adds a scoped token; desktop writes become possible. Remaining dashboard views (Projects, Providers, Settings, Apply) reach parity here | **OPEN** ([07](../wayfinder/open-agent2mind/07-backend-porting-strategy.md)); cutover criteria still in fog |
 
@@ -91,15 +91,36 @@ mlk-server. The operator wants:
   reconnecting or polling.
 - R11. **Fleet:** a DataTable of agents (agent, model, lane, ready, busy, provider) from `/api/state`, plus a
   read-only coordinator strip (Claude, Hermes, JEV).
-- R12. **Plans, Assessments, Coordination:** three sidebar destinations, read-only. Plans and Assessments are
-  master-detail (table plus detail pane): each plan's lifecycle state and revision, each assessment's state and
-  stages. Coordination is the inbox list.
+- R12. **Work views (Runs, Plans, Assessments, Coordination):** four read-only destinations in a "Work" sidebar group, built in Phase 1
+  (merged 2026-12-06). Plans and Assessments are master-detail; Coordination is the inbox list; Runs puts the log of the selected run
+  under the runs table. They read the same theme tokens as every other screen.
 - R13. **Alerts:** in-app Notification for new `/api/notices` entries. No Windows toasts until packaging exists.
-- R14. Layout: a persistent sidebar with five destinations (Runs, Fleet, Plans, Assessments, Coordination), a
-  status bar with the connection indicator, and resizable master-detail views. Runs puts the log of the selected
-  run **under** the runs table. No DockArea in Phase 1; it returns when users need to arrange tools. Decided by the
-  operator 2026-12-06 ([ticket 08](../wayfinder/open-agent2mind/08-client-layout-prototype.md),
-  [UI design](ui-design.md)).
+- R14. Layout: persistent sidebar, status bar with the connection indicator, resizable master-detail views, no DockArea in Phase 1.
+  Superseded in part by R18: the sidebar's main group follows the operator's design; the Work group (R12) sits below it.
+
+### 5.3b Operator design (decided 2026-12-06)
+Source: [`desktop-design-2026-12-06.md`](desktop-design-2026-12-06.md) and its design canvas. It defines seven screens and one Apply sheet in
+one dark theme. Phase 1 builds every screen **read-only**; any control that writes is omitted or shown disabled with a tooltip naming the
+dashboard or CLI path, never faked.
+- R18. **Window shell:** title bar (app mark, server picker, search, drift warning chip, window controls), sidebar (Dashboard, Fleet,
+  Providers, Projects, Tooling, Architecture; Work group; coordinators Claude, Hermes, JEV with state; Settings; connection card), status
+  bar (live indicator, last event, strategy saved time, version). One shared sidebar component; selection is a filled background.
+- R19. **Theme:** the spec's token table is installed once in the gpui-kit theme (`app/src/theme.rs`); screens read roles from
+  `cx.theme()` and never use raw colours. `app.live` (teal) is the only glow and means work running now. Dark only.
+- R20. **Dashboard:** summary strip (Running, Queued, Merged today, Held at gate, Reassigned), Fleet pulse with a Timeline view (one row per agent,
+  bars by result, now line), Needs attention cards, Recent dispatches from `tasks/ROUTING-LOG.md`. The Map view is Phase 1b.
+- R21. **Fleet, Providers, Projects:** list plus detail. Fleet (status, lane, model, provider, merged in 7 days; filters; detail with model, flags,
+  provider order, exact command, last dispatches). Providers (state, model counts, endpoint, masked key and fingerprint, bound agents; Routing matrix
+  tab). Projects (orchestrator, workers, documents S/I/L/G, lanes, in Apply). Verify, Save, Test connection, Replace key, Assign worker, Check with JEV and
+  the other writes are Phase 3.
+- R22. **Tooling and Settings:** Tooling tables (project tools; TokenEconomizer by agent), read-only. Settings shows Orchestrators (profiles, ordered
+  rules, a client-side Try it that evaluates the rules without saving); other sections follow when their data routes are read.
+- R23. **Architecture graph (Phase 1b):** drawn on a GPUI `canvas`: coordinators, lanes, agents, providers; live dispatches animate; node details on click.
+- R24. **Apply sheet (Phase 3):** shows every line to be written before anything is, backed up first. It needs a scoped token; Phase 1 does not build it.
+  The drift chip and Needs attention cards link to the web dashboard's Apply until then.
+- R25. **Read routes added to R7:** `/api/providers`, `/api/projects/audit`, `/api/tooling`, `/api/strategy`, `/api/roles/orchestrator-profiles`.
+  GET only; each route's response shape is taken from the agent2mind source and fixtures, and its client function is added behind the same
+  `AppState` seam (views never call the network).
 
 ### 5.4 Quality
 - R15. SSE handling survives server restarts (a new `bootId`), network drops and workstation sleep.
