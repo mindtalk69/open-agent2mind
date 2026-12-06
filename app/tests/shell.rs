@@ -85,11 +85,8 @@ fn sidebar_switches_views(cx: &mut TestAppContext) {
         window.click("nav-plans", cx);
         assert!(window.find("view-plans").visible());
         assert!(window.try_find("view-fleet").is_none());
-        window.click("plan-row-1", cx);
-        assert_eq!(
-            window.find("plan-detail").label(),
-            Some("sample-delivery · Executing · revision 2")
-        );
+        assert!(window.find("plans-table").visible());
+        assert!(window.find("plan-detail").visible());
         window.click("nav-assessments", cx);
         assert!(window.find("view-assessments").visible());
         assert!(window.try_find("view-plans").is_none());
@@ -125,7 +122,7 @@ fn keyboard_switches_views(cx: &mut TestAppContext) {
         }
         // Keep shell shortcuts working after a child control takes focus.
         window.click("nav-plans", cx);
-        window.click("plan-row-1", cx);
+        window.click("plans-table", cx);
         window.press(&format!("{modifier}-4"), cx);
         assert!(window.find("view-assessments").visible());
         window.press(&format!("{modifier}-1"), cx);

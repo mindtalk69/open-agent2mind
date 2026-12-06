@@ -15,10 +15,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{prelude::*, *};
 
-use crate::{
-    sample,
-    state::{AppState, ConnectionStatus, StateEvent},
-};
+use crate::state::{AppState, ConnectionStatus, StateEvent};
 
 actions!(
     shell,
@@ -112,7 +109,6 @@ pub struct Shell {
 
 impl Shell {
     pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let store = sample::live().expect("embedded live fixtures must parse");
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let subscription = cx.subscribe(&state, |_, _, _: &StateEvent, cx| cx.notify());
@@ -135,12 +131,9 @@ impl Shell {
             selected: View::Runs,
             focus,
             sidebar_collapsed: false,
-            live: cx.new(|cx| {
-                drop(store);
-                live::LiveView::new(&state, window, cx)
-            }),
+            live: cx.new(|cx| live::LiveView::new(&state, window, cx)),
             fleet: cx.new(|cx| fleet::FleetView::new(&state, window, cx)),
-            plans: cx.new(|_| plans::PlansView::new()),
+            plans: cx.new(|cx| plans::PlansView::new(&state, window, cx)),
             assessments: cx.new(|cx| assessments::AssessmentsView::new(&state, window, cx)),
             coordination: cx.new(|cx| coordination::CoordinationView::new(&state, window, cx)),
             state,
