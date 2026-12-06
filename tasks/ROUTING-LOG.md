@@ -19,3 +19,4 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-06 | codebuddy | review (gate) | — | timeout (exit 124, 0 commits) | T4a gate review hit 30m (GPUI build); Hermes held: no replacement reviewer
 2026-12-06 | — | orchestrator | Cargo.toml (rustybuzz entry), crates/a2m-{api,model} | preview/app-shell pushed (bc9746f) | T4a + serde_json preserve_order fixes (a54a035); 58 tests; main untouched pending R2
 2026-12-06 | codebuddy | review | docs/reviews/oa2m-t4a-app-shell-codebuddy.md | dispatched | R2 independent review of preview/app-shell, 60m; JEV accept 0.95
+2026-12-06 | codex + codebuddy | ui / review | app/**, Cargo.*, ci.yml | merged (a51b4e2) | T4a app shell; R2 reject on A-01 (msrv lacked GPUI deps; brief scope error) + A-02 nit, both fixed by orchestrator b8ad518
