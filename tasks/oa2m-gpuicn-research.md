@@ -26,6 +26,9 @@ Files:
 - docs/research/2026-12-06-gpuicn.md
 
 ## Context
+- Alternative considered and rejected (orchestrator, 2026-12-06): shadercn
+  (github.com/shadcn-labs/shadercn). It is a set of React and WebGPU shader components (Next.js,
+  typegpu) with no Rust or GPUI code, so it does not fit a GPUI desktop app. Do not research it.
 - Skills to load: gpui-kit, gpui-kit-design-guides. Read each SKILL.md before starting, and list in
   the report the skills you loaded. A named skill your session does not list is a blocker to report,
   not a step to skip.
@@ -34,7 +37,7 @@ Files:
   Fetching from crates.io and GitHub is allowed.
 
 ## Classification and review
-- Required capabilities, tools, permissions and environment: research; Rust toolchain; network
+- Required capabilities, tools, permissions and environment: research; Rust toolchain; downloads
   access to crates.io and GitHub.
 - Complexity and ambiguity: moderate.
 - Incorrect-result impact: low. It is a report; nothing ships.
