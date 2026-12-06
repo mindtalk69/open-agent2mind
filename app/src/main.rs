@@ -2,6 +2,7 @@
 
 mod sample;
 mod state;
+mod theme;
 mod views;
 
 use gpui_kit::AppContext;
@@ -11,6 +12,7 @@ fn main() {
         .with_assets(gpui_kit::assets::Assets)
         .run(|cx| {
             gpui_kit::init(cx);
+            theme::apply(cx);
             views::bind_keys(cx);
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
