@@ -1,17 +1,35 @@
 use std::rc::Rc;
 
-use a2m_api::Task;
-use a2m_model::{LiveStore, live_rows};
-use gpui_kit::base::TestSupportExt;
+use a2m_api::{Lifecycle, Task};
+use gpui_kit::base::{TestSupportExt, TestTextExt};
 use gpui_kit::component::{
-    table::{Column, DataTable, TableDelegate, TableState},
+    ActiveTheme, VirtualListScrollHandle,
+    badge::Badge,
+    empty::{Empty, EmptyDescription, EmptyHeader, EmptyTitle},
+    resizable::{resizable_panel, v_resizable},
+    table::{Column, DataTable, TableDelegate, TableEvent, TableState},
     v_flex, v_virtual_list,
 };
 use gpui_kit::{prelude::*, *};
 
+use crate::state::{AppState, StateEvent};
+
 struct LiveTable {
     rows: Vec<Task>,
     columns: Vec<Column>,
+}
+
+impl LiveTable {
+    fn cell_text(&self, row: usize, col: usize) -> String {
+        let task = &self.rows[row];
+        match col {
+            0 => task.stage_label.clone(),
+            1 => task.agent.clone().unwrap_or_else(|| "—".into()),
+            2 => task.task_type.clone().unwrap_or_else(|| "—".into()),
+            3 => task.label.clone(),
+            _ => elapsed(task),
+        }
+    }
 }
 
 impl TableDelegate for LiveTable {
@@ -27,20 +45,40 @@ impl TableDelegate for LiveTable {
         self.columns[ix].clone()
     }
 
+    fn render_tr(
+        &mut self,
+        row: usize,
+        _: &mut Window,
+        _: &mut Context<TableState<Self>>,
+    ) -> Stateful<Div> {
+        div().id(SharedString::from(self.rows[row].id.clone()))
+    }
+
+    fn cell_label(&self, row: usize, col: usize, _: &App) -> Option<SharedString> {
+        Some(self.cell_text(row, col).into())
+    }
+
     fn render_td(
         &mut self,
         row: usize,
         col: usize,
         _: &mut Window,
-        _: &mut Context<TableState<Self>>,
+        cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
         let task = &self.rows[row];
-        match col {
-            0 => task.stage_label.clone(),
-            1 => task.agent.clone().unwrap_or_else(|| "—".into()),
-            2 => task.task_type.clone().unwrap_or_else(|| "—".into()),
-            3 => task.label.clone(),
-            _ => elapsed(task),
+        let text = self.cell_text(row, col);
+        if col == 0 && matches!(task.lifecycle, Lifecycle::Failed | Lifecycle::Blocked) {
+            Badge::new()
+                .dot()
+                .color(if task.lifecycle == Lifecycle::Failed {
+                    cx.theme().danger
+                } else {
+                    cx.theme().warning
+                })
+                .child(div().pr_2().child(text))
+                .into_any_element()
+        } else {
+            div().child(text).into_any_element()
         }
     }
 }
@@ -72,63 +110,189 @@ pub fn elapsed(task: &Task) -> String {
 }
 
 pub struct LiveView {
+    state: Entity<AppState>,
     table: Entity<TableState<LiveTable>>,
-    lines: Vec<String>,
-    line_sizes: Rc<Vec<Size<Pixels>>>,
+    selected_id: Option<SharedString>,
+    log_scroll: VirtualListScrollHandle,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl LiveView {
-    pub fn new(store: &LiveStore, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(state: &Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let delegate = LiveTable {
-            rows: live_rows(store).into_iter().cloned().collect(),
+            rows: state.read(cx).runs().into_iter().cloned().collect(),
             columns: [
-                ("state", "State", 150.),
-                ("agent", "Agent", 100.),
-                ("type", "Task type", 130.),
-                ("label", "Label", 340.),
-                ("elapsed", "Elapsed", 120.),
+                ("state", "State", 10.),
+                ("agent", "Agent", 7.),
+                ("type", "Type", 9.),
+                ("label", "Label", 22.),
+                ("elapsed", "Elapsed", 8.),
             ]
-            .map(|(key, label, width)| Column::new(key, label).width(width))
+            .map(|(key, label, width)| {
+                Column::new(key, label).width(rems(width).to_pixels(window.rem_size()))
+            })
             .into(),
         };
-        Self {
-            table: cx.new(|cx| TableState::new(delegate, window, cx)),
-            lines: (1..=500)
-                .map(|n| format!("[00:00:01] worker: line {n}"))
-                .collect(),
-            line_sizes: Rc::new(vec![size(px(800.), px(24.)); 500]),
+        let table = cx.new(|cx| TableState::new(delegate, window, cx).row_selectable(true));
+        let subscriptions = vec![
+            cx.subscribe(&table, |this, table, event, cx| {
+                if let TableEvent::SelectRow(ix) = event {
+                    let id = table
+                        .read(cx)
+                        .delegate()
+                        .rows
+                        .get(*ix)
+                        .map(|run| SharedString::from(run.id.clone()));
+                    if id != this.selected_id {
+                        this.selected_id = id;
+                        this.follow_tail(cx);
+                        cx.notify();
+                    }
+                }
+            }),
+            cx.subscribe(state, |this, _, _: &StateEvent, cx| this.refresh(cx)),
+        ];
+        let mut this = Self {
+            state: state.clone(),
+            table,
+            selected_id: None,
+            log_scroll: VirtualListScrollHandle::new(),
+            _subscriptions: subscriptions,
+        };
+        this.refresh(cx);
+        this
+    }
+
+    fn follow_tail(&self, cx: &App) {
+        let count = self
+            .selected_id
+            .as_ref()
+            .map_or(0, |id| self.state.read(cx).log(id).len());
+        // Use the new line count, rather than the handle's count from the last frame.
+        self.log_scroll
+            .scroll_to_item(count.saturating_sub(1), ScrollStrategy::Bottom);
+    }
+
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        let at_tail = self.log_scroll.offset().y <= -self.log_scroll.max_offset().y;
+        let rows: Vec<Task> = self.state.read(cx).runs().into_iter().cloned().collect();
+        let selected = self
+            .selected_id
+            .as_ref()
+            .and_then(|id| rows.iter().position(|run| run.id == id.as_ref()))
+            .or_else(|| (!rows.is_empty()).then_some(0));
+        let id = selected.map(|ix| SharedString::from(rows[ix].id.clone()));
+        let selection_changed = self.selected_id != id;
+        self.selected_id = id;
+        self.table.update(cx, |table, cx| {
+            table.delegate_mut().rows = rows;
+            table.refresh(cx);
+            if let Some(ix) = selected {
+                if table.selected_row() != Some(ix) {
+                    table.set_selected_row(ix, cx);
+                }
+            } else {
+                table.clear_selection(cx);
+            }
+            cx.notify();
+        });
+        if selection_changed || at_tail {
+            self.follow_tail(cx);
         }
+        cx.notify();
     }
 }
 
 impl Render for LiveView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        v_flex()
-            .id("view-live")
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let root = v_flex().id("view-runs").size_full().min_h_0().min_w_0();
+        let Some(id) = self.selected_id.clone() else {
+            return root
+                .child(
+                    div()
+                        .id("runs-empty")
+                        .test_support()
+                        .aria_label("No runs yet")
+                        .size_full()
+                        .child(
+                            Empty::new().header(
+                                EmptyHeader::new()
+                                    .title(EmptyTitle::new().child("No runs yet"))
+                                    .description(
+                                        EmptyDescription::new()
+                                            .child("Runs appear here when a worker starts."),
+                                    ),
+                            ),
+                        ),
+                )
+                .into_any_element();
+        };
+        let line_count = self.state.read(cx).log(&id).len();
+        // Match h_6 and resolve against the current rem size, including after zoom.
+        let line_sizes = Rc::new(vec![
+            size(
+                Pixels::ZERO,
+                rems(1.5).to_pixels(window.rem_size())
+            );
+            line_count
+        ]);
+        let log = v_flex()
+            .id("run-log")
             .test_support()
+            .aria_label(format!("Log for {id}"))
             .size_full()
-            .p_4()
-            .gap_3()
-            .child("Live runs")
-            .child(
-                div()
-                    .h(px(240.))
-                    .child(DataTable::new(&self.table).stripe(true)),
-            )
-            .child("Worker log · 500 sample lines")
+            .min_h_0()
+            .min_w_0()
             .child(
                 v_virtual_list(
                     cx.entity(),
-                    "worker-log",
-                    self.line_sizes.clone(),
-                    |this, range, _, _| {
+                    SharedString::from(format!("run-lines-{id}")),
+                    line_sizes,
+                    |this, range, _, cx| {
+                        let state = this.state.read(cx);
+                        let lines = this
+                            .selected_id
+                            .as_ref()
+                            .map_or(&[][..], |id| state.log(id));
                         range
-                            .map(|ix| div().h(px(24.)).w_full().child(this.lines[ix].clone()))
+                            .filter_map(|ix| lines.get(ix))
+                            .map(|line| {
+                                div()
+                                    .h_6()
+                                    .px_3()
+                                    .text_sm()
+                                    .whitespace_nowrap()
+                                    .child(line.clone())
+                                    .test_text(line.clone())
+                            })
                             .collect()
                     },
                 )
+                .track_scroll(&self.log_scroll)
                 .flex_1()
                 .min_h_0(),
-            )
+            );
+        root.child(
+            v_resizable("runs-split")
+                .child(
+                    resizable_panel()
+                        .size(rems(12.).to_pixels(window.rem_size()))
+                        .size_range(rems(6.).to_pixels(window.rem_size())..Pixels::MAX)
+                        .child(
+                            div()
+                                .id("runs-table")
+                                .test_support()
+                                .size_full()
+                                .min_h_0()
+                                .child(DataTable::new(&self.table).stripe(true)),
+                        ),
+                )
+                .child(
+                    resizable_panel()
+                        .size_range(rems(6.).to_pixels(window.rem_size())..Pixels::MAX)
+                        .child(log),
+                ),
+        )
+        .into_any_element()
     }
 }
