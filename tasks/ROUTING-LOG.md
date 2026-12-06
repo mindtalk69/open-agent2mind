@@ -15,3 +15,4 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-06 | codex | tests & CI (reassigned) | crates/a2m-client/tests/sse.rs, Cargo.toml | merged (5aee6c2) | T7: 5 SSE integration tests incl. resync via LiveStore; codebuddy gate review accept, Hermes accepted; review S1 lockfile fixed c44f5d4
 2026-12-06 | codex | tests & CI (Hermes pick over pi: model flag unverified) | .github/workflows/ci.yml | dispatched | W1-07 lavapipe in Linux CI; JEV unsure p=0.54 via jev-unsure-policy
 2026-12-06 | codex | tests & CI (Hermes pick) | .github/workflows/ci.yml | merged (3fd7d08) | W1-07 lavapipe install + loader env + vulkaninfo probe; codebuddy gate review accept (no findings), Hermes accepted; probe unverified until CI runs (not pushed)
+2026-12-06 | codex | ui (Hermes pick, rank #2; agy eligible) | app/**, Cargo.toml, Cargo.lock, ci.yml | dispatched (run 2) | T4a app shell / ticket 08 prototype; run 1 cancelled: orchestrator passed invalid base ref
