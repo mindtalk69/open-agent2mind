@@ -1,0 +1,17 @@
+[
+  {
+    "id": "sample-objective",
+    "at": "2026-12-06T09:00:00Z",
+    "summary": "Orchestrator prepared the sample delivery objective."
+  },
+  {
+    "id": "sample-assignment",
+    "at": "2026-12-06T09:05:00Z",
+    "summary": "Hermes assigned the sample implementation after checking its brief."
+  },
+  {
+    "id": "sample-review",
+    "at": "2026-12-06T10:00:00Z",
+    "summary": "The sample result is ready for independent review."
+  }
+]

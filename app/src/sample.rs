@@ -2,17 +2,8 @@
 
 use a2m_api::{LiveMessage, PlansResponse};
 use a2m_model::LiveStore;
-use serde::Deserialize;
 
-#[derive(Clone, Debug, Deserialize)]
-pub struct FleetRow {
-    pub agent: String,
-    pub model: String,
-    pub lane: String,
-    pub ready: bool,
-    pub busy: bool,
-    pub provider: String,
-}
+pub use crate::state::FleetRow;
 
 pub fn live() -> Result<LiveStore, serde_json::Error> {
     let mut store = LiveStore::new();

@@ -1,5 +1,7 @@
 #[path = "../src/sample.rs"]
 mod sample;
+#[path = "../src/state.rs"]
+mod state;
 #[path = "../src/views/mod.rs"]
 mod views;
 
