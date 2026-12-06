@@ -32,3 +32,6 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-06 | pi->codex | tests | app/tests/views.rs | auto-reassigned | rate_limit: rate limited with no reset time; use another lane (hermes, pre-authorized by claude)
 2026-12-06 | pi->codex | tests | app/tests/views.rs | merged | T7b; pi dispatch failed at start, Hermes fell back to codex
 2026-12-07 | codex | core | app/src/theme.rs,main.rs,tests/theme.rs | merged | D1 theme tokens
+2026-12-06 | codex | core | app/src/model.rs app/src/state.rs app/src/sample.rs app/src/main.rs app/samples/providers.json app/samples/projects.json app/samples/tooling.json app/samples/orchestrators.json app/samples/notices.json app/samples/dispatches.json app/samples/fleet.json app/tests/state.rs app/tests/model.rs | auto-retried | timeout: timed out with 1 commit(s); continue from the worker's branch (hermes, pre-authorized by claude)
+2026-12-06 | codex | core | app/tests/fleet.rs app/tests/model.rs app/tests/state.rs app/src/main.rs app/src/model.rs app/src/state.rs app/src/sample.rs | auto-retried | timeout: timed out with 1 commit(s); continue from the worker's branch (hermes, pre-authorized by claude)
+2026-12-07 | codex | core | app/src/model.rs,state.rs,samples,tests | merged | D3 (timed out twice at limit after committing; fix round + 1 orchestrator test line)
