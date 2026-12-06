@@ -5,12 +5,12 @@ Plan: `oa2m-phase1` revision 2. Read first: `docs/spec/ui-design.md` (§3 view, 
 (Shell, merged) and `app/src/views/assessments.rs` (a finished example of a view that follows the contract).
 
 ## Rules
-- gpui-kit guides: https://gpui-kit.com/docs/design-guides.md and https://gpui-kit.com/docs/coding-guides.md.
+- gpui-kit guides, local copies (workers have NO network; never curl gpui-kit.com): `docs/reference/gpui-kit/design-guides.md`, `docs/reference/gpui-kit/coding-guides.md`.
 - Colours and spacing from `cx.theme()` and its scale; no hex/rgb, no new pixel literals. `Button` only for commands (never a selectable row).
 - Stable `ElementId`s from domain ids, never list indexes. No state mutation or network in `render`.
 - Sentence case, no terminal period on labels; status never by colour alone.
-- Empty state with `Empty` (https://gpui-kit.com/component/empty.md). Fetch the component page
-  (`https://gpui-kit.com/component/<name>.md`, e.g. `data-table`, `resizable`, `list`, `badge`) before using a method; never invent an API.
+- Empty state with `Empty` (`docs/reference/gpui-kit/empty.md`). Read the local component page
+  (`docs/reference/gpui-kit/<name>.md`: data-table, resizable, empty, list, sidebar, status-bar, badge, group-box, description-list) before using a method; never invent an API.
 - Table selection: `DataTable::new(&state).row_selectable(true)`; subscribe to `TableEvent::SelectRow(ix)` and map `ix` to a domain id;
   keep the selected id (`Option<SharedString>`) in the view and re-resolve the row by id after every `StateEvent::Changed`.
 - Constructor: `XView::new(state: &Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self`.
@@ -24,7 +24,7 @@ Capabilities: gpui-kit UI, Rust. Impact: moderate.
 Replace the stub Coordination view with the inbox list reading `state.coordination()` (`CoordinationEntry { id, at, summary }`). Keep `CoordinationView::new` unchanged.
 
 ## Specifics
-- Use `List` or `DataTable` (read https://gpui-kit.com/component/list.md and data-table.md; the design guide says a list for heterogeneous items). Newest first by `at`; each row shows time and summary. No detail pane (the payload is untyped, ui-design §3). Stable ids from `entry.id`.
+- Use `List` or `DataTable` (read docs/reference/gpui-kit/list.md and data-table.md; the design guide says a list for heterogeneous items). Newest first by `at`; each row shows time and summary. No detail pane (the payload is untyped, ui-design §3). Stable ids from `entry.id`.
 - Root id `view-coordination`, list id `coordination-list`. No in-view title.
 - Empty: `Empty` titled `No coordination events`, description `Handoffs between Claude, Hermes and JEV appear here.`
 
