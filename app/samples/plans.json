@@ -1,0 +1,47 @@
+{
+  "ok": true,
+  "plans": [
+    {
+      "id": "sample-client",
+      "revision": 1,
+      "state": "ready",
+      "stateLabel": "Ready",
+      "tone": "blue",
+      "objective": "Review the desktop client layout",
+      "project": "open-agent2mind",
+      "tasks": [
+        {"id":"client-shell","state":"ready","agent":"agy"},
+        {"id":"client-tests","state":"queued","agent":"pi","dependsOn":["client-shell"]}
+      ]
+    },
+    {
+      "id": "sample-delivery",
+      "revision": 2,
+      "state": "executing",
+      "stateLabel": "Executing",
+      "tone": "amber",
+      "objective": "Prepare a sample delivery for review",
+      "project": "open-agent2mind",
+      "tasks": [
+        {"id":"delivery-api","state":"completed","agent":"opencode"},
+        {"id":"delivery-ui","state":"running","agent":"agy","dependsOn":["delivery-api"]},
+        {"id":"delivery-review","state":"queued","agent":"codebuddy","dependsOn":["delivery-ui"]}
+      ]
+    },
+    {
+      "id": "sample-foundation",
+      "revision": 3,
+      "state": "accepted",
+      "stateLabel": "Accepted",
+      "tone": "mint",
+      "objective": "Establish the read-only data foundation",
+      "project": "open-agent2mind",
+      "tasks": [
+        {"id":"foundation-types","state":"accepted","agent":"codex"},
+        {"id":"foundation-model","state":"accepted","agent":"omp"},
+        {"id":"foundation-tests","state":"accepted","agent":"pi"},
+        {"id":"foundation-review","state":"accepted","agent":"codebuddy"}
+      ]
+    }
+  ]
+}
