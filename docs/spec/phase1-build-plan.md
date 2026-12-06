@@ -40,9 +40,10 @@ ticket 05 closes.
 | T3 | merged | codex after 3 pi failures (lane pin, supervisor PATH, provider binding — all fixed) |
 | T7 | merged | pi hit an Azure 429; Hermes reassigned to codex; gate review accept |
 | R1 | merged | codebuddy review of T0–T3: `docs/reviews/oa2m-phase1-wave1-codebuddy.md` |
+| W1-07 | merged | codex (Hermes pick over pi); lavapipe in Linux CI; gate review accept; probe unverified until CI runs |
 | T4–T6 | waiting | layout prototype, ticket 08 |
 | T8 | waiting | after T4–T6 |
 
-Open: R1 W1-07 (lavapipe in Linux CI) must land before T4–T6. Only codebuddy declares a lane capability (`review`);
+Open: nothing pushed yet, so the CI jobs (incl. the lavapipe probe) have not run on GitHub. Only codebuddy declares a lane capability (`review`);
 copilot and omp lanes still need a first verified run; qwen has no lane. Hermes cannot accept T1/T2/T3's
 original records (review gate held for a shortfall never re-runs) — an agent2mind fix, not blocking.
