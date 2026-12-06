@@ -135,7 +135,10 @@ impl Shell {
             selected: View::Runs,
             focus,
             sidebar_collapsed: false,
-            live: cx.new(|cx| live::LiveView::new(&store, window, cx)),
+            live: cx.new(|cx| {
+                drop(store);
+                live::LiveView::new(&state, window, cx)
+            }),
             fleet: cx.new(|cx| fleet::FleetView::new(window, cx)),
             plans: cx.new(|_| plans::PlansView::new()),
             assessments: cx.new(|cx| assessments::AssessmentsView::new(&state, window, cx)),
