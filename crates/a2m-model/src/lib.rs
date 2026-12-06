@@ -165,8 +165,12 @@ pub fn plan_rows(r: &PlansResponse) -> Vec<PlanRow> {
             revision: plan.revision.to_string(),
             counts: plan.counts.as_ref().map_or_else(String::new, |counts| {
                 if let Value::Object(counts) = counts {
+                    // Sort explicitly: key order depends on serde_json's `preserve_order` feature,
+                    // which other crates in the workspace (gpui-kit) may switch on.
+                    let mut counts: Vec<_> = counts.iter().collect();
+                    counts.sort_by(|a, b| a.0.cmp(b.0));
                     counts
-                        .iter()
+                        .into_iter()
                         .map(|(key, value)| format!("{key}: {}", display_value(value)))
                         .collect::<Vec<_>>()
                         .join(", ")

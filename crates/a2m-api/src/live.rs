@@ -187,6 +187,10 @@ pub struct MissedRange {
 /// One live-feed message: the SSE event payload, and an element of `LiveState::Patches::messages`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "Patch is the common message; serde_json `preserve_order` (pulled in by gpui-kit) enlarges it, and boxing it would add an allocation per patch and ripple through every caller"
+)]
 pub enum LiveMessage {
     /// Full state. Replace local state; never merge.
     Snapshot(Box<SnapshotMessage>),
