@@ -23,6 +23,21 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Install lavapipe
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools
+      - name: Use lavapipe
+        shell: bash
+        run: |
+          icd_files=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+          if [[ ! -f "${icd_files[0]}" ]]; then
+            echo "No lavapipe ICD found" >&2
+            exit 1
+          fi
+          echo "VK_DRIVER_FILES=${icd_files[0]}" >> "$GITHUB_ENV"
+          echo "VK_ICD_FILENAMES=${icd_files[0]}" >> "$GITHUB_ENV"
+      - name: Probe Vulkan device
+        shell: bash
+        run: vulkaninfo --summary | tee /dev/stderr | grep -qi llvmpipe
       - run: cargo test --workspace
 
   msrv:
