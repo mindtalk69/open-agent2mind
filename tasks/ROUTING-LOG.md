@@ -43,3 +43,4 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-07 | codex | ui | app/src/views/dashboard.rs,tests/dashboard.rs | merged | D4 Dashboard (Map tab deferred to 1b)
 2026-12-07 | codex | ui | app/src/views/fleet.rs,tests/fleet.rs | merged | D5 Fleet list+detail; hit 60m timeout with commit; Hermes also started a redundant opencode run (not merged)
 2026-12-07 | agy | ui | app/src/views/providers.rs,tests/providers.rs | merged | D6 Providers; opencode 500 -> reassigned to agy (hydrogen); timed out with commit; orchestrator fixes: reverted import reorder in state.rs/theme.rs, test-only theme include, dead_code allow
+2026-12-07 | codex | ui | app/src/views/tooling.rs,settings.rs,tests | merged | D8 Tooling + Settings Orchestrators (opencode 500s, Hermes re-queued to codex); full app tests, clippy, fmt green on merged main
