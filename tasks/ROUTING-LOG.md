@@ -48,3 +48,4 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-07 | codex | tests | app/tests/design.rs | merged | D9 token audit + render tests (pi failed: ambiguous model grok-4.7 -> Hermes reassigned to codex); 1 test ignored with documented defect: px() window bounds in views/mod.rs:77,80
 2026-12-07 | codebuddy->agy | review | docs/reviews/design-d1-d8.md | auto-reassigned | timeout: timed out with no commits; try a different lane (hermes, pre-authorized by claude)
 2026-12-07 | agy | review | docs/reviews/design-d1-d8.md | merged | D10 independent review: 0 blocking, 7 non-blocking (codebuddy timed out 45m, Hermes reassigned to agy)
+2026-12-07 | codex | ui | projects/providers/fleet views + design test | merged | D11 review follow-ups (radius token, aria labels, em dash, window_options exemption); 96 tests, 0 ignored; clippy+fmt green
