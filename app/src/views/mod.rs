@@ -365,7 +365,7 @@ impl Render for Shell {
         let updated = state
             .last_sync_at()
             .and_then(|at| seconds_since_sync(at, SystemTime::now()))
-            .map(|seconds| format!("updated {seconds} s ago"));
+            .map(|seconds| format!("updated {}", format_age(seconds)));
 
         v_flex()
             .track_focus(&self.focus)
@@ -584,6 +584,15 @@ fn connection_label(status: ConnectionStatus) -> (String, IconName) {
     }
 }
 
+fn format_age(seconds: u64) -> String {
+    match seconds {
+        0..60 => format!("{seconds} s ago"),
+        60..3600 => format!("{} min ago", seconds / 60),
+        3600..86400 => format!("{} h ago", seconds / 3600),
+        _ => format!("{} d ago", seconds / 86400),
+    }
+}
+
 // The server sends UTC ISO timestamps. Parse the calendar date as well as the
 // clock so ages remain correct across midnight and leap days, without a new dependency.
 fn seconds_since_sync(timestamp: &str, now: SystemTime) -> Option<u64> {
@@ -646,7 +655,7 @@ fn seconds_since_sync(timestamp: &str, now: SystemTime) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ConnectionStatus, connection_label, seconds_since_sync};
+    use super::{ConnectionStatus, connection_label, format_age, seconds_since_sync};
     use std::time::{Duration, UNIX_EPOCH};
 
     #[test]
@@ -667,6 +676,21 @@ mod tests {
             (ConnectionStatus::Stale, "Out of date"),
         ] {
             assert_eq!(connection_label(status).0, label);
+        }
+    }
+
+    #[test]
+    fn sync_age_uses_compact_units_at_boundaries() {
+        for (seconds, expected) in [
+            (0, "0 s ago"),
+            (59, "59 s ago"),
+            (60, "1 min ago"),
+            (3599, "59 min ago"),
+            (3600, "1 h ago"),
+            (86399, "23 h ago"),
+            (86400, "1 d ago"),
+        ] {
+            assert_eq!(format_age(seconds), expected, "{seconds} seconds");
         }
     }
 

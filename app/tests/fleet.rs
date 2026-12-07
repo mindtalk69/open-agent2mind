@@ -106,7 +106,7 @@ fn sample_rows_expose_all_six_fields_and_readonly_detail(cx: &mut TestAppContext
         for text in [
             "Fleet",
             "17 agents — coordinators are observed, never dispatched",
-            "Offline · Showing last known fleet",
+            "Offline · Showing last available data",
             "Ready",
             "Model drift",
             "Needs setup",
@@ -166,6 +166,37 @@ fn sample_rows_expose_all_six_fields_and_readonly_detail(cx: &mut TestAppContext
         for label in ["Verify", "Save", "Assign", "Apply"] {
             assert!(window.try_find_by_label(label).is_none());
         }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn unconfigured_agent_detail_explains_missing_provider_and_command(cx: &mut TestAppContext) {
+    let (handle, _) = open_fleet(cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("freebuff", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("freebuff").selected(), Some(true));
+        assert_eq!(window.find("fleet-detail").label(), Some("freebuff"));
+        let painted = texts(window);
+        for text in ["No provider configured", "Not configured"] {
+            assert!(
+                painted
+                    .iter()
+                    .any(|item| item.visible() && item.text() == text),
+                "missing {text}"
+            );
+        }
+        assert!(
+            !painted
+                .iter()
+                .any(|item| item.visible() && item.text() == "1. openai · default")
+        );
     })
     .unwrap();
 }

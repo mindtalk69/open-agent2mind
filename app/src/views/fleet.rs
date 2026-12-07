@@ -346,6 +346,7 @@ impl FleetView {
                     .test_text("Select an agent"),
             );
         };
+        let has_provider_order = agent.model != "unconfigured" && !agent.provider_order.is_empty();
         let dispatches = self
             .state
             .read(cx)
@@ -389,13 +390,18 @@ impl FleetView {
                                 .child("Provider order")
                                 .test_text("Provider order"),
                         )
-                        .when(agent.provider_order.is_empty(), |view| {
-                            view.child(div().child("—").test_text("—"))
+                        .when(!has_provider_order, |view| {
+                            view.child(
+                                div()
+                                    .child("No provider configured")
+                                    .test_text("No provider configured"),
+                            )
                         })
                         .children(
                             agent
                                 .provider_order
                                 .iter()
+                                .filter(|_| has_provider_order)
                                 .enumerate()
                                 .map(|(ix, provider)| {
                                     let label = format!(
@@ -431,9 +437,13 @@ impl FleetView {
                                 .rounded(cx.theme().radius)
                                 .bg(cx.theme().muted)
                                 .font_family(cx.theme().mono_font_family.clone())
-                                .child(value(agent.command.as_deref().unwrap_or("—")).to_owned())
+                                .child(
+                                    value(agent.command.as_deref().unwrap_or("Not configured"))
+                                        .to_owned(),
+                                )
                                 .test_text(
-                                    value(agent.command.as_deref().unwrap_or("—")).to_owned(),
+                                    value(agent.command.as_deref().unwrap_or("Not configured"))
+                                        .to_owned(),
                                 ),
                         ),
                 )
@@ -554,8 +564,8 @@ impl Render for FleetView {
                     view.child(
                         div()
                             .text_color(cx.theme().muted_foreground)
-                            .child("Offline · Showing last known fleet")
-                            .test_text("Offline · Showing last known fleet"),
+                            .child("Offline · Showing last available data")
+                            .test_text("Offline · Showing last available data"),
                     )
                 },
             )
