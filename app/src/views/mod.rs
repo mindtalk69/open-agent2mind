@@ -1,9 +1,14 @@
 pub mod assessments;
 pub mod coordination;
+pub mod dashboard;
 pub mod fleet;
 pub mod live;
 mod placeholder;
 pub mod plans;
+pub mod projects;
+pub mod providers;
+pub mod settings;
+pub mod tooling;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -171,6 +176,11 @@ pub struct Shell {
     focus: FocusHandle,
     sidebar_collapsed: bool,
     search: Entity<InputState>,
+    dashboard: Entity<dashboard::DashboardView>,
+    providers: Entity<providers::ProvidersView>,
+    projects: Entity<projects::ProjectsView>,
+    tooling: Entity<tooling::ToolingView>,
+    settings: Entity<settings::SettingsView>,
     live: Entity<live::LiveView>,
     fleet: Entity<fleet::FleetView>,
     plans: Entity<plans::PlansView>,
@@ -205,6 +215,11 @@ impl Shell {
             focus,
             sidebar_collapsed: false,
             search: cx.new(|cx| InputState::new(window, cx).placeholder(SEARCH_PLACEHOLDER)),
+            dashboard: cx.new(|cx| dashboard::DashboardView::new(&state, window, cx)),
+            providers: cx.new(|cx| providers::ProvidersView::new(&state, window, cx)),
+            projects: cx.new(|cx| projects::ProjectsView::new(&state, window, cx)),
+            tooling: cx.new(|cx| tooling::ToolingView::new(&state, window, cx)),
+            settings: cx.new(|cx| settings::SettingsView::new(&state, window, cx)),
             live: cx.new(|cx| live::LiveView::new(&state, window, cx)),
             fleet: cx.new(|cx| fleet::FleetView::new(&state, window, cx)),
             plans: cx.new(|cx| plans::PlansView::new(&state, window, cx)),
@@ -299,25 +314,15 @@ impl Render for Shell {
             .render("nav-settings", window, cx)
             .into_any_element();
         let content = match self.selected {
-            View::Dashboard => {
-                placeholder::Placeholder::new("view-dashboard", "Dashboard").into_any_element()
-            }
-            View::Providers => {
-                placeholder::Placeholder::new("view-providers", "Providers").into_any_element()
-            }
-            View::Projects => {
-                placeholder::Placeholder::new("view-projects", "Projects").into_any_element()
-            }
-            View::Tooling => {
-                placeholder::Placeholder::new("view-tooling", "Tooling").into_any_element()
-            }
+            View::Dashboard => self.dashboard.clone().into_any_element(),
+            View::Providers => self.providers.clone().into_any_element(),
+            View::Projects => self.projects.clone().into_any_element(),
+            View::Tooling => self.tooling.clone().into_any_element(),
             View::Architecture => {
                 placeholder::Placeholder::new("view-architecture", "Architecture")
                     .into_any_element()
             }
-            View::Settings => {
-                placeholder::Placeholder::new("view-settings", "Settings").into_any_element()
-            }
+            View::Settings => self.settings.clone().into_any_element(),
             View::Runs => div()
                 .id("view-runs")
                 .test_support()
