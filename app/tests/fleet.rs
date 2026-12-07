@@ -4,14 +4,20 @@ mod fleet;
 mod sample;
 #[path = "../src/state.rs"]
 mod state;
+#[path = "../src/theme.rs"]
+mod theme;
 
 use gpui_kit::base::test_support::texts;
 use gpui_kit::test::{TestQueryExt, TestWindowExt};
-use gpui_kit::{AnyWindowHandle, App, AppContext, Entity, Role, TestAppContext, Window};
-use state::{AppState, StateEvent};
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext, Entity, Pixels, Role, ScrollDelta, TestAppContext, Window,
+    point, rems,
+};
+use state::{AgentStatus, AppState, StateEvent};
 
 fn open_fleet(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<AppState>) {
     cx.update(gpui_kit::init);
+    cx.update(theme::apply);
     let state = cx.new(AppState::sample);
     let (handle, _) = cx.update(|cx| {
         gpui_kit::open_window(Default::default(), cx, |window, cx| {
@@ -56,7 +62,7 @@ fn assert_order(
 }
 
 #[gpui_kit::test]
-fn sample_rows_expose_all_six_fields_and_coordinator_placeholders(cx: &mut TestAppContext) {
+fn sample_rows_expose_all_six_fields_and_readonly_detail(cx: &mut TestAppContext) {
     let (handle, state) = open_fleet(cx);
     let rows = state.read_with(cx, |state, _| state.fleet().to_vec());
     cx.update_window(handle, |_, window, cx| {
@@ -68,30 +74,98 @@ fn sample_rows_expose_all_six_fields_and_coordinator_placeholders(cx: &mut TestA
             let label = format!(
                 "{}, {}, {}, {}, {}, {}",
                 row.agent,
-                row.model,
-                row.lane,
-                if row.ready { "Yes" } else { "No" },
-                if row.busy { "Yes" } else { "No" },
-                row.provider
+                match row.status {
+                    AgentStatus::Ready => "Ready",
+                    AgentStatus::ModelDrift => "Model drift",
+                    AgentStatus::NeedsSetup => "Needs setup",
+                },
+                if row.lane.is_empty() {
+                    "—"
+                } else {
+                    &row.lane
+                },
+                if row.model.is_empty() {
+                    "—"
+                } else {
+                    &row.model
+                },
+                if row.provider.is_empty() {
+                    "—"
+                } else {
+                    &row.provider
+                },
+                row.merged_7d
+                    .map_or_else(|| "—".into(), |(done, total)| format!("{done}/{total}")),
             );
             assert_eq!(window.find(row.agent).label(), Some(label.as_str()));
         }
+        assert_eq!(window.find("codex").selected(), Some(true));
+        assert_eq!(window.find("fleet-detail").label(), Some("codex"));
+        assert!(window.find("fleet-command").visible());
         let painted = texts(window);
-        for text in ["Claude", "Hermes", "JEV", "Yes", "No"] {
+        for text in [
+            "Fleet",
+            "17 agents - coordinators are observed, never dispatched",
+            "Offline · Showing last known fleet",
+            "Ready",
+            "Model drift",
+            "Needs setup",
+            "Model",
+            "Extra flags",
+            "Provider order",
+            "1. native · default",
+            "Command Hermes will run",
+            "codex --approve-for-me --model gpt-6.1-sol",
+            "Last dispatches",
+            "2026-12-06T10:59:00Z · Sample state selectors · Running",
+        ] {
             assert!(
                 painted
                     .iter()
-                    .any(|item| item.visible() && item.text() == text)
+                    .any(|item| item.visible() && item.text() == text),
+                "missing {text}"
             );
         }
-        assert_eq!(
-            painted
-                .iter()
-                .filter(|item| item.visible() && item.text() == "No data")
-                .count(),
-            3
+        for label in ["All 17", "Ready 13", "Drift 2", "Needs setup 2"] {
+            assert!(window.find_by_label(label).visible());
+        }
+        let mut headers = window
+            .find_all_by_role(Role::ColumnHeader)
+            .iter()
+            .filter_map(|header| header.label().map(str::to_owned))
+            .collect::<Vec<_>>();
+        window.scroll(
+            "fleet-table",
+            ScrollDelta::Pixels(point(-rems(80.).to_pixels(window.rem_size()), Pixels::ZERO)),
+            cx,
         );
-        assert!(!painted.iter().any(|item| item.text() == "Fleet"));
+        headers.extend(
+            window
+                .find_all_by_role(Role::ColumnHeader)
+                .iter()
+                .filter_map(|header| header.label().map(str::to_owned)),
+        );
+        assert!(
+            texts(window)
+                .iter()
+                .any(|text| text.visible() && text.text() == "—")
+        );
+        for label in [
+            "Agent",
+            "Status",
+            "Lane",
+            "Model",
+            "Provider",
+            "Merged - 7 d",
+        ] {
+            assert!(
+                headers.iter().any(|header| header.contains(label)),
+                "missing {label} column"
+            );
+        }
+        for label in ["Verify", "Save", "Assign", "Apply"] {
+            assert!(window.try_find_by_label(label).is_none());
+        }
     })
     .unwrap();
 }
@@ -304,6 +378,149 @@ fn fleet_tracks_state_changes_and_recovers_from_empty(cx: &mut TestAppContext) {
         assert_eq!(agent_order(window).len(), 17);
         window.click("omp", cx);
         assert_eq!(window.find("omp").selected(), Some(true));
+    })
+    .unwrap();
+}
+
+fn select_filter(window: &mut Window, label: &str, cx: &mut App) {
+    let tab = window.find_by_label(label);
+    let id = tab.path().last().expect("filter tab id").clone();
+    window.within("fleet-filters").click(id, cx);
+}
+
+#[gpui_kit::test]
+fn status_tabs_filter_counts_and_replace_hidden_selection(cx: &mut TestAppContext) {
+    let (handle, state) = open_fleet(cx);
+    let mut selected = "codex".to_owned();
+    for (label, status, count) in [
+        ("Ready 13", Some(AgentStatus::Ready), 13),
+        ("Drift 2", Some(AgentStatus::ModelDrift), 2),
+        ("Needs setup 2", Some(AgentStatus::NeedsSetup), 2),
+        ("All 17", None, 17),
+    ] {
+        let expected = state.read_with(cx, |state, _| {
+            state
+                .fleet()
+                .iter()
+                .filter(|row| status.as_ref().is_none_or(|status| &row.status == status))
+                .map(|row| row.agent.clone())
+                .collect::<Vec<_>>()
+        });
+        if !expected.contains(&selected) {
+            selected = expected[0].clone();
+        }
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            select_filter(window, label, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(agent_order(window), expected);
+            assert_eq!(agent_order(window).len(), count);
+            assert_eq!(window.find_by_label(label).selected(), Some(true));
+            assert_eq!(window.find("fleet-detail").label(), Some(selected.as_str()));
+            assert_eq!(window.find(selected.clone()).selected(), Some(true));
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn typing_filters_agent_lane_and_model_without_changing_status_counts(cx: &mut TestAppContext) {
+    let (handle, state) = open_fleet(cx);
+    for query in ["CoDeX", "FRONTEND", "gpt-6.1", "no-such-agent"] {
+        let expected = state.read_with(cx, |state, _| {
+            state
+                .fleet()
+                .iter()
+                .filter(|row| {
+                    [&row.agent, &row.lane, &row.model]
+                        .iter()
+                        .any(|value| value.to_lowercase().contains(&query.to_lowercase()))
+                })
+                .map(|row| row.agent.clone())
+                .collect::<Vec<_>>()
+        });
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("fleet-filter", cx);
+            window.press("secondary-a", cx);
+            window.input(query, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(agent_order(window), expected);
+            assert!(window.find_by_label("All 17").visible());
+            if let Some(first) = expected.first() {
+                assert_eq!(window.find(first.clone()).selected(), Some(true));
+                assert_eq!(window.find("fleet-detail").label(), Some(first.as_str()));
+            } else {
+                assert!(
+                    texts(window)
+                        .iter()
+                        .any(|text| text.visible() && text.text() == "No matching agents")
+                );
+                assert!(
+                    texts(window)
+                        .iter()
+                        .any(|text| text.visible() && text.text() == "Select an agent")
+                );
+                assert!(window.try_find("fleet-command").is_none());
+            }
+        })
+        .unwrap();
+    }
+    cx.update_window(handle, |_, window, cx| {
+        window.click("fleet-filter", cx);
+        window.press("secondary-a", cx);
+        window.press("backspace", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(agent_order(window).len(), 17);
+        assert_eq!(window.find("codex").selected(), Some(true));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn detail_follows_selection_and_keeps_agent_across_state_replacement(cx: &mut TestAppContext) {
+    let (handle, state) = open_fleet(cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("agy", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("fleet-detail").label(), Some("agy"));
+        let painted = texts(window);
+        assert!(painted.iter().any(|text| text.visible()
+            && text.text() == "agy --dangerously-skip-permissions --model gemini-4-carbon-medium"));
+        assert!(painted.iter().any(|text| text.visible()
+            && text.text() == "2026-12-06T10:54:00Z · Sample providers screen · Merged"));
+        assert!(
+            !painted
+                .iter()
+                .any(|text| text.visible() && text.text().contains("Sample state selectors"))
+        );
+        sort_by(window, "Agent", cx);
+    })
+    .unwrap();
+    state.update(cx, |state, cx| *state = AppState::sample(cx));
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("fleet-detail").label(), Some("agy"));
+        assert_eq!(window.find("agy").selected(), Some(true));
+        assert_eq!(agent_order(window).last().map(String::as_str), Some("agy"));
     })
     .unwrap();
 }
