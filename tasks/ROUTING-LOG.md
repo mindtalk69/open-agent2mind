@@ -44,3 +44,5 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-07 | codex | ui | app/src/views/fleet.rs,tests/fleet.rs | merged | D5 Fleet list+detail; hit 60m timeout with commit; Hermes also started a redundant opencode run (not merged)
 2026-12-07 | agy | ui | app/src/views/providers.rs,tests/providers.rs | merged | D6 Providers; opencode 500 -> reassigned to agy (hydrogen); timed out with commit; orchestrator fixes: reverted import reorder in state.rs/theme.rs, test-only theme include, dead_code allow
 2026-12-07 | codex | ui | app/src/views/tooling.rs,settings.rs,tests | merged | D8 Tooling + Settings Orchestrators (opencode 500s, Hermes re-queued to codex); full app tests, clippy, fmt green on merged main
+2026-12-07 | pi->opencode | tests | app/tests/design.rs | auto-reassigned | unknown: failure cause is unknown and the worker left no commits; try another idle lane (hermes, pre-authorized by claude)
+2026-12-07 | codex | tests | app/tests/design.rs | merged | D9 token audit + render tests (pi failed: ambiguous model grok-4.7 -> Hermes reassigned to codex); 1 test ignored with documented defect: px() window bounds in views/mod.rs:77,80
