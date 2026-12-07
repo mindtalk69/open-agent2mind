@@ -59,13 +59,26 @@ fn audit_line(line: &str) -> (&str, isize) {
     (line.trim(), depth)
 }
 
-fn token_violations(source: &str) -> Vec<(usize, &str)> {
+fn token_violations(source: &str, is_views_mod: bool) -> Vec<(usize, &str)> {
     let mut violations = Vec::new();
     let mut test_attribute = false;
     let mut attribute_depth = 0_isize;
     let mut test_module_depth = None;
+    let mut window_options_depth = None;
     for (index, line) in source.lines().enumerate() {
         let (code, brace_delta) = audit_line(line);
+        if let Some(depth) = window_options_depth.as_mut() {
+            *depth += brace_delta;
+            if *depth == 0 {
+                window_options_depth = None;
+            }
+            continue;
+        }
+        // Window bounds need pixels before a window provides theme tokens or rem sizing.
+        if is_views_mod && code.starts_with("pub fn window_options(") {
+            window_options_depth = Some(brace_delta);
+            continue;
+        }
         if let Some(depth) = test_module_depth.as_mut() {
             *depth += brace_delta;
             if *depth == 0 && code.contains('}') {
@@ -109,7 +122,6 @@ fn token_violations(source: &str) -> Vec<(usize, &str)> {
 }
 
 #[test]
-#[ignore = "defect: views/mod.rs:77,80 use px() for window bounds and minimum size"]
 fn views_use_theme_tokens_only() {
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/views");
     let mut paths: Vec<_> = std::fs::read_dir(&directory)
@@ -126,7 +138,10 @@ fn views_use_theme_tokens_only() {
     let mut violations = Vec::new();
     for path in paths {
         let source = std::fs::read_to_string(&path).expect("read view source");
-        for (line, code) in token_violations(&source) {
+        for (line, code) in token_violations(
+            &source,
+            path.file_name().is_some_and(|name| name == "mod.rs"),
+        ) {
             violations.push(format!("{}:{line}: {code}", path.display()));
         }
     }

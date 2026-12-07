@@ -530,7 +530,11 @@ impl ProvidersView {
                                     .id("provider-model-filter")
                                     .test_support()
                                     .w(rems(16.))
-                                    .child(Input::new(&self.model_filter).small()),
+                                    .child(
+                                        Input::new(&self.model_filter)
+                                            .small()
+                                            .aria_label("Filter models"),
+                                    ),
                             ),
                     )
                     .child(
