@@ -41,3 +41,4 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-07 | agy | ui | app/src/views/projects.rs,tests/projects.rs | merged | D7 Projects; first agy run on gemini-4-hydrogen-medium (accepted, ~10 min)
 2026-12-07 | codex | ui | app/src/views/fleet.rs app/tests/fleet.rs | auto-retried | network: network or provider error is usually temporary; one retry with backoff (hermes, pre-authorized by claude)
 2026-12-07 | codex | ui | app/src/views/dashboard.rs,tests/dashboard.rs | merged | D4 Dashboard (Map tab deferred to 1b)
+2026-12-07 | codex | ui | app/src/views/fleet.rs,tests/fleet.rs | merged | D5 Fleet list+detail; hit 60m timeout with commit; Hermes also started a redundant opencode run (not merged)
