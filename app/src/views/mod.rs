@@ -2,15 +2,19 @@ pub mod assessments;
 pub mod coordination;
 pub mod fleet;
 pub mod live;
+mod placeholder;
 pub mod plans;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui_kit::base::TestSupportExt;
 use gpui_kit::component::{
-    ActiveTheme, Collapsible, Icon, IconName, TitleBar, h_flex,
-    sidebar::{Sidebar, SidebarItem, SidebarMenuItem, SidebarToggleButton},
+    ActiveTheme, Collapsible, Icon, IconName, Sizable, TitleBar, h_flex,
+    input::{Input, InputState},
+    kbd::Kbd,
+    sidebar::{Sidebar, SidebarGroup, SidebarItem, SidebarMenuItem, SidebarToggleButton},
     status_bar::StatusBar,
+    tooltip::Tooltip,
     v_flex,
 };
 use gpui_kit::{prelude::*, *};
@@ -20,26 +24,44 @@ use crate::state::{AppState, ConnectionStatus, StateEvent};
 actions!(
     shell,
     [
-        ShowRuns,
+        ShowDashboard,
         ShowFleet,
+        ShowProviders,
+        ShowProjects,
+        ShowTooling,
+        ShowArchitecture,
+        ShowRuns,
         ShowPlans,
         ShowAssessments,
-        ShowCoordination
+        ShowCoordination,
+        ShowSettings
     ]
 );
 
 pub fn bind_keys(cx: &mut App) {
     let keys = if cfg!(target_os = "macos") {
-        ["cmd-1", "cmd-2", "cmd-3", "cmd-4", "cmd-5"]
+        [
+            "cmd-1", "cmd-2", "cmd-3", "cmd-4", "cmd-5", "cmd-6", "cmd-7", "cmd-8", "cmd-9",
+            "cmd-0", "cmd-,",
+        ]
     } else {
-        ["ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5"]
+        [
+            "ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7", "ctrl-8",
+            "ctrl-9", "ctrl-0", "ctrl-,",
+        ]
     };
     cx.bind_keys([
-        KeyBinding::new(keys[0], ShowRuns, Some("Shell")),
+        KeyBinding::new(keys[0], ShowDashboard, Some("Shell")),
         KeyBinding::new(keys[1], ShowFleet, Some("Shell")),
-        KeyBinding::new(keys[2], ShowPlans, Some("Shell")),
-        KeyBinding::new(keys[3], ShowAssessments, Some("Shell")),
-        KeyBinding::new(keys[4], ShowCoordination, Some("Shell")),
+        KeyBinding::new(keys[2], ShowProviders, Some("Shell")),
+        KeyBinding::new(keys[3], ShowProjects, Some("Shell")),
+        KeyBinding::new(keys[4], ShowTooling, Some("Shell")),
+        KeyBinding::new(keys[5], ShowArchitecture, Some("Shell")),
+        KeyBinding::new(keys[6], ShowRuns, Some("Shell")),
+        KeyBinding::new(keys[7], ShowPlans, Some("Shell")),
+        KeyBinding::new(keys[8], ShowAssessments, Some("Shell")),
+        KeyBinding::new(keys[9], ShowCoordination, Some("Shell")),
+        KeyBinding::new(keys[10], ShowSettings, Some("Shell")),
     ]);
 }
 
@@ -57,11 +79,17 @@ pub fn window_options(cx: &App) -> WindowOptions {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum View {
-    Runs,
+    Dashboard,
     Fleet,
+    Providers,
+    Projects,
+    Tooling,
+    Architecture,
+    Runs,
     Plans,
     Assessments,
     Coordination,
+    Settings,
 }
 
 // Sidebar supplies positional IDs; retain meaningful IDs when its items are rearranged.
@@ -93,11 +121,56 @@ impl SidebarItem for NavigationItem {
     }
 }
 
+// A sidebar can contain both unlabelled destinations and a labelled Work group.
+#[derive(Clone)]
+enum NavigationEntry {
+    Item(Box<NavigationItem>),
+    Work(SidebarGroup<NavigationItem>),
+}
+
+impl Collapsible for NavigationEntry {
+    fn is_collapsed(&self) -> bool {
+        match self {
+            Self::Item(item) => item.is_collapsed(),
+            Self::Work(group) => group.is_collapsed(),
+        }
+    }
+
+    fn collapsed(self, collapsed: bool) -> Self {
+        match self {
+            Self::Item(item) => Self::Item(Box::new((*item).collapsed(collapsed))),
+            Self::Work(group) => Self::Work(group.collapsed(collapsed)),
+        }
+    }
+}
+
+impl SidebarItem for NavigationEntry {
+    fn render(
+        self,
+        _: impl Into<ElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> impl IntoElement {
+        match self {
+            Self::Item(item) => {
+                let id = item.id;
+                (*item).render(id, window, cx).into_any_element()
+            }
+            Self::Work(group) => group.render("nav-work", window, cx).into_any_element(),
+        }
+    }
+}
+
+// This server label will come from configuration in a later step.
+const SERVER_NAME: &str = "mlk-server";
+const SEARCH_PLACEHOLDER: &str = "Search agents, projects and commands";
+
 pub struct Shell {
     state: Entity<AppState>,
     selected: View,
     focus: FocusHandle,
     sidebar_collapsed: bool,
+    search: Entity<InputState>,
     live: Entity<live::LiveView>,
     fleet: Entity<fleet::FleetView>,
     plans: Entity<plans::PlansView>,
@@ -128,9 +201,10 @@ impl Shell {
             }
         });
         Self {
-            selected: View::Runs,
+            selected: View::Dashboard,
             focus,
             sidebar_collapsed: false,
+            search: cx.new(|cx| InputState::new(window, cx).placeholder(SEARCH_PLACEHOLDER)),
             live: cx.new(|cx| live::LiveView::new(&state, window, cx)),
             fleet: cx.new(|cx| fleet::FleetView::new(&state, window, cx)),
             plans: cx.new(|cx| plans::PlansView::new(&state, window, cx)),
@@ -147,13 +221,57 @@ impl Shell {
         self.focus.focus(window, cx);
         cx.notify();
     }
+
+    fn navigation_item(
+        &self,
+        view: View,
+        id: &'static str,
+        label: &'static str,
+        icon: IconName,
+        cx: &Context<Self>,
+    ) -> NavigationItem {
+        NavigationItem {
+            id,
+            item: SidebarMenuItem::new(label)
+                .icon(icon)
+                .active(self.selected == view)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.select(view, window, cx);
+                })),
+        }
+    }
 }
 
 impl Render for Shell {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let navigation = [
-            (View::Runs, "nav-runs", "Runs", IconName::SquareTerminal),
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let main = [
+            (
+                View::Dashboard,
+                "nav-dashboard",
+                "Dashboard",
+                IconName::LayoutDashboard,
+            ),
             (View::Fleet, "nav-fleet", "Fleet", IconName::Bot),
+            (
+                View::Providers,
+                "nav-providers",
+                "Providers",
+                IconName::Globe,
+            ),
+            (View::Projects, "nav-projects", "Projects", IconName::Folder),
+            (View::Tooling, "nav-tooling", "Tooling", IconName::Settings2),
+            (
+                View::Architecture,
+                "nav-architecture",
+                "Architecture",
+                IconName::Network,
+            ),
+        ]
+        .map(|(view, id, label, icon)| {
+            NavigationEntry::Item(Box::new(self.navigation_item(view, id, label, icon, cx)))
+        });
+        let work = [
+            (View::Runs, "nav-runs", "Runs", IconName::SquareTerminal),
             (View::Plans, "nav-plans", "Plans", IconName::FileText),
             (
                 View::Assessments,
@@ -168,16 +286,38 @@ impl Render for Shell {
                 IconName::Network,
             ),
         ]
-        .map(|(view, id, label, icon)| NavigationItem {
-            id,
-            item: SidebarMenuItem::new(label)
-                .icon(icon)
-                .active(self.selected == view)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.select(view, window, cx);
-                })),
-        });
+        .map(|(view, id, label, icon)| self.navigation_item(view, id, label, icon, cx));
+        let settings = self
+            .navigation_item(
+                View::Settings,
+                "nav-settings",
+                "Settings",
+                IconName::Settings,
+                cx,
+            )
+            .collapsed(self.sidebar_collapsed)
+            .render("nav-settings", window, cx)
+            .into_any_element();
         let content = match self.selected {
+            View::Dashboard => {
+                placeholder::Placeholder::new("view-dashboard", "Dashboard").into_any_element()
+            }
+            View::Providers => {
+                placeholder::Placeholder::new("view-providers", "Providers").into_any_element()
+            }
+            View::Projects => {
+                placeholder::Placeholder::new("view-projects", "Projects").into_any_element()
+            }
+            View::Tooling => {
+                placeholder::Placeholder::new("view-tooling", "Tooling").into_any_element()
+            }
+            View::Architecture => {
+                placeholder::Placeholder::new("view-architecture", "Architecture")
+                    .into_any_element()
+            }
+            View::Settings => {
+                placeholder::Placeholder::new("view-settings", "Settings").into_any_element()
+            }
             View::Runs => div()
                 .id("view-runs")
                 .test_support()
@@ -191,6 +331,29 @@ impl Render for Shell {
         };
         let state = self.state.read(cx);
         let (status, icon) = connection_label(state.status());
+        // CoordinationEntry currently exposes id, at and summary, but no state.
+        // Keep absence explicit; summaries are not evidence of a coordinator state.
+        let _latest_coordination = state.coordination().iter().max_by_key(|entry| &entry.at);
+        let coordinators = [
+            ("coordinator-claude", "Claude"),
+            ("coordinator-hermes", "Hermes"),
+            ("coordinator-jev", "JEV"),
+        ]
+        .map(|(id, name)| {
+            h_flex()
+                .id(id)
+                .test_support()
+                .aria_label(format!("{name}: No data"))
+                .justify_between()
+                .gap_2()
+                .text_sm()
+                .child(name)
+                .child(
+                    div()
+                        .text_color(cx.theme().muted_foreground)
+                        .child("No data"),
+                )
+        });
         let count = state.runs().len();
         let run_count = format!("{count} {}", if count == 1 { "run" } else { "runs" });
         let sequence = format!("seq {}", state.seq());
@@ -202,6 +365,24 @@ impl Render for Shell {
         v_flex()
             .track_focus(&self.focus)
             .key_context("Shell")
+            .on_action(cx.listener(|this, _: &ShowDashboard, window, cx| {
+                this.select(View::Dashboard, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ShowProviders, window, cx| {
+                this.select(View::Providers, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ShowProjects, window, cx| {
+                this.select(View::Projects, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ShowTooling, window, cx| {
+                this.select(View::Tooling, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ShowArchitecture, window, cx| {
+                this.select(View::Architecture, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ShowSettings, window, cx| {
+                this.select(View::Settings, window, cx)
+            }))
             .on_action(
                 cx.listener(|this, _: &ShowRuns, window, cx| this.select(View::Runs, window, cx)),
             )
@@ -220,9 +401,47 @@ impl Render for Shell {
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(TitleBar::new().child("open-agent2mind"))
+            .child(
+                TitleBar::new().child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_4()
+                        .child(
+                            div()
+                                .id("app-name")
+                                .test_support()
+                                .aria_label("agent2mind")
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child("agent2mind"),
+                        )
+                        .child(
+                            div()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(SERVER_NAME),
+                        )
+                        .child(
+                            div()
+                                .id("search-tooltip")
+                                .flex_1()
+                                .min_w_0()
+                                .tooltip(|window, cx| {
+                                    Tooltip::new("Not available in this version").build(window, cx)
+                                })
+                                .child(
+                                    Input::new(&self.search)
+                                        .id("shell-search")
+                                        .small()
+                                        .disabled(true)
+                                        .prefix(Icon::new(IconName::Search))
+                                        .suffix(Kbd::label("Ctrl K")),
+                                ),
+                        ),
+                ),
+            )
             .child(
                 h_flex()
+                    .items_stretch()
                     .flex_1()
                     .min_h_0()
                     .child(
@@ -230,20 +449,61 @@ impl Render for Shell {
                             .w_56()
                             .collapsible(true)
                             .collapsed(self.sidebar_collapsed)
+                            .children(main.into_iter().chain([NavigationEntry::Work(
+                                SidebarGroup::new("Work").children(work),
+                            )]))
                             .footer(
-                                SidebarToggleButton::new()
-                                    .collapsed(self.sidebar_collapsed)
-                                    .accessibility_label(if self.sidebar_collapsed {
-                                        "Expand sidebar"
-                                    } else {
-                                        "Collapse sidebar"
+                                v_flex()
+                                    .w_full()
+                                    .gap_2()
+                                    .when(!self.sidebar_collapsed, |footer| {
+                                        footer.child(
+                                            v_flex()
+                                                .gap_2()
+                                                .pb_2()
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .text_color(cx.theme().muted_foreground)
+                                                        .child("Coordinators"),
+                                                )
+                                                .children(coordinators),
+                                        )
                                     })
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.sidebar_collapsed = !this.sidebar_collapsed;
-                                        cx.notify();
-                                    })),
-                            )
-                            .children(navigation),
+                                    .child(settings)
+                                    .when(!self.sidebar_collapsed, |footer| {
+                                        footer.child(
+                                            v_flex()
+                                                .id("connection-card")
+                                                .test_support()
+                                                .aria_label(format!("{SERVER_NAME}: {status}"))
+                                                .p_3()
+                                                .gap_1()
+                                                .text_sm()
+                                                .bg(cx.theme().muted)
+                                                .rounded(cx.theme().radius_tokens().md)
+                                                .child(SERVER_NAME)
+                                                .child(
+                                                    div()
+                                                        .text_color(cx.theme().muted_foreground)
+                                                        .child(status.clone()),
+                                                ),
+                                        )
+                                    })
+                                    .child(
+                                        SidebarToggleButton::new()
+                                            .collapsed(self.sidebar_collapsed)
+                                            .accessibility_label(if self.sidebar_collapsed {
+                                                "Expand sidebar"
+                                            } else {
+                                                "Collapse sidebar"
+                                            })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.sidebar_collapsed = !this.sidebar_collapsed;
+                                                cx.notify();
+                                            })),
+                                    ),
+                            ),
                     )
                     .child(div().flex_1().min_w_0().h_full().child(content)),
             )
@@ -288,6 +548,14 @@ impl Render for Shell {
                             .aria_label(sequence.clone())
                             .text_color(cx.theme().muted_foreground)
                             .child(sequence),
+                    )
+                    .right(
+                        div()
+                            .id("app-version")
+                            .test_support()
+                            .aria_label(concat!("v", env!("CARGO_PKG_VERSION")))
+                            .text_color(cx.theme().muted_foreground)
+                            .child(concat!("v", env!("CARGO_PKG_VERSION"))),
                     ),
             )
     }

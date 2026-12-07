@@ -27,32 +27,40 @@ fn open_shell(
 }
 
 #[gpui_kit::test]
-fn all_five_destinations_are_reachable(cx: &mut TestAppContext) {
+fn all_eleven_destinations_are_reachable(cx: &mut TestAppContext) {
     let (handle, _, _) = open_shell(cx);
     let modifier = if cfg!(target_os = "macos") {
         "cmd"
     } else {
         "ctrl"
     };
-    // These shortcuts dispatch ShowRuns, ShowFleet, ShowPlans, ShowAssessments,
-    // and ShowCoordination through the Shell's real key bindings.
+    // Exercise every action through the Shell's real platform key bindings.
     let destinations = [
-        "view-runs",
-        "view-fleet",
-        "view-plans",
-        "view-assessments",
-        "view-coordination",
+        ("1", "view-dashboard"),
+        ("2", "view-fleet"),
+        ("3", "view-providers"),
+        ("4", "view-projects"),
+        ("5", "view-tooling"),
+        ("6", "view-architecture"),
+        ("7", "view-runs"),
+        ("8", "view-plans"),
+        ("9", "view-assessments"),
+        ("0", "view-coordination"),
+        (",", "view-settings"),
     ];
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        assert!(window.find("view-runs").visible());
-        // Start elsewhere so even ShowRuns must replace a previous destination.
-        window.press(&format!("{modifier}-5"), cx);
+        assert!(window.find("view-dashboard").visible());
+        // Start elsewhere so even ShowDashboard must replace a previous destination.
+        window.press(&format!("{modifier}-0"), cx);
         assert!(window.find("view-coordination").visible());
-        for (index, destination) in destinations.iter().enumerate() {
-            window.press(&format!("{modifier}-{}", index + 1), cx);
+        for (key, destination) in &destinations {
+            window.press(&format!("{modifier}-{key}"), cx);
             assert!(window.find(*destination).visible());
-            for other in destinations.iter().filter(|other| *other != destination) {
+            for (_, other) in destinations
+                .iter()
+                .filter(|(_, other)| other != destination)
+            {
                 assert!(
                     window.try_find(*other).is_none(),
                     "{other} is still mounted"
@@ -60,7 +68,7 @@ fn all_five_destinations_are_reachable(cx: &mut TestAppContext) {
             }
         }
     })
-    .expect("navigate all five destinations");
+    .expect("navigate all eleven destinations");
 }
 
 #[gpui_kit::test]
@@ -76,6 +84,7 @@ fn selecting_a_run_changes_the_log(cx: &mut TestAppContext) {
     assert!(ids.len() >= 2, "sample must contain a second run");
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
+        window.click("nav-runs", cx);
         assert!(window.find("view-runs").visible());
         assert_eq!(
             window.find("run-log").label(),
@@ -197,6 +206,7 @@ fn offline_keeps_the_data_on_screen(cx: &mut TestAppContext) {
     let before = cx
         .update_window(handle, |_, window, cx| {
             window.render_frame(cx);
+            window.click("nav-runs", cx);
             assert!(window.find("runs-table").visible());
             ids.iter()
                 .map(|id| {
@@ -249,7 +259,7 @@ fn window_sits_under_root(cx: &mut TestAppContext) {
             .expect("Root must contain the application Shell");
         assert_eq!(content.entity_id(), shell.entity_id());
         window.render_frame(cx);
-        assert!(window.find("view-runs").visible());
+        assert!(window.find("view-dashboard").visible());
     })
     .expect("verify bootstrap Root and Shell ownership");
 }
