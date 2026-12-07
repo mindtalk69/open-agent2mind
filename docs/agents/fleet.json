@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "source": "agent2mind",
-  "updated": "2026-12-05T19:42:22.044Z",
-  "reviewed": "2026-12-05",
+  "updated": "2026-12-06T16:40:25.367Z",
+  "reviewed": "2026-12-06",
   "policy": {
     "maxConcurrent": 8,
     "onlyCoordinatorDispatches": true,
@@ -50,17 +50,17 @@
       "ready": true,
       "verified": "2026-12-05",
       "dispatchable": true,
-      "usedHere": false,
+      "usedHere": true,
       "caveats": []
     },
     {
       "agent": "agy",
       "enabled": true,
       "lane": "UI & frontend",
-      "model": "gemini-4-carbon-medium",
+      "model": "gemini-4-hydrogen-medium",
       "effort": null,
       "fallbackModels": [],
-      "flags": "--dangerously-skip-permissions --model gemini-4-carbon-medium",
+      "flags": "--dangerously-skip-permissions --model gemini-4-hydrogen-medium",
       "ready": true,
       "verified": "2026-12-05",
       "dispatchable": true,
@@ -90,16 +90,25 @@
       "agent": "pi",
       "enabled": true,
       "lane": "tests & CI",
-      "model": "azure/grok-4.7",
+      "model": "azure/gpt-6-astra",
       "effort": null,
       "fallbackModels": [],
-      "flags": "--model azure/grok-4.7",
+      "flags": "--model azure/gpt-6-astra",
       "ready": true,
-      "verified": "2026-12-05",
+      "verified": null,
       "dispatchable": true,
-      "usedHere": false,
+      "usedHere": true,
       "caveats": [],
-      "verifiedAt": "2026-12-05T20:17:47.244Z"
+      "provider": "azure-foundry",
+      "providerFallback": [
+        "openrouter"
+      ],
+      "providerModels": {
+        "azure-foundry": "grok-4.7",
+        "openrouter": "upstage/solar-mini-4-5"
+      },
+      "note": "2026-12-07: pi moved to azure gpt-6-astra (operator); gpt-6.1-sol and gpt-6-luna also configured.",
+      "verifiedAt": "2026-12-06T19:55:27.158Z"
     },
     {
       "agent": "opencode",
@@ -131,7 +140,7 @@
       "ready": true,
       "verified": "2026-12-05",
       "dispatchable": true,
-      "usedHere": false,
+      "usedHere": true,
       "caveats": [],
       "capabilities": [
         "review"
@@ -161,9 +170,24 @@
       "flags": "-p --auto-approve --model openrouter/tencent/hy4-flash",
       "ready": true,
       "verified": "2026-12-05",
+      "dispatchable": false,
+      "usedHere": false,
+      "caveats": []
+    },
+    {
+      "agent": "kilocode",
+      "enabled": true,
+      "lane": "unassigned",
+      "model": "gpt-6-astra",
+      "effort": null,
+      "fallbackModels": [],
+      "flags": "--model gpt-6-astra",
+      "ready": true,
+      "verified": "2026-12-06",
       "dispatchable": true,
       "usedHere": false,
       "caveats": []
     }
-  ]
+  ],
+  "stack": "other"
 }
