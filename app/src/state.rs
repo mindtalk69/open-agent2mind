@@ -6,7 +6,7 @@
 use a2m_api::{
     AssessmentSummary, AssessmentsResponse, LiveMessage, PlanSummary, SnapshotMessage, Task,
 };
-use a2m_model::{assessment_rows, live_rows, plan_rows, AssessmentRow, LiveStore, PlanRow};
+use a2m_model::{AssessmentRow, LiveStore, PlanRow, assessment_rows, live_rows, plan_rows};
 use gpui_kit::{Context, EventEmitter};
 use serde::Deserialize;
 

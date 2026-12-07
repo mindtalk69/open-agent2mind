@@ -2,7 +2,7 @@
 //! Every spec role maps directly to the identically named gpui-kit 0.12 field.
 
 use gpui_kit::component::{Theme, ThemeMode};
-use gpui_kit::{px, rgb, App, Global, Hsla, Pixels};
+use gpui_kit::{App, Global, Hsla, Pixels, px, rgb};
 
 /// Running now: reserved for live work, independently of semantic status colors.
 pub struct LiveColor(pub Hsla);
