@@ -26,7 +26,10 @@ impl RenderOnce for Placeholder {
                 Empty::new().header(
                     EmptyHeader::new()
                         .title(EmptyTitle::new().child(self.title))
-                        .description(EmptyDescription::new().child("Coming in the next step.")),
+                        .description(
+                            EmptyDescription::new()
+                                .child("The architecture view is planned for a later release."),
+                        ),
                 ),
             )
     }

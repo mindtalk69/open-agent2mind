@@ -8,7 +8,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{prelude::*, *};
 
-use crate::state::{AppState, DocPresence, ProjectRow, StateEvent};
+use crate::state::{AppState, ConnectionStatus, DocPresence, ProjectRow, StateEvent};
 #[cfg(not(test))]
 use crate::theme::AppThemeExt;
 
@@ -323,6 +323,7 @@ impl Render for ProjectsView {
             .selected_id
             .as_ref()
             .and_then(|id| projects.iter().find(|project| project.name == id.as_ref()));
+        let offline = self.state.read(cx).status() == ConnectionStatus::Offline;
         let theme = cx.theme();
         let header = v_flex()
             .px_4()
@@ -345,7 +346,15 @@ impl Render for ProjectsView {
                     .text_color(theme.muted_foreground)
                     .child("Each project picks its workers and an orchestrator profile")
                     .test_text("Each project picks its workers and an orchestrator profile"),
-            );
+            )
+            .when(offline, |header| {
+                header.child(
+                    div().text_sm().text_color(theme.muted_foreground).child(
+                        "Offline · Showing last available data"
+                            .test_text("Offline · Showing last available data"),
+                    ),
+                )
+            });
 
         let root = v_flex()
             .id("view-projects")

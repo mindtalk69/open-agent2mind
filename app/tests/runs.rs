@@ -137,3 +137,42 @@ fn state_changes_preserve_selection_and_empty_state_recovers(cx: &mut TestAppCon
     state.update(cx, |state, cx| *state = AppState::sample(cx));
     assert_selected(cx, handle, &ids[0]);
 }
+
+#[gpui_kit::test]
+fn offline_notice_is_shown_when_offline(cx: &mut TestAppContext) {
+    let (handle, _, _) = open_runs(cx);
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(texts(window).iter().any(|text| {
+            text.visible() && text.text() == "Offline · Showing last available data"
+        }));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn log_header_shows_selected_run_and_line_count(cx: &mut TestAppContext) {
+    let (handle, state, ids) = open_runs(cx);
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let expected = {
+            let state = state.read(cx);
+            let run = state.run(&ids[0]).unwrap();
+            let label = if run.label.is_empty() {
+                ids[0].as_ref()
+            } else {
+                run.label.as_str()
+            };
+            format!("Log · {label} · {} lines", state.log(&ids[0]).len())
+        };
+        assert!(
+            texts(window)
+                .iter()
+                .any(|text| text.visible() && text.text() == expected),
+            "expected log header {expected:?}"
+        );
+    })
+    .unwrap();
+}

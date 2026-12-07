@@ -188,3 +188,16 @@ fn empty_state_renders_message_and_recovers(cx: &mut TestAppContext) {
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn offline_notice_is_shown_when_offline(cx: &mut TestAppContext) {
+    let (handle, _) = open_projects(cx);
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(texts(window).iter().any(|text| {
+            text.visible() && text.text() == "Offline · Showing last available data"
+        }));
+    })
+    .unwrap();
+}

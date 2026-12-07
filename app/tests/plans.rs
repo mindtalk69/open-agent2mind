@@ -128,3 +128,43 @@ fn state_changes_preserve_selected_plan_and_empty_state_recovers(cx: &mut TestAp
     state.update(cx, |state, cx| *state = AppState::sample(cx));
     assert_detail(cx, handle, &state, "sample-client");
 }
+
+#[gpui_kit::test]
+fn offline_notice_is_shown_when_offline(cx: &mut TestAppContext) {
+    let (handle, _) = open_plans(cx);
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(texts(window).iter().any(|text| {
+            text.visible() && text.text() == "Offline · Showing last available data"
+        }));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn detail_heading_shows_selected_plan_summary(cx: &mut TestAppContext) {
+    let (handle, state) = open_plans(cx);
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let plan = state.read(cx).plan("sample-client").unwrap();
+        let expected = format!(
+            "{} · {} · revision {}",
+            plan.id, plan.state_label, plan.revision
+        );
+        assert!(
+            texts(window)
+                .iter()
+                .any(|text| text.visible() && text.text() == expected),
+            "expected detail heading {expected:?}"
+        );
+        let row = window.find("sample-client");
+        let row_label = row.label().unwrap_or_default();
+        assert!(
+            row_label.contains("queued: 1, ready: 1"),
+            "expected counts in sample-client row label, got {row_label:?}"
+        );
+    })
+    .unwrap();
+}
