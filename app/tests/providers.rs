@@ -1,0 +1,225 @@
+#[path = "../src/views/providers.rs"]
+mod providers;
+#[path = "../src/sample.rs"]
+mod sample;
+#[path = "../src/state.rs"]
+mod state;
+#[path = "../src/theme.rs"]
+mod theme;
+
+use gpui_kit::base::test_support::texts;
+use gpui_kit::test::{TestQueryExt, TestWindowExt};
+use gpui_kit::{
+    point, AnyWindowHandle, AppContext, Entity, ScrollDelta, SharedString, TestAppContext,
+};
+use state::{AppState, StateEvent};
+
+fn open_providers(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<AppState>) {
+    cx.update(gpui_kit::init);
+    cx.update(theme::apply);
+    let state = cx.new(AppState::sample);
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(Default::default(), cx, |window, cx| {
+            cx.new(|cx| providers::ProvidersView::new(&state, window, cx))
+        })
+        .expect("open Providers")
+    });
+    (handle, state)
+}
+
+#[gpui_kit::test]
+fn lists_11_providers_and_selects_first_with_12_models_and_bound_agents(cx: &mut TestAppContext) {
+    let (handle, state) = open_providers(cx);
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("view-providers").visible());
+        assert!(window.find("providers-list").visible());
+        assert!(window.find("provider-detail").visible());
+
+        let all_providers = state.read(cx).providers();
+        assert_eq!(all_providers.len(), 11);
+        for provider in all_providers {
+            assert!(
+                window.find(SharedString::from(provider.id.clone())).visible(),
+                "expected provider {} to be visible",
+                provider.id
+            );
+        }
+
+        // First provider (azure-openai) is selected by default and shows 12 models.
+        assert_eq!(
+            window.find("provider-detail").label(),
+            Some("Azure OpenAI (azure-openai)")
+        );
+        for i in 1..=4 {
+            assert!(
+                window
+                    .find(SharedString::from(format!(
+                        "provider-model-azure-openai-sample-deployment-{i}"
+                    )))
+                    .visible(),
+                "expected sample-deployment-{i} to be visible"
+            );
+        }
+        let painted = texts(window);
+        assert!(
+            painted
+                .iter()
+                .any(|t| t.visible() && t.text() == "goose · default")
+        );
+        window.scroll(
+            "provider-models-table",
+            ScrollDelta::Lines(point(0., -20.)),
+            cx,
+        );
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("provider-model-azure-openai-sample-deployment-12")
+                .visible(),
+            "expected sample-deployment-12 after scrolling"
+        );
+
+        // Bound agents and policy note are shown.
+        assert!(
+            window
+                .find("provider-bound-agent-azure-openai-goose")
+                .visible()
+        );
+        let painted = texts(window);
+        assert!(painted.iter().any(|t| {
+            t.visible()
+                && t.text()
+                    == "A binding is a policy. It does not prove the agent's last run used this provider."
+        }));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn selecting_openai_shows_rejected_alert_and_hides_azure_models(cx: &mut TestAppContext) {
+    let (handle, _) = open_providers(cx);
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("openai", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("provider-detail").label(),
+            Some("OpenAI (openai)")
+        );
+        assert!(window.find("provider-key-rejected").visible());
+        let painted = texts(window);
+        assert!(painted.iter().any(|t| {
+            t.visible() && t.text() == "The key was rejected. Replace it in the web dashboard."
+        }));
+        assert!(window
+            .try_find("provider-model-azure-openai-sample-deployment-1")
+            .is_none());
+        assert!(window.find("provider-model-openai-sample-openai").visible());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn model_filter_narrows_models_and_routing_matrix_tab_shows_later_version(cx: &mut TestAppContext) {
+    let (handle, _) = open_providers(cx);
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("provider-model-filter", cx);
+        window.input("deployment-12", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window
+            .find("provider-model-azure-openai-sample-deployment-12")
+            .visible());
+        assert!(window
+            .try_find("provider-model-azure-openai-sample-deployment-2")
+            .is_none());
+
+        // Switch to Routing matrix tab.
+        window.within("providers-tabs").click(1usize, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("providers-routing-matrix").visible());
+        let painted = texts(window);
+        assert!(painted
+            .iter()
+            .any(|t| { t.visible() && t.text() == "Routing matrix comes in a later version" }));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn selection_survives_state_change_and_empty_state_recovers(cx: &mut TestAppContext) {
+    let (handle, state) = open_providers(cx);
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("openai", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    state.update(cx, |state, cx| *state = AppState::sample(cx));
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("provider-detail").label(),
+            Some("OpenAI (openai)")
+        );
+    })
+    .unwrap();
+
+    state.update(cx, |_, cx| cx.emit(StateEvent::Changed));
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("provider-detail").label(),
+            Some("OpenAI (openai)")
+        );
+    })
+    .unwrap();
+
+    state.update(cx, |state, cx| {
+        *state = AppState::default();
+        cx.emit(StateEvent::Changed);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let painted = texts(window);
+        assert!(painted
+            .iter()
+            .any(|t| t.visible() && t.text() == "No providers"));
+        assert!(window.try_find("providers-list").is_none());
+        assert!(window.try_find("provider-detail").is_none());
+    })
+    .unwrap();
+
+    state.update(cx, |state, cx| *state = AppState::sample(cx));
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("provider-detail").label(),
+            Some("Azure OpenAI (azure-openai)")
+        );
+    })
+    .unwrap();
+}
