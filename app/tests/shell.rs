@@ -6,7 +6,7 @@ mod state;
 mod views;
 
 use a2m_model::{Applied, live_rows, plan_rows};
-use gpui_kit::test::TestWindowExt;
+use gpui_kit::test::{TestQueryExt, TestWindowExt};
 use gpui_kit::{AnyWindowHandle, AppContext, Entity, TestAppContext};
 
 fn open_shell(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<state::AppState>) {
@@ -67,17 +67,52 @@ fn sidebar_switches_views(cx: &mut TestAppContext) {
     let (handle, _) = open_shell(cx);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        assert!(window.find("view-runs").visible());
+        assert!(window.find("view-dashboard").visible());
         for id in [
-            "nav-runs",
+            "nav-dashboard",
             "nav-fleet",
+            "nav-providers",
+            "nav-projects",
+            "nav-tooling",
+            "nav-architecture",
+            "nav-runs",
             "nav-plans",
             "nav-assessments",
             "nav-coordination",
+            "nav-settings",
         ] {
             assert!(window.find(id).visible());
         }
         assert!(window.try_find("view-fleet").is_none());
+        assert!(window.find_by_label("Work").visible());
+        let mut previous = None;
+        for name in [
+            "dashboard",
+            "fleet",
+            "providers",
+            "projects",
+            "tooling",
+            "architecture",
+            "runs",
+            "plans",
+            "assessments",
+            "coordination",
+            "settings",
+        ] {
+            let nav = format!("nav-{name}");
+            let bounds = window.find(nav.clone()).bounds();
+            if let Some(bottom) = previous {
+                assert!(bounds.top() >= bottom, "{nav} is out of order");
+            }
+            previous = Some(bounds.bottom());
+            window.click(nav.clone(), cx);
+            assert!(window.find(format!("view-{name}")).visible());
+            assert_eq!(
+                window.within(nav).find("sidebar-item").selected(),
+                Some(true)
+            );
+        }
+        window.click("nav-dashboard", cx);
         window.click("nav-fleet", cx);
         assert!(window.find("view-fleet").visible());
         assert!(window.find("fleet-table").visible());
@@ -111,11 +146,13 @@ fn keyboard_switches_views(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         for (key, id) in [
-            (3, "view-plans"),
-            (4, "view-assessments"),
-            (5, "view-coordination"),
-            (2, "view-fleet"),
-            (1, "view-runs"),
+            ("8", "view-plans"),
+            ("9", "view-assessments"),
+            ("0", "view-coordination"),
+            ("2", "view-fleet"),
+            ("7", "view-runs"),
+            (",", "view-settings"),
+            ("1", "view-dashboard"),
         ] {
             window.press(&format!("{modifier}-{key}"), cx);
             assert!(window.find(id).visible());
@@ -123,9 +160,9 @@ fn keyboard_switches_views(cx: &mut TestAppContext) {
         // Keep shell shortcuts working after a child control takes focus.
         window.click("nav-plans", cx);
         window.click("plans-table", cx);
-        window.press(&format!("{modifier}-4"), cx);
+        window.press(&format!("{modifier}-9"), cx);
         assert!(window.find("view-assessments").visible());
-        window.press(&format!("{modifier}-1"), cx);
+        window.press(&format!("{modifier}-7"), cx);
         assert!(window.find("view-runs").visible());
     })
     .expect("use destination shortcuts");
@@ -186,4 +223,63 @@ fn sidebar_collapses_and_keeps_navigation(cx: &mut TestAppContext) {
         assert_eq!(window.find("nav-runs").bounds().size.width, expanded_width);
     })
     .expect("toggle sidebar");
+}
+
+#[gpui_kit::test]
+fn shell_chrome_is_readonly_and_uses_real_status(cx: &mut TestAppContext) {
+    let (handle, state) = open_shell(cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find_by_label("agent2mind").visible());
+        assert_eq!(
+            window.find("connection-card").label(),
+            Some("mlk-server: Offline")
+        );
+        assert_eq!(
+            window.find("app-version").label(),
+            Some(concat!("v", env!("CARGO_PKG_VERSION")))
+        );
+        let search = window.find("shell-search");
+        assert_eq!(search.label(), Some("Search agents, projects and commands"));
+        // Kit 0.12's editor snapshot omits the disabled flag; prove that the
+        // disabled field rejects focus and typing through real input instead.
+        assert_eq!(search.focused(), Some(false));
+        assert_eq!(search.value(), Some(""));
+        window.click("shell-search", cx);
+        assert_eq!(window.find("shell-search").focused(), Some(false));
+        window.input("should not change", cx);
+        assert_eq!(window.find("shell-search").value(), Some(""));
+        assert!(window.find("view-dashboard").visible());
+        for (id, name) in [
+            ("coordinator-claude", "Claude"),
+            ("coordinator-hermes", "Hermes"),
+            ("coordinator-jev", "JEV"),
+        ] {
+            assert_eq!(
+                window.find(id).label(),
+                Some(format!("{name}: No data").as_str())
+            );
+        }
+    })
+    .expect("inspect readonly shell chrome");
+    state.update(cx, |state, cx| {
+        *state = state::AppState::default();
+        cx.emit(state::StateEvent::Changed);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        for (id, name) in [
+            ("coordinator-claude", "Claude"),
+            ("coordinator-hermes", "Hermes"),
+            ("coordinator-jev", "JEV"),
+        ] {
+            assert_eq!(
+                window.find(id).label(),
+                Some(format!("{name}: No data").as_str())
+            );
+        }
+    })
+    .expect("missing coordination data stays explicit");
 }
