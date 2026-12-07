@@ -129,21 +129,31 @@ fn sample_rows_expose_all_six_fields_and_readonly_detail(cx: &mut TestAppContext
         for label in ["All 17", "Ready 13", "Drift 2", "Needs setup 2"] {
             assert!(window.find_by_label(label).visible());
         }
-        let mut headers = window
+        let headers = window
             .find_all_by_role(Role::ColumnHeader)
-            .iter()
+            .into_iter()
+            .filter(|header| header.visible())
             .filter_map(|header| header.label().map(str::to_owned))
             .collect::<Vec<_>>();
+        for label in ["Provider", "Merged - 7 d"] {
+            assert!(
+                headers.iter().any(|header| header.contains(label)),
+                "{label} header must be visible without horizontal scrolling"
+            );
+        }
+        let table_bounds = window.find("fleet-table").bounds();
+        for header in window.find_all_by_role(Role::ColumnHeader) {
+            assert!(header.bounds().left() >= table_bounds.left());
+            assert!(
+                header.bounds().right() <= table_bounds.right(),
+                "header {:?} is clipped by the list panel",
+                header.label()
+            );
+        }
         window.scroll(
             "fleet-table",
             ScrollDelta::Pixels(point(-rems(80.).to_pixels(window.rem_size()), Pixels::ZERO)),
             cx,
-        );
-        headers.extend(
-            window
-                .find_all_by_role(Role::ColumnHeader)
-                .iter()
-                .filter_map(|header| header.label().map(str::to_owned)),
         );
         assert!(
             texts(window)

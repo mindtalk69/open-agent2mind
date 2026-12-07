@@ -37,10 +37,14 @@ impl FleetFilter {
         match self {
             Self::All => true,
             Self::Ready => row.status == AgentStatus::Ready,
-            Self::Drift => row.status == AgentStatus::ModelDrift,
+            Self::Drift => is_drift(row),
             Self::NeedsSetup => row.status == AgentStatus::NeedsSetup,
         }
     }
+}
+
+pub(crate) fn is_drift(row: &FleetRow) -> bool {
+    row.status == AgentStatus::ModelDrift
 }
 
 fn value(text: &str) -> &str {
@@ -221,7 +225,8 @@ impl FleetView {
             ]
             .map(|(key, label, width)| {
                 Column::new(key, label)
-                    .width(rems(width).to_pixels(window.rem_size()))
+                    // Root installs the theme's rem base after view construction.
+                    .width(rems(width).to_pixels(cx.theme().font_size))
                     .when(matches!(key, "agent" | "lane"), Column::sortable)
                     .when(key == "merged", |column| column.text_right())
             })
@@ -628,7 +633,7 @@ impl Render for FleetView {
         let split = h_resizable("fleet-split")
             .child(
                 resizable_panel()
-                    .size(rems(48.).to_pixels(window.rem_size()))
+                    .size(rems(66.).to_pixels(window.rem_size()))
                     .size_range(rems(24.).to_pixels(window.rem_size())..Pixels::MAX)
                     .child(
                         div()

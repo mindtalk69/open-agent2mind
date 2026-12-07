@@ -14,7 +14,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui_kit::base::TestSupportExt;
 use gpui_kit::component::{
-    ActiveTheme, Collapsible, Icon, IconName, Sizable, TitleBar, h_flex,
+    ActiveTheme, Collapsible, Icon, IconName, Sizable, TitleBar,
+    button::{Button, ButtonVariants},
+    h_flex,
     input::{Input, InputState},
     kbd::Kbd,
     sidebar::{Sidebar, SidebarGroup, SidebarItem, SidebarMenuItem, SidebarToggleButton},
@@ -245,11 +247,30 @@ impl Shell {
         icon: IconName,
         cx: &Context<Self>,
     ) -> NavigationItem {
+        let state = self.state.read(cx);
+        let count = match view {
+            View::Fleet => Some(state.fleet().len()),
+            View::Providers => Some(state.providers().len()),
+            View::Projects => Some(state.projects().len()),
+            _ => None,
+        };
         NavigationItem {
             id,
             item: SidebarMenuItem::new(label)
                 .icon(icon)
                 .active(self.selected == view)
+                .when_some(count, |item, count| {
+                    item.suffix(move |_, cx| {
+                        div()
+                            .id(SharedString::from(format!("{id}-count")))
+                            .test_support()
+                            .aria_label(count.to_string())
+                            .text_sm()
+                            .text_right()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(count.to_string())
+                    })
+                })
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.select(view, window, cx);
                 })),
@@ -335,6 +356,11 @@ impl Render for Shell {
             View::Coordination => self.coordination.clone().into_any_element(),
         };
         let state = self.state.read(cx);
+        let drift_count = state
+            .fleet()
+            .iter()
+            .filter(|row| fleet::is_drift(row))
+            .count();
         let (status, icon) = connection_label(state.status());
         // CoordinationEntry currently exposes id, at and summary, but no state.
         // Keep absence explicit; summaries are not evidence of a coordinator state.
@@ -407,7 +433,7 @@ impl Render for Shell {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .child(
-                TitleBar::new().child(
+                TitleBar::new().h(rems(2.5)).child(
                     h_flex()
                         .flex_1()
                         .min_w_0()
@@ -441,7 +467,21 @@ impl Render for Shell {
                                         .prefix(Icon::new(IconName::Search))
                                         .suffix(Kbd::label("Ctrl K")),
                                 ),
-                        ),
+                        )
+                        .when(drift_count > 0, |bar| {
+                            bar.child(
+                                Button::new("title-drift")
+                                    .ghost()
+                                    .small()
+                                    .flex_shrink_0()
+                                    .bg(cx.theme().warning.opacity(0.15))
+                                    .text_color(cx.theme().warning)
+                                    .label(format!("Drift on {drift_count} agents"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.select(View::Fleet, window, cx);
+                                    })),
+                            )
+                        }),
                 ),
             )
             .child(
@@ -451,7 +491,7 @@ impl Render for Shell {
                     .min_h_0()
                     .child(
                         Sidebar::new("navigation")
-                            .w_56()
+                            .w(rems(14.5))
                             .collapsible(true)
                             .collapsed(self.sidebar_collapsed)
                             .children(main.into_iter().chain([NavigationEntry::Work(
