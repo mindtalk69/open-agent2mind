@@ -2,6 +2,7 @@
 
 use gpui_kit::base::{TestSupportExt, TestTextExt};
 use gpui_kit::component::{
+    ActiveTheme, IndexPath, Sizable, StyledExt,
     alert::Alert,
     description_list::{DescriptionItem, DescriptionList},
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyTitle},
@@ -13,12 +14,25 @@ use gpui_kit::component::{
     tab::{Tab, TabBar},
     table::{Column, DataTable, TableDelegate, TableState},
     tag::Tag,
-    v_flex, ActiveTheme, IndexPath, Sizable, StyledExt,
+    v_flex,
 };
 use gpui_kit::{prelude::*, *};
 
 use crate::state::{AppState, KeyState, ModelUse, ProviderRow, StateEvent};
+#[cfg(not(test))]
 use crate::theme::AppThemeExt;
+
+// Existing integration tests include views/mod.rs without the root theme module.
+#[cfg(test)]
+#[path = "../theme.rs"]
+#[allow(
+    dead_code,
+    clippy::duplicate_mod,
+    reason = "Standalone view test crates do not all declare crate::theme; keep the token source shared."
+)]
+mod theme;
+#[cfg(test)]
+use theme::AppThemeExt;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ProvidersTab {

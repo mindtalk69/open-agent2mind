@@ -8,9 +8,9 @@ mod state;
 mod theme;
 
 use gpui_kit::base::test_support::texts;
-use gpui_kit::test::{TestQueryExt, TestWindowExt};
+use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    point, AnyWindowHandle, AppContext, Entity, ScrollDelta, SharedString, TestAppContext,
+    AnyWindowHandle, AppContext, Entity, ScrollDelta, SharedString, TestAppContext, point,
 };
 use state::{AppState, StateEvent};
 
@@ -118,9 +118,11 @@ fn selecting_openai_shows_rejected_alert_and_hides_azure_models(cx: &mut TestApp
         assert!(painted.iter().any(|t| {
             t.visible() && t.text() == "The key was rejected. Replace it in the web dashboard."
         }));
-        assert!(window
-            .try_find("provider-model-azure-openai-sample-deployment-1")
-            .is_none());
+        assert!(
+            window
+                .try_find("provider-model-azure-openai-sample-deployment-1")
+                .is_none()
+        );
         assert!(window.find("provider-model-openai-sample-openai").visible());
     })
     .unwrap();
@@ -139,12 +141,16 @@ fn model_filter_narrows_models_and_routing_matrix_tab_shows_later_version(cx: &m
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        assert!(window
-            .find("provider-model-azure-openai-sample-deployment-12")
-            .visible());
-        assert!(window
-            .try_find("provider-model-azure-openai-sample-deployment-2")
-            .is_none());
+        assert!(
+            window
+                .find("provider-model-azure-openai-sample-deployment-12")
+                .visible()
+        );
+        assert!(
+            window
+                .try_find("provider-model-azure-openai-sample-deployment-2")
+                .is_none()
+        );
 
         // Switch to Routing matrix tab.
         window.within("providers-tabs").click(1usize, cx);
@@ -155,9 +161,11 @@ fn model_filter_narrows_models_and_routing_matrix_tab_shows_later_version(cx: &m
         window.render_frame(cx);
         assert!(window.find("providers-routing-matrix").visible());
         let painted = texts(window);
-        assert!(painted
-            .iter()
-            .any(|t| { t.visible() && t.text() == "Routing matrix comes in a later version" }));
+        assert!(
+            painted
+                .iter()
+                .any(|t| { t.visible() && t.text() == "Routing matrix comes in a later version" })
+        );
     })
     .unwrap();
 }
@@ -204,9 +212,11 @@ fn selection_survives_state_change_and_empty_state_recovers(cx: &mut TestAppCont
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         let painted = texts(window);
-        assert!(painted
-            .iter()
-            .any(|t| t.visible() && t.text() == "No providers"));
+        assert!(
+            painted
+                .iter()
+                .any(|t| t.visible() && t.text() == "No providers")
+        );
         assert!(window.try_find("providers-list").is_none());
         assert!(window.try_find("provider-detail").is_none());
     })
