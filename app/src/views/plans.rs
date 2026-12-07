@@ -2,6 +2,7 @@ use a2m_api::PlanTask;
 use a2m_model::PlanRow;
 use gpui_kit::base::{TestSupportExt, TestTextExt};
 use gpui_kit::component::{
+    ActiveTheme,
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyTitle},
     resizable::{h_resizable, resizable_panel},
     table::{Column, DataTable, TableDelegate, TableEvent, TableState},
@@ -9,7 +10,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{prelude::*, *};
 
-use crate::state::{AppState, StateEvent};
+use crate::state::{AppState, ConnectionStatus, StateEvent};
 
 struct PlansTable {
     rows: Vec<PlanRow>,
@@ -263,12 +264,26 @@ impl PlansView {
 
 impl Render for PlansView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let offline = self.state.read(cx).status() == ConnectionStatus::Offline;
         let root = v_flex()
             .id("view-plans")
             .test_support()
             .size_full()
             .min_h_0()
-            .min_w_0();
+            .min_w_0()
+            .when(offline, |root| {
+                root.child(
+                    div()
+                        .px_4()
+                        .pt_2()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(
+                            "Offline · Showing last available data"
+                                .test_text("Offline · Showing last available data"),
+                        ),
+                )
+            });
         let Some(id) = &self.selected_id else {
             return root
                 .child(
@@ -301,12 +316,18 @@ impl Render for PlansView {
             .id("plan-detail")
             .test_support()
             .role(Role::Group)
-            .aria_label(label)
+            .aria_label(label.clone())
             .size_full()
             .min_h_0()
             .min_w_0()
             .p_4()
             .gap_3()
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(label.clone())
+                    .test_text(label),
+            )
             .child(div().child(objective.clone()).test_text(objective))
             .child(
                 div()

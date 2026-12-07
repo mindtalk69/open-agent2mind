@@ -12,7 +12,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{prelude::*, *};
 
-use crate::state::{AppState, StateEvent};
+use crate::state::{AppState, ConnectionStatus, StateEvent};
 
 struct LiveTable {
     rows: Vec<Task>,
@@ -21,7 +21,9 @@ struct LiveTable {
 
 impl LiveTable {
     fn cell_text(&self, row: usize, col: usize) -> String {
-        let task = &self.rows[row];
+        let Some(task) = self.rows.get(row) else {
+            return String::new();
+        };
         match col {
             0 => task.stage_label.clone(),
             1 => task.agent.clone().unwrap_or_else(|| "—".into()),
@@ -51,11 +53,16 @@ impl TableDelegate for LiveTable {
         _: &mut Window,
         _: &mut Context<TableState<Self>>,
     ) -> Stateful<Div> {
-        div().id(SharedString::from(self.rows[row].id.clone()))
+        match self.rows.get(row) {
+            Some(task) => div().id(SharedString::from(task.id.clone())),
+            None => div().id("runs-spacer"),
+        }
     }
 
     fn cell_label(&self, row: usize, col: usize, _: &App) -> Option<SharedString> {
-        Some(self.cell_text(row, col).into())
+        self.rows
+            .get(row)
+            .map(|_| SharedString::from(self.cell_text(row, col)))
     }
 
     fn render_td(
@@ -65,7 +72,9 @@ impl TableDelegate for LiveTable {
         _: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
-        let task = &self.rows[row];
+        let Some(task) = self.rows.get(row) else {
+            return div().into_any_element();
+        };
         let text = self.cell_text(row, col);
         if col == 0 && matches!(task.lifecycle, Lifecycle::Failed | Lifecycle::Blocked) {
             Badge::new()
@@ -148,6 +157,7 @@ impl LiveView {
                         this.follow_tail(cx);
                         cx.notify();
                     }
+                    table.update(cx, |table, cx| table.scroll_to_row(*ix, cx));
                 }
             }),
             cx.subscribe(state, |this, _, _: &StateEvent, cx| this.refresh(cx)),
@@ -191,6 +201,7 @@ impl LiveView {
                 if table.selected_row() != Some(ix) {
                     table.set_selected_row(ix, cx);
                 }
+                table.scroll_to_row(ix, cx);
             } else {
                 table.clear_selection(cx);
             }
@@ -227,7 +238,19 @@ impl Render for LiveView {
                 )
                 .into_any_element();
         };
-        let line_count = self.state.read(cx).log(&id).len();
+        let (line_count, run_label, offline) = {
+            let state = self.state.read(cx);
+            let line_count = state.log(&id).len();
+            let run_label = state
+                .run(&id)
+                .map(|run| run.label.as_str())
+                .filter(|label| !label.is_empty())
+                .unwrap_or(id.as_ref())
+                .to_owned();
+            let offline = state.status() == ConnectionStatus::Offline;
+            (line_count, run_label, offline)
+        };
+        let log_header = format!("Log · {run_label} · {line_count} lines");
         // Match h_6 and resolve against the current rem size, including after zoom.
         let line_sizes = Rc::new(vec![
             size(
@@ -243,6 +266,15 @@ impl Render for LiveView {
             .size_full()
             .min_h_0()
             .min_w_0()
+            .child(
+                div()
+                    .px_3()
+                    .py_1()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(log_header.clone())
+                    .test_text(log_header),
+            )
             .child(
                 v_virtual_list(
                     cx.entity(),
@@ -272,11 +304,24 @@ impl Render for LiveView {
                 .flex_1()
                 .min_h_0(),
             );
-        root.child(
+        root.when(offline, |root| {
+            root.child(
+                div()
+                    .px_4()
+                    .pt_2()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(
+                        "Offline · Showing last available data"
+                            .test_text("Offline · Showing last available data"),
+                    ),
+            )
+        })
+        .child(
             v_resizable("runs-split")
                 .child(
                     resizable_panel()
-                        .size(rems(12.).to_pixels(window.rem_size()))
+                        .size(rems(14.).to_pixels(window.rem_size()))
                         .size_range(rems(6.).to_pixels(window.rem_size())..Pixels::MAX)
                         .child(
                             div()

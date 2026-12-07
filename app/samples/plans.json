@@ -9,6 +9,7 @@
       "tone": "blue",
       "objective": "Review the desktop client layout",
       "project": "open-agent2mind",
+      "counts": {"ready": 1, "queued": 1},
       "tasks": [
         {"id":"client-shell","state":"ready","agent":"agy"},
         {"id":"client-tests","state":"queued","agent":"pi","dependsOn":["client-shell"]}
@@ -22,6 +23,7 @@
       "tone": "amber",
       "objective": "Prepare a sample delivery for review",
       "project": "open-agent2mind",
+      "counts": {"running": 1, "accepted": 2},
       "tasks": [
         {"id":"delivery-api","state":"completed","agent":"opencode"},
         {"id":"delivery-ui","state":"running","agent":"agy","dependsOn":["delivery-api"]},
@@ -36,6 +38,7 @@
       "tone": "mint",
       "objective": "Establish the read-only data foundation",
       "project": "open-agent2mind",
+      "counts": {"accepted": 3},
       "tasks": [
         {"id":"foundation-types","state":"accepted","agent":"codex"},
         {"id":"foundation-model","state":"accepted","agent":"omp"},
