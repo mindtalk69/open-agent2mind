@@ -36,6 +36,23 @@ fn lists_11_providers_and_selects_first_with_12_models_and_bound_agents(cx: &mut
         assert!(window.find("view-providers").visible());
         assert!(window.find("providers-list").visible());
         assert!(window.find("provider-detail").visible());
+        let painted = texts(window);
+        for expected in [
+            "Providers",
+            "Keys stay in this account's vault. The app sees a mask and a fingerprint.",
+            "Offline · Showing last available data",
+        ] {
+            assert!(painted.iter().any(|text| text.visible() && text.text() == expected));
+        }
+        assert_eq!(
+            painted
+                .iter()
+                .filter(|text| text.visible()
+                    && text.text() == "Not available offline"
+                    && text.path().contains(&"provider-detail".into()))
+                .count(),
+            4
+        );
 
         let all_providers = state.read(cx).providers();
         assert_eq!(all_providers.len(), 11);
@@ -79,6 +96,14 @@ fn lists_11_providers_and_selects_first_with_12_models_and_bound_agents(cx: &mut
                 .find("provider-model-azure-openai-sample-deployment-12")
                 .visible(),
             "expected sample-deployment-12 after scrolling"
+        );
+        assert!(
+            window
+                .find("provider-model-azure-openai-sample-deployment-12")
+                .bounds()
+                .bottom()
+                <= window.find("provider-models-table").bounds().bottom(),
+            "the final model row must fit entirely inside its scroll area"
         );
 
         // Bound agents and policy note are shown.
