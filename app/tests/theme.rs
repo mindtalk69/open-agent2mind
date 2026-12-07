@@ -97,8 +97,9 @@ fn shell_uses_the_product_rem_base(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         assert_eq!(window.rem_size(), px(13.));
-        assert!(window.find("view-runs").visible());
+        assert!(window.find("view-dashboard").visible());
         for (nav, destination) in [
+            ("nav-runs", "view-runs"),
             ("nav-fleet", "view-fleet"),
             ("nav-plans", "view-plans"),
             ("nav-assessments", "view-assessments"),
