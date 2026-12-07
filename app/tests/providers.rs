@@ -8,7 +8,7 @@ mod state;
 mod theme;
 
 use gpui_kit::base::test_support::texts;
-use gpui_kit::test::TestWindowExt;
+use gpui_kit::test::{TestQueryExt, TestWindowExt};
 use gpui_kit::{
     AnyWindowHandle, AppContext, Entity, ScrollDelta, SharedString, TestAppContext, point,
 };
@@ -134,6 +134,7 @@ fn model_filter_narrows_models_and_routing_matrix_tab_shows_later_version(cx: &m
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
+        assert!(window.find_by_label("Filter models").visible());
         window.click("provider-model-filter", cx);
         window.input("deployment-12", cx);
     })

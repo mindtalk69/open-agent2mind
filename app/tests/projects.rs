@@ -76,8 +76,18 @@ fn projects_table_renders_all_17_rows_and_column_states(cx: &mut TestAppContext)
             window.find("doc-fleet-geo-mcp-L").label(),
             Some("Log missing")
         );
-        assert_eq!(window.find("doc-fleet-geo-mcp-S").label(), None);
-        assert_eq!(window.find("doc-fleet-geo-mcp-G").label(), None);
+        assert_eq!(
+            window.find("doc-fleet-geo-mcp-S").label(),
+            Some("Schema present")
+        );
+        assert_eq!(
+            window.find("doc-fleet-geo-mcp-G").label(),
+            Some("Glossary present")
+        );
+        assert_eq!(
+            window.find("doc-agent2mind-I").label(),
+            Some("Index present")
+        );
 
         let painted = texts(window);
         assert!(

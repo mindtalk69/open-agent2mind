@@ -9,6 +9,20 @@ use gpui_kit::component::{
 use gpui_kit::{prelude::*, *};
 
 use crate::state::{AppState, DocPresence, ProjectRow, StateEvent};
+#[cfg(not(test))]
+use crate::theme::AppThemeExt;
+
+// Existing integration tests include views/mod.rs without the root theme module.
+#[cfg(test)]
+#[path = "../theme.rs"]
+#[allow(
+    dead_code,
+    clippy::duplicate_mod,
+    reason = "Standalone view test crates do not all declare crate::theme; keep the token source shared."
+)]
+mod theme;
+#[cfg(test)]
+use theme::AppThemeExt;
 
 const DOC_SPECS: [(&str, &str); 4] = [
     ("S", "Schema"),
@@ -142,7 +156,7 @@ impl TableDelegate for ProjectsTable {
                 div()
                     .px_2()
                     .py_0p5()
-                    .rounded_sm()
+                    .rounded(cx.radius_sm())
                     .bg(theme.muted)
                     .text_color(theme.foreground)
                     .text_xs()
@@ -182,6 +196,8 @@ impl TableDelegate for ProjectsTable {
                             .text_color(color);
                         if missing {
                             el = el.aria_label(format!("{name} missing"));
+                        } else {
+                            el = el.aria_label(format!("{name} present"));
                         }
                         el.child(*letter).test_text(*letter)
                     },
@@ -416,7 +432,7 @@ impl Render for ProjectsView {
                                 div()
                                     .px_2()
                                     .py_0p5()
-                                    .rounded_sm()
+                                    .rounded(cx.radius_sm())
                                     .bg(theme.muted)
                                     .text_color(theme.foreground)
                                     .text_xs()

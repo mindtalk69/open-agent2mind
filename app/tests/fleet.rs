@@ -105,7 +105,7 @@ fn sample_rows_expose_all_six_fields_and_readonly_detail(cx: &mut TestAppContext
         let painted = texts(window);
         for text in [
             "Fleet",
-            "17 agents - coordinators are observed, never dispatched",
+            "17 agents — coordinators are observed, never dispatched",
             "Offline · Showing last known fleet",
             "Ready",
             "Model drift",

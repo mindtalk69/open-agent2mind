@@ -499,7 +499,7 @@ impl Render for FleetView {
         let empty = rows.is_empty();
         let filter = self.table.read(cx).delegate().filter;
         let subtitle = format!(
-            "{} agents - coordinators are observed, never dispatched",
+            "{} agents — coordinators are observed, never dispatched",
             rows.len()
         );
         let tabs = FleetFilter::ALL.map(|filter| {
