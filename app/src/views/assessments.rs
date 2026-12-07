@@ -1,10 +1,9 @@
 use std::collections::HashMap;
 
 use a2m_model::AssessmentRow;
-use gpui_kit::base::TestSupportExt;
+use gpui_kit::base::{TestSupportExt, TestTextExt};
 use gpui_kit::component::{
     ActiveTheme, Icon, IconName, Sizable, StyledExt,
-    description_list::DescriptionList,
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     h_flex,
     resizable::{resizable_panel, v_resizable},
@@ -31,7 +30,9 @@ impl AssessmentsTable {
                 Column::new("id", "ID").width(rems(16.).to_pixels(rem)),
                 Column::new("state", "State").width(rems(9.).to_pixels(rem)),
                 Column::new("project", "Project").width(rems(12.).to_pixels(rem)),
-                Column::new("revision", "Revision").width(rems(6.).to_pixels(rem)),
+                Column::new("revision", "Revision")
+                    .width(rems(6.).to_pixels(rem))
+                    .text_right(),
             ],
         }
     }
@@ -80,7 +81,9 @@ impl TableDelegate for AssessmentsTable {
         let row = &self.rows[row_ix];
         match self.columns[col_ix].key.as_ref() {
             "id" => div().child(row.id.clone()).into_any_element(),
-            "state" => render_state_tag(&row.state).into_any_element(),
+            "state" => h_flex()
+                .child(render_state_tag(&row.state))
+                .into_any_element(),
             "project" => div()
                 .child(display_or_dash(&row.project))
                 .into_any_element(),
@@ -262,19 +265,10 @@ impl AssessmentsView {
                                         div()
                                             .font_semibold()
                                             .text_color(cx.theme().foreground)
-                                            .child(row.id.clone()),
+                                            .child(row.id.clone())
+                                            .test_text(row.id.clone()),
                                     )
                                     .child(render_state_tag(&row.state)),
-                            )
-                            .child(
-                                DescriptionList::horizontal()
-                                    .columns(2)
-                                    .label_width(rems(7.))
-                                    .small()
-                                    .item("ID", row.id.clone(), 1)
-                                    .item("State", state_text, 1)
-                                    .item("Project", display_or_dash(&row.project), 1)
-                                    .item("Revision", display_or_dash(&row.revision), 1),
                             )
                             .child(
                                 v_flex()
@@ -286,7 +280,8 @@ impl AssessmentsView {
                                             .text_sm()
                                             .font_medium()
                                             .text_color(cx.theme().muted_foreground)
-                                            .child("Stages"),
+                                            .child("Stages")
+                                            .test_text("Stages"),
                                     )
                                     .child(if stages.is_empty() {
                                         div()
@@ -338,7 +333,8 @@ impl AssessmentsView {
                                                     .bg(cx.theme().background)
                                                     .text_sm()
                                                     .text_color(cx.theme().foreground)
-                                                    .child(label)
+                                                    .child(label.clone())
+                                                    .test_text(label)
                                             }))
                                             .into_any_element()
                                     }),
@@ -419,7 +415,17 @@ impl Render for AssessmentsView {
             .size_full()
             .min_w_0()
             .min_h_0()
-            .child(content)
+            .when(status == ConnectionStatus::Offline, |view| {
+                view.child(
+                    div()
+                        .px_4()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child("Offline · Showing last available data")
+                        .test_text("Offline · Showing last available data"),
+                )
+            })
+            .child(div().flex_1().min_h_0().min_w_0().child(content))
     }
 }
 
@@ -474,7 +480,10 @@ fn render_state_tag(state: &str) -> Tag {
         }
         _ => Tag::secondary(),
     };
-    tag.small().child(sentence_label(state))
+    let label = sentence_label(state);
+    tag.small()
+        .text_sm()
+        .child(div().child(label.clone()).test_text(label))
 }
 
 fn display_or_dash(value: &str) -> String {
@@ -533,10 +542,25 @@ pub fn sentence_label(raw: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{AssessmentRow, AssessmentsView, sentence_label, stage_names};
+    use super::{AssessmentRow, AssessmentsTable, AssessmentsView, sentence_label, stage_names};
     use crate::state::AppState;
+    use gpui_kit::component::ActiveTheme;
     use gpui_kit::test::TestWindowExt;
-    use gpui_kit::{AppContext, TestAppContext};
+    use gpui_kit::{AppContext, TestAppContext, TextAlign};
+
+    #[gpui_kit::test]
+    fn revision_column_is_right_aligned(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        cx.update(|cx| {
+            let table = AssessmentsTable::new(Vec::new(), cx.theme().font_size);
+            let revision = table
+                .columns
+                .iter()
+                .find(|column| column.key == "revision")
+                .unwrap();
+            assert_eq!(revision.align, TextAlign::Right);
+        });
+    }
 
     #[test]
     fn formats_labels_and_stages_without_inventing_values() {

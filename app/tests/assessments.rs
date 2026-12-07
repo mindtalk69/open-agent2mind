@@ -5,8 +5,9 @@ mod state;
 #[path = "../src/views/mod.rs"]
 mod views;
 
+use gpui_kit::base::test_support::texts;
 use gpui_kit::test::{TestQueryExt, TestWindowExt};
-use gpui_kit::{AnyWindowHandle, AppContext, Entity, TestAppContext};
+use gpui_kit::{AnyWindowHandle, AppContext, Entity, TestAppContext, rems};
 use state::{AppState, StateEvent};
 use views::assessments::AssessmentsView;
 
@@ -45,6 +46,33 @@ fn master_detail_selects_by_id_and_shows_stages(cx: &mut TestAppContext) {
         assert!(master.visible());
         assert!(detail.visible());
         assert!(master.bounds().bottom() <= detail.bounds().top());
+        assert!(texts(window).iter().any(|text| {
+            text.visible() && text.text() == "Offline · Showing last available data"
+        }));
+
+        // The detail contains only the heading and stages, without a second field grid.
+        let detail_text: Vec<_> = texts(window)
+            .into_iter()
+            .filter(|text| text.path().contains(&"assessment-detail".into()))
+            .collect();
+        assert_eq!(
+            detail_text
+                .iter()
+                .map(|text| text.text())
+                .collect::<Vec<_>>(),
+            [
+                "assessment-sample-client",
+                "Ready",
+                "Stages",
+                "Local",
+                "Verification"
+            ]
+        );
+        assert!(
+            detail_text[2].bounds().top() - detail_text[0].bounds().bottom()
+                <= rems(2.).to_pixels(window.rem_size()),
+            "stages should follow the heading without an intervening field grid"
+        );
 
         // Initial selection resolves to the first assessment by domain id.
         assert_eq!(window.find(first_row_id.clone()).selected(), Some(true));

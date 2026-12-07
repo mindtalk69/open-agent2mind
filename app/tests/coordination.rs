@@ -29,30 +29,40 @@ fn sample_events_render_newest_first_with_time_and_summary(cx: &mut TestAppConte
         window.render_frame(cx);
         assert!(window.find("view-coordination").visible());
         assert!(window.find("coordination-list").visible());
+        assert!(texts(window).iter().any(|text| {
+            text.visible() && text.text() == "Offline · Showing last available data"
+        }));
         let newest = window.find("sample-review").bounds();
         let middle = window.find("sample-assignment").bounds();
         let oldest = window.find("sample-objective").bounds();
         assert!(newest.bottom() <= middle.top());
         assert!(middle.bottom() <= oldest.top());
         let painted = texts(window);
-        for (id, at, summary) in [
+        for (id, iso, at, summary) in [
             (
                 "sample-review",
                 "2026-12-06T10:00:00Z",
+                "Dec 6 · 10:00 UTC",
                 "The sample result is ready for independent review.",
             ),
             (
                 "sample-assignment",
                 "2026-12-06T09:05:00Z",
+                "Dec 6 · 09:05 UTC",
                 "Hermes assigned the sample implementation after checking its brief.",
             ),
             (
                 "sample-objective",
                 "2026-12-06T09:00:00Z",
+                "Dec 6 · 09:00 UTC",
                 "Orchestrator prepared the sample delivery objective.",
             ),
         ] {
             assert!(window.find(id).visible());
+            assert_eq!(
+                window.find(id).label(),
+                Some(format!("{iso} · {summary}").as_str())
+            );
             for expected in [at, summary] {
                 assert!(
                     painted.iter().any(|text| {
@@ -63,6 +73,10 @@ fn sample_events_render_newest_first_with_time_and_summary(cx: &mut TestAppConte
                     "missing text {expected} in row {id}"
                 );
             }
+            let time = painted.iter().find(|text| text.text() == at).unwrap();
+            let summary = painted.iter().find(|text| text.text() == summary).unwrap();
+            assert!(time.bounds().right() <= summary.bounds().left());
+            assert_eq!(time.bounds().top(), summary.bounds().top());
         }
     })
     .unwrap();

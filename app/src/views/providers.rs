@@ -18,7 +18,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{prelude::*, *};
 
-use crate::state::{AppState, KeyState, ModelUse, ProviderRow, StateEvent};
+use crate::state::{AppState, ConnectionStatus, KeyState, ModelUse, ProviderRow, StateEvent};
 #[cfg(not(test))]
 use crate::theme::AppThemeExt;
 
@@ -354,14 +354,30 @@ impl ProvidersView {
         .rounded(cx.radius_sm())
         .child(div().child(state_text).test_text(state_text));
 
-        let endpoint = provider.endpoint.as_deref().unwrap_or("—").to_owned();
-        let credential = match (&provider.masked_key, &provider.key_source) {
+        let missing = if self.state.read(cx).status() == ConnectionStatus::Offline {
+            "Not available offline"
+        } else {
+            "—"
+        };
+        let field_value = |value: &Option<String>| {
+            value
+                .as_deref()
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or(missing)
+                .to_owned()
+        };
+        let endpoint = field_value(&provider.endpoint);
+        let masked_key = provider
+            .masked_key
+            .as_ref()
+            .filter(|key| !key.trim().is_empty());
+        let credential = match (masked_key, &provider.key_source) {
             (Some(key), Some(source)) => format!("{key} ({source})"),
             (Some(key), None) => key.clone(),
-            (None, _) => "—".to_owned(),
+            (None, _) => missing.to_owned(),
         };
-        let fingerprint = provider.fingerprint.as_deref().unwrap_or("—").to_owned();
-        let last_checked = provider.last_checked.as_deref().unwrap_or("—").to_owned();
+        let fingerprint = field_value(&provider.fingerprint);
+        let last_checked = field_value(&provider.last_checked);
 
         let bound_agents_list = if provider.bound_agents.is_empty() {
             div()
@@ -425,12 +441,15 @@ impl ProvidersView {
                     .test_support()
                     .role(Role::Group)
                     .aria_label(format!("{} ({})", provider.label, provider.id))
-                    .w_full()
+                    .size_full()
+                    // Below this height the pane scrolls instead of squeezing the table.
+                    .min_h(rems(44.))
                     .min_w_0()
                     .p_4()
                     .gap_4()
             .child(
                 h_flex()
+                    .flex_shrink_0()
                     .items_center()
                     .justify_between()
                     .gap_2()
@@ -460,6 +479,7 @@ impl ProvidersView {
                 this.child(
                     div()
                         .id("provider-key-rejected")
+                        .flex_shrink_0()
                         .test_support()
                         .test_text("The key was rejected. Replace it in the web dashboard.")
                         .child(Alert::error(
@@ -492,7 +512,10 @@ impl ProvidersView {
                     .child(
                         DescriptionItem::new("Fingerprint").value(
                             div()
-                                .font_family(cx.theme().mono_font_family.clone())
+                                .when(
+                                    provider.fingerprint.as_deref().is_some_and(|value| !value.trim().is_empty()),
+                                    |value| value.font_family(cx.theme().mono_font_family.clone()),
+                                )
                                 .child(fingerprint.clone())
                                 .test_text(fingerprint)
                                 .into_any_element(),
@@ -510,10 +533,13 @@ impl ProvidersView {
             .child(
                 v_flex()
                     .w_full()
+                    .flex_1()
+                    .min_h_0()
                     .min_w_0()
                     .gap_2()
                     .child(
                         h_flex()
+                            .flex_shrink_0()
                             .items_center()
                             .justify_between()
                             .gap_2()
@@ -541,8 +567,8 @@ impl ProvidersView {
                         div()
                             .id("provider-models-table")
                             .test_support()
-                            .h(rems(14.))
-                            .min_h(rems(8.))
+                            .flex_1()
+                            .min_h_0()
                             .w_full()
                             .min_w_0()
                             .child(
@@ -554,6 +580,7 @@ impl ProvidersView {
             .child(
                 v_flex()
                     .w_full()
+                    .flex_shrink_0()
                     .min_w_0()
                     .gap_2()
                     .child(
@@ -613,6 +640,38 @@ impl Render for ProvidersView {
             .size_full()
             .min_h_0()
             .min_w_0()
+            .child(
+                v_flex()
+                    .px_4()
+                    .pt_4()
+                    .pb_3()
+                    .gap_1()
+                    .flex_shrink_0()
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_semibold()
+                            .text_color(cx.theme().foreground)
+                            .child("Providers")
+                            .test_text("Providers"),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child("Keys stay in this account's vault. The app sees a mask and a fingerprint.")
+                            .test_text("Keys stay in this account's vault. The app sees a mask and a fingerprint."),
+                    )
+                    .when(self.state.read(cx).status() == ConnectionStatus::Offline, |header| {
+                        header.child(
+                            div()
+                                .text_sm()
+                                .text_color(cx.theme().muted_foreground)
+                                .child("Offline · Showing last available data")
+                                .test_text("Offline · Showing last available data"),
+                        )
+                    }),
+            )
             .child(header);
 
         if self.tab == ProvidersTab::RoutingMatrix {
