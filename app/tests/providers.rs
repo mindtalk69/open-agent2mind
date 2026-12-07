@@ -259,3 +259,24 @@ fn selection_survives_state_change_and_empty_state_recovers(cx: &mut TestAppCont
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn models_table_keeps_height_at_minimum_window_size(cx: &mut TestAppContext) {
+    let (handle, _) = open_providers(cx);
+    // Shell chrome takes part of the 800x600 minimum window; the view gets less.
+    cx.simulate_window_resize(
+        handle,
+        gpui_kit::size(gpui_kit::px(560.), gpui_kit::px(520.)),
+    );
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let table = window.find("provider-models-table").bounds();
+        assert!(
+            table.size.height >= gpui_kit::px(100.),
+            "models table collapsed to {:?}",
+            table.size.height
+        );
+    })
+    .unwrap();
+}

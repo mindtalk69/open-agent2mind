@@ -10,6 +10,7 @@ use gpui_kit::component::{
     input::{Input, InputEvent, InputState},
     list::{List, ListDelegate, ListEvent, ListItem, ListState},
     resizable::{h_resizable, resizable_panel},
+    scroll::ScrollableElement,
     tab::{Tab, TabBar},
     table::{Column, DataTable, TableDelegate, TableState},
     tag::Tag,
@@ -433,6 +434,7 @@ impl ProvidersView {
             .size_full()
             .min_h_0()
             .min_w_0()
+            .overflow_y_scrollbar()
             .child(
                 v_flex()
                     .id("provider-detail")
@@ -440,7 +442,8 @@ impl ProvidersView {
                     .role(Role::Group)
                     .aria_label(format!("{} ({})", provider.label, provider.id))
                     .size_full()
-                    .min_h_0()
+                    // Below this height the pane scrolls instead of squeezing the table.
+                    .min_h(rems(44.))
                     .min_w_0()
                     .p_4()
                     .gap_4()
