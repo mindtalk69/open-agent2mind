@@ -185,12 +185,25 @@ impl TableDelegate for ProjectsTable {
                         let color = if missing {
                             theme.muted_foreground
                         } else {
-                            theme.foreground
+                            theme.success
                         };
                         let id = SharedString::from(format!("doc-{}-{}", project.name, letter));
                         let mut el = div()
                             .id(id)
                             .test_support()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size_5()
+                            .rounded(cx.radius_sm())
+                            .bg(if missing {
+                                theme.muted
+                            } else {
+                                theme.success.opacity(0.15)
+                            })
+                            .when(!missing, |chip| {
+                                chip.border_1().border_color(theme.success.opacity(0.35))
+                            })
                             .font_family(theme.mono_font_family.clone())
                             .text_xs()
                             .text_color(color);
@@ -221,7 +234,7 @@ impl TableDelegate for ProjectsTable {
             _ => {
                 let label = if project.in_apply { "Yes" } else { "No" };
                 let color = if project.in_apply {
-                    theme.foreground
+                    theme.success
                 } else {
                     theme.muted_foreground
                 };

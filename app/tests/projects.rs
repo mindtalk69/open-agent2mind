@@ -90,6 +90,14 @@ fn projects_table_renders_all_17_rows_and_column_states(cx: &mut TestAppContext)
         );
 
         let painted = texts(window);
+        for label in ["Yes", "No"] {
+            assert!(
+                painted
+                    .iter()
+                    .any(|text| text.visible() && text.text() == label),
+                "In Apply must show read-only {label} text"
+            );
+        }
         assert!(
             painted
                 .iter()

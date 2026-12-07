@@ -7,7 +7,7 @@ mod views;
 
 use a2m_model::{Applied, live_rows, plan_rows};
 use gpui_kit::test::{TestQueryExt, TestWindowExt};
-use gpui_kit::{AnyWindowHandle, AppContext, Entity, TestAppContext};
+use gpui_kit::{AnyWindowHandle, AppContext, Entity, TestAppContext, rems};
 
 fn open_shell(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<state::AppState>) {
     cx.update(gpui_kit::init);
@@ -224,6 +224,60 @@ fn sidebar_collapses_and_keeps_navigation(cx: &mut TestAppContext) {
         assert_eq!(window.find("nav-runs").bounds().size.width, expanded_width);
     })
     .expect("toggle sidebar");
+}
+
+#[gpui_kit::test]
+fn shell_counts_and_drift_follow_state(cx: &mut TestAppContext) {
+    let (handle, state) = open_shell(cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("title-bar").bounds().size.height,
+            rems(2.5).to_pixels(window.rem_size())
+        );
+        for (id, count) in [
+            ("nav-fleet-count", "17"),
+            ("nav-providers-count", "11"),
+            ("nav-projects-count", "17"),
+        ] {
+            assert!(window.find(id).visible());
+            assert_eq!(window.find(id).label(), Some(count));
+        }
+        assert_eq!(
+            window.find("title-drift").label(),
+            Some("Drift on 2 agents")
+        );
+        assert!(window.find("title-drift").visible());
+        let search = window.find("shell-search").bounds();
+        let drift = window.find("title-drift").bounds();
+        assert!(drift.left() >= search.right());
+        window.click("title-drift", cx);
+        assert!(window.find("view-fleet").visible());
+        window.click("collapse", cx);
+        assert!(window.try_find("nav-fleet-count").is_none());
+        window.click("collapse", cx);
+        assert!(window.find("nav-fleet-count").visible());
+    })
+    .expect("inspect counts and navigate from drift warning");
+
+    state.update(cx, |state, cx| {
+        *state = state::AppState::default();
+        cx.emit(state::StateEvent::Changed);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("title-drift").is_none());
+        for id in [
+            "nav-fleet-count",
+            "nav-providers-count",
+            "nav-projects-count",
+        ] {
+            assert_eq!(window.find(id).label(), Some("0"));
+        }
+    })
+    .expect("clear drift warning and refresh counts for empty state");
 }
 
 #[gpui_kit::test]
