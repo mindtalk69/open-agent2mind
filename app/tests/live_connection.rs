@@ -62,6 +62,7 @@ struct Server {
     address: String,
     requests: mpsc::Receiver<String>,
     replies: mpsc::Sender<Reply>,
+    stream_messages: mpsc::Sender<String>,
     stopped: Arc<AtomicBool>,
     closed_streams: Arc<AtomicUsize>,
     thread: Option<thread::JoinHandle<()>>,
@@ -69,11 +70,20 @@ struct Server {
 
 impl Server {
     fn new() -> Self {
+        Self::start(false)
+    }
+
+    fn closing_connections() -> Self {
+        Self::start(true)
+    }
+
+    fn start(close_connections: bool) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let address = listener.local_addr().unwrap().to_string();
         let (request_tx, requests) = mpsc::channel();
         let (replies, reply_rx) = mpsc::channel::<Reply>();
+        let (stream_messages, stream_rx) = mpsc::channel::<String>();
         let stopped = Arc::new(AtomicBool::new(false));
         let closed_streams = Arc::new(AtomicUsize::new(0));
         let stop = stopped.clone();
@@ -89,8 +99,17 @@ impl Server {
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => true,
                     _ => false,
                 });
+                for message in stream_rx.try_iter() {
+                    for stream in &mut streams {
+                        stream.write_all(message.as_bytes()).unwrap();
+                    }
+                }
                 match listener.accept() {
                     Ok((mut socket, _)) => {
+                        if close_connections {
+                            drop(socket);
+                            continue;
+                        }
                         socket
                             .set_read_timeout(Some(Duration::from_secs(3)))
                             .unwrap();
@@ -144,6 +163,7 @@ impl Server {
             address,
             requests,
             replies,
+            stream_messages,
             stopped,
             closed_streams,
             thread: Some(thread),
@@ -323,10 +343,8 @@ fn auth_failures_do_not_retry(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn unreachable_is_offline_and_invalid_config_is_safe(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    drop(listener);
-    for url in [format!("http://{address}"), "not a url".into()] {
+    let server = Server::closing_connections();
+    for url in [server.config().base_url, "not a url".into()] {
         let state = cx.new(|cx| AppState::disconnected(String::new(), cx));
         state.update(cx, |state, cx| {
             state.connect(
@@ -394,6 +412,7 @@ fn sequence_gap_resyncs_and_duplicate_data_does_not_notify(cx: &mut TestAppConte
     server.reply(Reply::stream(&[snapshot.clone(), snapshot, gap]));
     server.request(cx, "/api/live/stream?source=dispatch");
     // Live, the snapshot and the resync's Connecting each change the entity once.
+    drive_until(cx, || events.get() >= 3 && notifications.get() >= 3);
     assert_eq!(events.get(), 3);
     assert_eq!(notifications.get(), 3);
     state.read_with(cx, |state, _| assert_eq!(state.seq(), 4));
@@ -403,6 +422,62 @@ fn sequence_gap_resyncs_and_duplicate_data_does_not_notify(cx: &mut TestAppConte
     server.reply(Reply::stream(&[fresh]));
     wait_state(cx, &state, |state| {
         state.seq() == 7 && state.status() == ConnectionStatus::Live
+    });
+}
+
+#[gpui_kit::test]
+fn reconnect_discards_an_update_already_queued_by_the_old_feed(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let first = Server::new();
+    let state = connect(cx, &first);
+    first.reply(Reply::stream(&[]));
+    wait_state(cx, &state, |state| state.status() == ConnectionStatus::Live);
+    assert_eq!(cx.dispatcher.scheduler().pending_task_counts().0, 0);
+
+    // With the receiver parked, only this snapshot can wake it. Wait for the
+    // wake without driving GPUI, so the old update is queued but not applied.
+    let snapshot: serde_json::Value = serde_json::from_str(SNAPSHOT).unwrap();
+    first
+        .stream_messages
+        .send(format!("data: {snapshot}\n\n"))
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while cx.dispatcher.scheduler().pending_task_counts().0 == 0 {
+        assert!(
+            Instant::now() < deadline,
+            "old feed did not queue an update"
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
+    state.read_with(cx, |state, _| {
+        assert_eq!(state.status(), ConnectionStatus::Live);
+        assert_eq!(state.seq(), 0);
+        assert!(state.runs().is_empty());
+    });
+
+    let second = Server::new();
+    state.update(cx, |state, cx| state.connect(second.config(), cx));
+    // Check every subsequent change, including while the replacement connects,
+    // so a stale update cannot be hidden by a later replacement snapshot.
+    let _events = cx.update(|cx| {
+        cx.subscribe(&state, |state, _: &StateEvent, cx| {
+            let state = state.read(cx);
+            assert_eq!(state.seq(), 0);
+            assert!(state.runs().is_empty());
+            assert_eq!(state.last_sync_at(), None);
+        })
+    });
+    second.request(cx, "/api/version");
+    second.reply(Reply::json(200));
+    second.request(cx, "/api/live/stream?source=dispatch");
+    second.reply(Reply::stream(&[]));
+    wait_state(cx, &state, |state| state.status() == ConnectionStatus::Live);
+    drive_until(cx, || first.closed_streams.load(Ordering::SeqCst) == 1);
+    state.read_with(cx, |state, _| {
+        assert_eq!(state.seq(), 0);
+        assert!(state.runs().is_empty());
+        assert_eq!(state.last_sync_at(), None);
+        assert_eq!(state.server_label(), second.address);
     });
 }
 
