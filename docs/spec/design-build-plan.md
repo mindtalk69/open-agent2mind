@@ -27,7 +27,7 @@ Approved by the operator after the Windows screenshot review at the 800x600 mini
 
 | id | Objective | Files | State |
 |---|---|---|---|
-| D15 | Narrow windows (sidebar auto-collapses, Providers fields in one column, Plans stacked) and Runs title, offline line, selected-run label | `app/src/views/{mod,providers,plans,live}.rs`, tests | approved |
+| D15 | Narrow windows (sidebar auto-collapses, Providers fields in one column, Plans stacked) and Runs title, offline line, selected-run label | `app/src/views/{mod,providers,plans,live}.rs`, tests | merged |
 | D16 | Dashboard per design: Needs attention column beside Fleet pulse; Timeline covers the last hour with a "now" line (check the data carries times first) | `app/src/views/dashboard.rs` | proposed |
 | D17 | Fleet "Provider" and "Merged 7 d" columns (check the data exists first) | `app/src/views/fleet.rs` | proposed |
 | 1b | Dashboard Map, Architecture graph | later | deferred |
