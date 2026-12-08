@@ -58,3 +58,4 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-08 | codebuddy | review | tasks/reviews/oa2m-d14a-review.md | merged | D14a review: no blocking findings, 3 test suggestions; ran 31m (earlier 30m run timed out)
 2026-12-08 | codex | ui | app/src/views/{mod,providers,plans,live}.rs + tests | merged | D15; lead removed a duplicate run label my brief had asked for
 2026-12-08 | codex | UI | app/src/views/{plans,fleet}.rs, app/tests/{plans,fleet}.rs | merged | D15b Plans title, clipped Plans/Fleet columns; tests, clippy, fmt, gate pass; no independent review
+2026-12-08 | codex | tests & CI | .github/workflows/ci.yml | merged | Linux link bus error fixed; CI run 48098803201 green on all jobs; no independent review
