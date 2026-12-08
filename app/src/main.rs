@@ -1,5 +1,8 @@
 #![forbid(unsafe_code)]
 
+// Unused until `AppState::connect` is wired (plan oa2m-live, L1).
+#[allow(dead_code)]
+mod config;
 mod sample;
 mod state;
 mod theme;

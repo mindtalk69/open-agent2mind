@@ -91,3 +91,7 @@ New `AppState` selectors (same rules as above): `providers() -> &[ProviderRow]`,
 existing fields and callers stay valid. `rule_matches(project, task_type, difficulty) -> Option<usize>` is a pure function in
 `model.rs` (Settings "Try it"). Samples use the numbers in the design (17 agents, 11 providers, 17 projects).
 View ids: `view-dashboard`, `view-fleet`, `view-providers`, `view-projects`, `view-tooling`, `view-settings`.
+
+## Amendment A2 (2026-12-08, plan `oa2m-live`, task L1)
+
+`AppState::disconnected(server_label, cx)` builds an empty Offline state; `AppState::connect(config, cx)` starts the read-only network feed. `sample` is used only with `--sample`.

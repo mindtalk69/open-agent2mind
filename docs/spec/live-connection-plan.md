@@ -1,6 +1,6 @@
 # Plan `oa2m-live` r1: connect the desktop app to agent2mind
 
-Status: draft, awaiting operator approval. Read-only (PRD R8). Transport: SSH tunnel (ticket 05).
+Status: approved by the operator 2026-12-08. L0 written by the orchestrator (exception: token handling is not delegated). Read-only (PRD R8). Transport: SSH tunnel (ticket 05).
 
 ## Settings
 

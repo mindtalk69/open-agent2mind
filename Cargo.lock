@@ -321,6 +321,7 @@ name = "app"
 version = "0.1.0"
 dependencies = [
  "a2m-api",
+ "a2m-client",
  "a2m-model",
  "gpui-kit",
  "serde",
