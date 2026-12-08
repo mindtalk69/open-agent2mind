@@ -40,6 +40,10 @@ fn assert_selected(cx: &mut TestAppContext, handle: AnyWindowHandle, id: &Shared
             window.find("run-log").label(),
             Some(format!("Log for {id}").as_str())
         );
+        let selected = window.find("selected-run");
+        assert!(selected.visible());
+        assert!(selected.bounds().top() > window.find("runs-table").bounds().bottom());
+        assert!(window.find("run-log").bounds().top() >= selected.bounds().bottom());
         let log_id = SharedString::from(format!("run-lines-{id}"));
         let lines = texts(window);
         let lines: Vec<_> = lines
@@ -129,6 +133,13 @@ fn state_changes_preserve_selection_and_empty_state_recovers(cx: &mut TestAppCon
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         assert_eq!(window.find("runs-empty").label(), Some("No runs yet"));
+        for expected in ["Runs", "Offline · Showing last available data"] {
+            assert!(
+                texts(window)
+                    .iter()
+                    .any(|text| text.visible() && text.text() == expected)
+            );
+        }
         assert!(window.try_find("runs-table").is_none());
         assert!(window.try_find("run-log").is_none());
     })
@@ -144,6 +155,11 @@ fn offline_notice_is_shown_when_offline(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
+        assert!(
+            texts(window)
+                .iter()
+                .any(|text| text.visible() && text.text() == "Runs")
+        );
         assert!(texts(window).iter().any(|text| {
             text.visible() && text.text() == "Offline · Showing last available data"
         }));
@@ -154,25 +170,39 @@ fn offline_notice_is_shown_when_offline(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn log_header_shows_selected_run_and_line_count(cx: &mut TestAppContext) {
     let (handle, state, ids) = open_runs(cx);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        let expected = {
-            let state = state.read(cx);
-            let run = state.run(&ids[0]).unwrap();
-            let label = if run.label.is_empty() {
-                ids[0].as_ref()
-            } else {
-                run.label.as_str()
+    for id in &ids[..2] {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click(id.clone(), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let expected = {
+                let state = state.read(cx);
+                let run = state.run(id).unwrap();
+                let selected = format!("{} · {}", run.agent.as_deref().unwrap_or("—"), run.label);
+                assert_eq!(window.find("selected-run").label(), Some(selected.as_str()));
+                assert!(
+                    texts(window)
+                        .iter()
+                        .any(|text| text.visible() && text.text() == selected)
+                );
+                let label = if run.label.is_empty() {
+                    id.as_ref()
+                } else {
+                    run.label.as_str()
+                };
+                format!("Log · {label} · {} lines", state.log(id).len())
             };
-            format!("Log · {label} · {} lines", state.log(&ids[0]).len())
-        };
-        assert!(
-            texts(window)
-                .iter()
-                .any(|text| text.visible() && text.text() == expected),
-            "expected log header {expected:?}"
-        );
-    })
-    .unwrap();
+            assert!(
+                texts(window)
+                    .iter()
+                    .any(|text| text.visible() && text.text() == expected),
+                "expected log header {expected:?}"
+            );
+        })
+        .unwrap();
+    }
 }

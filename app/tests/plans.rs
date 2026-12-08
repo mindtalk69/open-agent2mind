@@ -1,9 +1,11 @@
-#[path = "../src/views/plans.rs"]
-mod plans;
 #[path = "../src/sample.rs"]
 mod sample;
 #[path = "../src/state.rs"]
 mod state;
+#[path = "../src/theme.rs"]
+mod theme;
+#[path = "../src/views/mod.rs"]
+mod views;
 
 use gpui_kit::base::test_support::texts;
 use gpui_kit::test::TestWindowExt;
@@ -12,13 +14,20 @@ use state::{AppState, StateEvent};
 
 fn open_plans(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<AppState>) {
     cx.update(gpui_kit::init);
+    cx.update(theme::apply);
+    cx.update(views::bind_keys);
     let state = cx.new(AppState::sample);
     let (handle, _) = cx.update(|cx| {
-        gpui_kit::open_window(Default::default(), cx, |window, cx| {
-            cx.new(|cx| plans::PlansView::new(&state, window, cx))
+        gpui_kit::open_window(views::window_options(cx), cx, |window, cx| {
+            cx.new(|cx| views::Shell::new(state.clone(), window, cx))
         })
         .expect("open Plans")
     });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("nav-plans", cx);
+    })
+    .unwrap();
     (handle, state)
 }
 
@@ -167,4 +176,46 @@ fn detail_heading_shows_selected_plan_summary(cx: &mut TestAppContext) {
         );
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn plans_stack_at_narrow_width_and_restore_horizontal_split(cx: &mut TestAppContext) {
+    let (handle, state) = open_plans(cx);
+    for (width, stacked) in [
+        (1280., false),
+        (800., true),
+        (1099., true),
+        (1100., false),
+        (1280., false),
+    ] {
+        cx.simulate_window_resize(
+            handle,
+            gpui_kit::size(gpui_kit::px(width), gpui_kit::px(600.)),
+        );
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let list = window.find("plans-table").bounds();
+            let detail = window.find("plan-detail").bounds();
+            if stacked {
+                assert!(list.bottom() <= detail.top());
+                assert_eq!(list.left(), detail.left());
+            } else {
+                assert!(list.right() <= detail.left());
+            }
+            for (table, column) in [
+                ("plans-table", 2usize),
+                ("plan-tasks-table", 2),
+                ("plan-tasks-table", 3),
+            ] {
+                let header = window.within(table).find(("col-header", column));
+                assert!(header.visible());
+                if stacked {
+                    assert!(header.bounds().right() <= window.find(table).bounds().right());
+                }
+            }
+        })
+        .unwrap();
+    }
+    assert_detail(cx, handle, &state, "sample-client");
 }

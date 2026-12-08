@@ -171,12 +171,15 @@ impl SidebarItem for NavigationEntry {
 // This server label will come from configuration in a later step.
 const SERVER_NAME: &str = "mlk-server";
 const SEARCH_PLACEHOLDER: &str = "Search agents, projects and commands";
+// 1100 logical pixels at the product's default 13-pixel rem; scales with text size.
+const NARROW_WINDOW_WIDTH: Rems = rems(1100. / 13.);
 
 pub struct Shell {
     state: Entity<AppState>,
     selected: View,
     focus: FocusHandle,
     sidebar_collapsed: bool,
+    window_narrow: bool,
     search: Entity<InputState>,
     dashboard: Entity<dashboard::DashboardView>,
     providers: Entity<providers::ProvidersView>,
@@ -189,6 +192,7 @@ pub struct Shell {
     assessments: Entity<assessments::AssessmentsView>,
     coordination: Entity<coordination::CoordinationView>,
     _subscription: Subscription,
+    _bounds_subscription: Subscription,
     _status_clock: Task<()>,
 }
 
@@ -197,6 +201,18 @@ impl Shell {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let subscription = cx.subscribe(&state, |_, _, _: &StateEvent, cx| cx.notify());
+        let window_narrow =
+            window.viewport_size().width < NARROW_WINDOW_WIDTH.to_pixels(cx.theme().font_size);
+        let bounds_subscription = cx.observe_window_bounds(window, |this, window, cx| {
+            let narrow =
+                window.viewport_size().width < NARROW_WINDOW_WIDTH.to_pixels(window.rem_size());
+            // A manual choice lasts until the next crossing, including height-only resizes.
+            if narrow != this.window_narrow {
+                this.window_narrow = narrow;
+                this.sidebar_collapsed = narrow;
+                cx.notify();
+            }
+        });
         let status_clock = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
@@ -215,7 +231,8 @@ impl Shell {
         Self {
             selected: View::Dashboard,
             focus,
-            sidebar_collapsed: false,
+            sidebar_collapsed: window_narrow,
+            window_narrow,
             search: cx.new(|cx| InputState::new(window, cx).placeholder(SEARCH_PLACEHOLDER)),
             dashboard: cx.new(|cx| dashboard::DashboardView::new(&state, window, cx)),
             providers: cx.new(|cx| providers::ProvidersView::new(&state, window, cx)),
@@ -229,6 +246,7 @@ impl Shell {
             coordination: cx.new(|cx| coordination::CoordinationView::new(&state, window, cx)),
             state,
             _subscription: subscription,
+            _bounds_subscription: bounds_subscription,
             _status_clock: status_clock,
         }
     }

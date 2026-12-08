@@ -280,3 +280,48 @@ fn models_table_keeps_height_at_minimum_window_size(cx: &mut TestAppContext) {
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn provider_fields_stack_without_wrapping_in_a_narrow_pane(cx: &mut TestAppContext) {
+    let (handle, _) = open_providers(cx);
+    for (width, stacked) in [(1600., false), (740., true), (1600., false)] {
+        // An 800-wide shell leaves roughly 740 for the view after icon navigation.
+        cx.simulate_window_resize(
+            handle,
+            gpui_kit::size(gpui_kit::px(width), gpui_kit::px(520.)),
+        );
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let values: Vec<_> = texts(window)
+                .into_iter()
+                .filter(|text| text.text() == "Not available offline")
+                .collect();
+            assert_eq!(values.len(), 4);
+            for value in &values {
+                assert!(value.visible());
+                assert!(
+                    value.bounds().size.height <= gpui_kit::rems(2.).to_pixels(window.rem_size()),
+                    "value wrapped: {:?}",
+                    value.bounds()
+                );
+                assert!(value.bounds().right() <= window.find("provider-detail").bounds().right());
+            }
+            if stacked {
+                for pair in values.windows(2) {
+                    assert_eq!(pair[0].bounds().left(), pair[1].bounds().left());
+                    assert!(pair[0].bounds().bottom() <= pair[1].bounds().top());
+                }
+            } else {
+                assert_eq!(values[0].bounds().top(), values[1].bounds().top());
+                assert!(values[0].bounds().right() <= values[1].bounds().left());
+            }
+        })
+        .unwrap();
+    }
+}
