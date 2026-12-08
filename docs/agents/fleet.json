@@ -188,7 +188,8 @@
       "usedHere": false,
       "caveats": [],
       "capabilities": [
-        "review"
+        "review",
+        "tests"
       ],
       "verifiedAt": "2026-12-08T17:15:00Z",
       "note": "2026-12-09: operator request; one-line probe answered via custom azfoundry provider in ~/.config/kilo/kilo.jsonc. No real task yet."
