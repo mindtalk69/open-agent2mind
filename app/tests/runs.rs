@@ -40,10 +40,9 @@ fn assert_selected(cx: &mut TestAppContext, handle: AnyWindowHandle, id: &Shared
             window.find("run-log").label(),
             Some(format!("Log for {id}").as_str())
         );
-        let selected = window.find("selected-run");
-        assert!(selected.visible());
-        assert!(selected.bounds().top() > window.find("runs-table").bounds().bottom());
-        assert!(window.find("run-log").bounds().top() >= selected.bounds().bottom());
+        assert!(
+            window.find("run-log").bounds().top() > window.find("runs-table").bounds().bottom()
+        );
         let log_id = SharedString::from(format!("run-lines-{id}"));
         let lines = texts(window);
         let lines: Vec<_> = lines
@@ -182,19 +181,16 @@ fn log_header_shows_selected_run_and_line_count(cx: &mut TestAppContext) {
             let expected = {
                 let state = state.read(cx);
                 let run = state.run(id).unwrap();
-                let selected = format!("{} · {}", run.agent.as_deref().unwrap_or("—"), run.label);
-                assert_eq!(window.find("selected-run").label(), Some(selected.as_str()));
-                assert!(
-                    texts(window)
-                        .iter()
-                        .any(|text| text.visible() && text.text() == selected)
-                );
                 let label = if run.label.is_empty() {
                     id.as_ref()
                 } else {
                     run.label.as_str()
                 };
-                format!("Log · {label} · {} lines", state.log(id).len())
+                format!(
+                    "Log · {} · {label} · {} lines",
+                    run.agent.as_deref().unwrap_or("—"),
+                    state.log(id).len()
+                )
             };
             assert!(
                 texts(window)

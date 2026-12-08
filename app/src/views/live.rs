@@ -283,8 +283,7 @@ impl Render for LiveView {
                 .unwrap_or_else(|| "—".into());
             (line_count, run_label, agent)
         };
-        let selected_run = format!("{agent} · {run_label}");
-        let log_header = format!("Log · {run_label} · {line_count} lines");
+        let log_header = format!("Log · {agent} · {run_label} · {line_count} lines");
         // Match h_6 and resolve against the current rem size, including after zoom.
         let line_sizes = Rc::new(vec![
             size(
@@ -357,27 +356,7 @@ impl Render for LiveView {
                 .child(
                     resizable_panel()
                         .size_range(rems(6.).to_pixels(window.rem_size())..Pixels::MAX)
-                        .child(
-                            v_flex()
-                                .size_full()
-                                .min_h_0()
-                                .min_w_0()
-                                .pt_3()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .id("selected-run")
-                                        .test_support()
-                                        .aria_label(selected_run.clone())
-                                        .px_3()
-                                        .flex_shrink_0()
-                                        .text_sm()
-                                        .text_color(cx.theme().muted_foreground)
-                                        .child(selected_run.clone())
-                                        .test_text(selected_run),
-                                )
-                                .child(log),
-                        ),
+                        .child(v_flex().size_full().min_h_0().min_w_0().pt_3().child(log)),
                 ),
         )
         .into_any_element()
