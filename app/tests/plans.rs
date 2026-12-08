@@ -8,7 +8,7 @@ mod theme;
 mod views;
 
 use gpui_kit::base::test_support::texts;
-use gpui_kit::test::TestWindowExt;
+use gpui_kit::test::{TestQueryExt, TestWindowExt};
 use gpui_kit::{AnyWindowHandle, AppContext, Entity, SharedString, TestAppContext};
 use state::{AppState, StateEvent};
 
@@ -144,9 +144,52 @@ fn offline_notice_is_shown_when_offline(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
+        let painted = texts(window);
+        let title = painted
+            .iter()
+            .find(|text| text.visible() && text.text() == "Plans")
+            .expect("Plans page title");
+        let offline = painted
+            .iter()
+            .find(|text| text.visible() && text.text() == "Offline · Showing last available data")
+            .expect("offline line");
+        assert!(title.bounds().bottom() <= offline.bounds().top());
+        assert_eq!(title.bounds().left(), offline.bounds().left());
         assert!(texts(window).iter().any(|text| {
             text.visible() && text.text() == "Offline · Showing last available data"
         }));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn wide_plans_keeps_project_and_task_attempt_inside_their_panes(cx: &mut TestAppContext) {
+    let (handle, _) = open_plans(cx);
+    cx.simulate_window_resize(
+        handle,
+        gpui_kit::size(gpui_kit::px(1283.), gpui_kit::px(801.)),
+    );
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let list = window.find("plans-table").bounds();
+        let detail = window.find("plan-detail").bounds();
+        assert!(window.find_by_label("Collapse sidebar").visible());
+        assert!(list.right() <= detail.left());
+        assert!(detail.right() <= window.viewport_size().width);
+        for (table, columns) in [("plans-table", 3usize), ("plan-tasks-table", 4)] {
+            let bounds = window.find(table).bounds();
+            for column in 0..columns {
+                let header = window.within(table).find(("col-header", column));
+                assert!(header.visible());
+                assert!(header.bounds().left() >= bounds.left());
+                assert!(
+                    header.bounds().right() <= bounds.right(),
+                    "{table} column {column} clipped: {:?} outside {bounds:?}",
+                    header.bounds()
+                );
+            }
+        }
     })
     .unwrap();
 }
@@ -197,6 +240,7 @@ fn plans_stack_at_narrow_width_and_restore_horizontal_split(cx: &mut TestAppCont
             window.render_frame(cx);
             let list = window.find("plans-table").bounds();
             let detail = window.find("plan-detail").bounds();
+            assert!(detail.bottom() <= window.viewport_size().height);
             if stacked {
                 assert!(list.bottom() <= detail.top());
                 assert_eq!(list.left(), detail.left());

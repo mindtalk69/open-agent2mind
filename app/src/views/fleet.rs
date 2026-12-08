@@ -216,9 +216,9 @@ impl FleetView {
             filter: FleetFilter::All,
             query: String::new(),
             columns: [
-                ("agent", "Agent", 8.),
-                ("status", "Status", 9.),
-                ("lane", "Lane", 12.),
+                ("agent", "Agent", 7.),
+                ("status", "Status", 8.),
+                ("lane", "Lane", 10.),
                 ("model", "Model", 18.),
                 ("provider", "Provider", 9.),
                 ("merged", "Merged - 7 d", 8.),
@@ -633,7 +633,8 @@ impl Render for FleetView {
         let split = h_resizable("fleet-split")
             .child(
                 resizable_panel()
-                    .size(rems(66.).to_pixels(window.rem_size()))
+                    // Six columns need 60 rem; keep the detail's 20 rem minimum beside them.
+                    .size(rems(62.).to_pixels(window.rem_size()))
                     .size_range(rems(24.).to_pixels(window.rem_size())..Pixels::MAX)
                     .child(
                         div()

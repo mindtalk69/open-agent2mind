@@ -155,7 +155,8 @@ impl PlansView {
                     ]
                     .map(|(key, label, width)| {
                         Column::new(key, label)
-                            .width(rems(width).to_pixels(window.rem_size()))
+                            // Root installs the theme's rem base after view construction.
+                            .width(rems(width).to_pixels(cx.theme().font_size))
                             .when(key == "revision", |column| column.text_right())
                     })
                     .into(),
@@ -178,7 +179,7 @@ impl PlansView {
                     ]
                     .map(|(key, label, width)| {
                         Column::new(key, label)
-                            .width(rems(width).to_pixels(window.rem_size()))
+                            .width(rems(width).to_pixels(cx.theme().font_size))
                             .when(key == "attempt", |column| column.text_right())
                     })
                     .into(),
@@ -271,19 +272,30 @@ impl Render for PlansView {
             .size_full()
             .min_h_0()
             .min_w_0()
-            .when(offline, |root| {
-                root.child(
-                    div()
-                        .px_4()
-                        .pt_2()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(
-                            "Offline · Showing last available data"
+            .child(
+                v_flex()
+                    .px_4()
+                    .pt_4()
+                    .pb_3()
+                    .gap_1()
+                    .flex_shrink_0()
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Plans")
+                            .test_text("Plans"),
+                    )
+                    .when(offline, |header| {
+                        header.child(
+                            div()
+                                .text_sm()
+                                .text_color(cx.theme().muted_foreground)
+                                .child("Offline · Showing last available data")
                                 .test_text("Offline · Showing last available data"),
-                        ),
-                )
-            });
+                        )
+                    }),
+            );
         let Some(id) = &self.selected_id else {
             return root
                 .child(
@@ -349,7 +361,8 @@ impl Render for PlansView {
             split
                 .child(
                     resizable_panel()
-                        .size(rems(if narrow { 12. } else { 28. }).to_pixels(window.rem_size()))
+                        // The first three list columns total 33 rem; leave room for borders.
+                        .size(rems(if narrow { 12. } else { 34. }).to_pixels(window.rem_size()))
                         .size_range(
                             rems(if narrow { 6. } else { 16. }).to_pixels(window.rem_size())
                                 ..Pixels::MAX,
