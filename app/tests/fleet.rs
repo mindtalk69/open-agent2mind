@@ -1,11 +1,11 @@
-#[path = "../src/views/fleet.rs"]
-mod fleet;
 #[path = "../src/sample.rs"]
 mod sample;
 #[path = "../src/state.rs"]
 mod state;
 #[path = "../src/theme.rs"]
 mod theme;
+#[path = "../src/views/mod.rs"]
+mod views;
 
 use gpui_kit::base::test_support::texts;
 use gpui_kit::test::{TestQueryExt, TestWindowExt};
@@ -14,6 +14,7 @@ use gpui_kit::{
     point, rems,
 };
 use state::{AgentStatus, AppState, StateEvent};
+use views::fleet;
 
 fn open_fleet(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<AppState>) {
     cx.update(gpui_kit::init);
@@ -26,6 +27,67 @@ fn open_fleet(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<AppState>) {
         .expect("open Fleet")
     });
     (handle, state)
+}
+
+#[gpui_kit::test]
+fn fleet_columns_fit_beside_detail_with_expanded_sidebar(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    cx.update(theme::apply);
+    cx.update(views::bind_keys);
+    let state = cx.new(AppState::sample);
+    let longest_model = state.read_with(cx, |state, _| {
+        state
+            .fleet()
+            .iter()
+            .max_by_key(|row| row.model.len())
+            .unwrap()
+            .model
+            .clone()
+    });
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(views::window_options(cx), cx, |window, cx| {
+            cx.new(|cx| views::Shell::new(state.clone(), window, cx))
+        })
+        .expect("open Fleet shell")
+    });
+    cx.simulate_window_resize(
+        handle,
+        gpui_kit::size(gpui_kit::px(1283.), gpui_kit::px(801.)),
+    );
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("nav-fleet", cx);
+        let list = window.find("fleet-table").bounds();
+        let detail = window.find("fleet-detail").bounds();
+        assert!(window.find_by_label("Collapse sidebar").visible());
+        assert!(list.right() <= detail.left());
+        assert!(detail.right() <= window.viewport_size().width);
+        assert!(detail.size.width >= rems(20.).to_pixels(window.rem_size()));
+        for column in 0..6usize {
+            let header = window.within("fleet-table").find(("col-header", column));
+            assert!(header.visible());
+            assert!(header.bounds().left() >= list.left());
+            assert!(
+                header.bounds().right() <= list.right(),
+                "column {column} clipped: {:?} outside {list:?}",
+                header.bounds()
+            );
+        }
+        let model_column = window
+            .within("fleet-table")
+            .find(("col-header", 3usize))
+            .bounds();
+        let painted = texts(window);
+        let model = painted
+            .iter()
+            .find(|text| text.visible() && text.text() == longest_model)
+            .expect("longest fixture model is painted");
+        assert!(model.bounds().left() >= model_column.left());
+        assert!(model.bounds().right() <= model_column.right());
+        assert!(window.find("fleet-command").visible());
+    })
+    .unwrap();
 }
 
 fn agent_order(window: &Window) -> Vec<String> {
