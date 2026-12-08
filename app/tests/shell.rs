@@ -2,6 +2,8 @@
 mod sample;
 #[path = "../src/state.rs"]
 mod state;
+#[path = "../src/theme.rs"]
+mod theme;
 #[path = "../src/views/mod.rs"]
 mod views;
 
@@ -11,6 +13,7 @@ use gpui_kit::{AnyWindowHandle, AppContext, Entity, TestAppContext, rems};
 
 fn open_shell(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<state::AppState>) {
     cx.update(gpui_kit::init);
+    cx.update(theme::apply);
     cx.update(views::bind_keys);
     let state = cx.new(state::AppState::sample);
     let (handle, _) = cx.update(|cx| {
@@ -224,6 +227,54 @@ fn sidebar_collapses_and_keeps_navigation(cx: &mut TestAppContext) {
         assert_eq!(window.find("nav-runs").bounds().size.width, expanded_width);
     })
     .expect("toggle sidebar");
+}
+
+#[gpui_kit::test]
+fn sidebar_resize_crossings_override_manual_choice(cx: &mut TestAppContext) {
+    let (handle, _) = open_shell(cx);
+    let expanded = cx
+        .update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.find("nav-runs").bounds().size.width
+        })
+        .unwrap();
+    for (width, manual_toggle, collapsed) in [
+        (800., false, true),
+        (800., true, false),
+        (850., false, false),
+        (1099., false, false),
+        (1100., false, false),
+        (1100., true, true),
+        (1200., false, true),
+        (1099., false, true),
+        (1100., false, false),
+    ] {
+        cx.simulate_window_resize(
+            handle,
+            gpui_kit::size(gpui_kit::px(width), gpui_kit::px(600.)),
+        );
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            if manual_toggle {
+                window.click("collapse", cx);
+            }
+            assert_eq!(
+                window.find("nav-runs").bounds().size.width < expanded,
+                collapsed
+            );
+            for (id, label) in [
+                ("nav-runs", "Runs"),
+                ("nav-providers", "Providers"),
+                ("nav-settings", "Settings"),
+            ] {
+                assert_eq!(window.within(id).find("sidebar-item").label(), Some(label));
+            }
+            window.click("nav-runs", cx);
+            assert!(window.find("runs-table").visible());
+        })
+        .unwrap();
+    }
 }
 
 #[gpui_kit::test]

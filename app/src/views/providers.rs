@@ -1,6 +1,6 @@
 //! Providers destination: master-detail view of configured LLM providers and their models.
 
-use gpui_kit::base::{TestSupportExt, TestTextExt};
+use gpui_kit::base::{ElementExt, TestSupportExt, TestTextExt};
 use gpui_kit::component::{
     ActiveTheme, IndexPath, Sizable, StyledExt,
     alert::Alert,
@@ -227,6 +227,7 @@ pub struct ProvidersView {
     models: Entity<TableState<ModelsTable>>,
     model_filter: Entity<InputState>,
     selected_id: Option<SharedString>,
+    detail_narrow: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -283,6 +284,7 @@ impl ProvidersView {
             models,
             model_filter,
             selected_id: None,
+            detail_narrow: true,
             _subscriptions: subscriptions,
         };
         this.refresh(window, cx);
@@ -434,6 +436,21 @@ impl ProvidersView {
             .size_full()
             .min_h_0()
             .min_w_0()
+            .on_prepaint({
+                let view = cx.entity().downgrade();
+                move |bounds, window, cx| {
+                    // Measure the pane, so dragging its divider also adapts the fields.
+                    let narrow = bounds.size.width < rems(46.).to_pixels(window.rem_size());
+                    if view.read_with(cx, |this, _| this.detail_narrow != narrow).unwrap_or(false) {
+                        window.defer(cx, move |_, cx| {
+                            let _ = view.update(cx, |this, cx| {
+                                this.detail_narrow = narrow;
+                                cx.notify();
+                            });
+                        });
+                    }
+                }
+            })
             .overflow_y_scrollbar()
             .child(
                 v_flex()
@@ -490,7 +507,7 @@ impl ProvidersView {
             })
             .child(
                 DescriptionList::horizontal()
-                    .columns(2)
+                    .columns(if self.detail_narrow { 1 } else { 2 })
                     .label_width(rems(8.))
                     .small()
                     .child(

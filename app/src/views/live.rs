@@ -3,7 +3,7 @@ use std::rc::Rc;
 use a2m_api::{Lifecycle, Task};
 use gpui_kit::base::{TestSupportExt, TestTextExt};
 use gpui_kit::component::{
-    ActiveTheme, VirtualListScrollHandle,
+    ActiveTheme, StyledExt, VirtualListScrollHandle,
     badge::Badge,
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyTitle},
     resizable::{resizable_panel, v_resizable},
@@ -216,7 +216,36 @@ impl LiveView {
 
 impl Render for LiveView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let root = v_flex().id("view-runs").size_full().min_h_0().min_w_0();
+        let offline = self.state.read(cx).status() == ConnectionStatus::Offline;
+        let root = v_flex()
+            .id("view-runs")
+            .size_full()
+            .min_h_0()
+            .min_w_0()
+            .child(
+                v_flex()
+                    .px_4()
+                    .pt_4()
+                    .pb_3()
+                    .gap_1()
+                    .flex_shrink_0()
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_semibold()
+                            .child("Runs")
+                            .test_text("Runs"),
+                    )
+                    .when(offline, |header| {
+                        header.child(
+                            div()
+                                .text_sm()
+                                .text_color(cx.theme().muted_foreground)
+                                .child("Offline · Showing last available data")
+                                .test_text("Offline · Showing last available data"),
+                        )
+                    }),
+            );
         let Some(id) = self.selected_id.clone() else {
             return root
                 .child(
@@ -224,7 +253,8 @@ impl Render for LiveView {
                         .id("runs-empty")
                         .test_support()
                         .aria_label("No runs yet")
-                        .size_full()
+                        .flex_1()
+                        .w_full()
                         .child(
                             Empty::new().header(
                                 EmptyHeader::new()
@@ -238,7 +268,7 @@ impl Render for LiveView {
                 )
                 .into_any_element();
         };
-        let (line_count, run_label, offline) = {
+        let (line_count, run_label, agent) = {
             let state = self.state.read(cx);
             let line_count = state.log(&id).len();
             let run_label = state
@@ -247,10 +277,13 @@ impl Render for LiveView {
                 .filter(|label| !label.is_empty())
                 .unwrap_or(id.as_ref())
                 .to_owned();
-            let offline = state.status() == ConnectionStatus::Offline;
-            (line_count, run_label, offline)
+            let agent = state
+                .run(&id)
+                .and_then(|run| run.agent.clone())
+                .unwrap_or_else(|| "—".into());
+            (line_count, run_label, agent)
         };
-        let log_header = format!("Log · {run_label} · {line_count} lines");
+        let log_header = format!("Log · {agent} · {run_label} · {line_count} lines");
         // Match h_6 and resolve against the current rem size, including after zoom.
         let line_sizes = Rc::new(vec![
             size(
@@ -263,7 +296,8 @@ impl Render for LiveView {
             .id("run-log")
             .test_support()
             .aria_label(format!("Log for {id}"))
-            .size_full()
+            .flex_1()
+            .w_full()
             .min_h_0()
             .min_w_0()
             .child(
@@ -304,20 +338,7 @@ impl Render for LiveView {
                 .flex_1()
                 .min_h_0(),
             );
-        root.when(offline, |root| {
-            root.child(
-                div()
-                    .px_4()
-                    .pt_2()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(
-                        "Offline · Showing last available data"
-                            .test_text("Offline · Showing last available data"),
-                    ),
-            )
-        })
-        .child(
+        root.child(
             v_resizable("runs-split")
                 .child(
                     resizable_panel()
@@ -335,7 +356,7 @@ impl Render for LiveView {
                 .child(
                     resizable_panel()
                         .size_range(rems(6.).to_pixels(window.rem_size())..Pixels::MAX)
-                        .child(log),
+                        .child(v_flex().size_full().min_h_0().min_w_0().pt_3().child(log)),
                 ),
         )
         .into_any_element()

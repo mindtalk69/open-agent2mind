@@ -4,7 +4,7 @@ use gpui_kit::base::{TestSupportExt, TestTextExt};
 use gpui_kit::component::{
     ActiveTheme,
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyTitle},
-    resizable::{h_resizable, resizable_panel},
+    resizable::{h_resizable, resizable_panel, v_resizable},
     table::{Column, DataTable, TableDelegate, TableEvent, TableState},
     v_flex,
 };
@@ -338,12 +338,22 @@ impl Render for PlansView {
                     .min_w_0()
                     .child(DataTable::new(&self.tasks).accessibility_label("Plan tasks")),
             );
-        root.child(
+        let narrow =
+            window.viewport_size().width < super::NARROW_WINDOW_WIDTH.to_pixels(window.rem_size());
+        let split = if narrow {
+            v_resizable("plans-stacked")
+        } else {
             h_resizable("plans-split")
+        };
+        root.child(
+            split
                 .child(
                     resizable_panel()
-                        .size(rems(28.).to_pixels(window.rem_size()))
-                        .size_range(rems(16.).to_pixels(window.rem_size())..Pixels::MAX)
+                        .size(rems(if narrow { 12. } else { 28. }).to_pixels(window.rem_size()))
+                        .size_range(
+                            rems(if narrow { 6. } else { 16. }).to_pixels(window.rem_size())
+                                ..Pixels::MAX,
+                        )
                         .child(
                             div()
                                 .id("plans-table")
@@ -356,7 +366,10 @@ impl Render for PlansView {
                 )
                 .child(
                     resizable_panel()
-                        .size_range(rems(20.).to_pixels(window.rem_size())..Pixels::MAX)
+                        .size_range(
+                            rems(if narrow { 12. } else { 20. }).to_pixels(window.rem_size())
+                                ..Pixels::MAX,
+                        )
                         .child(detail),
                 ),
         )
