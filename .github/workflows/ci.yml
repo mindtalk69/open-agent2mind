@@ -15,6 +15,10 @@ permissions:
 jobs:
   linux:
     runs-on: ubuntu-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -41,6 +45,9 @@ jobs:
         shell: bash
         run: vulkaninfo --summary | tee /dev/stderr | grep -qi llvmpipe
       - run: cargo test --workspace
+      - name: Report disk usage
+        if: always()
+        run: df -h .
 
   msrv:
     runs-on: ubuntu-latest
