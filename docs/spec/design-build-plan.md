@@ -18,3 +18,18 @@ Decided 2026-12-06: Work views stay in a second sidebar group; theme and shell g
 | 1b | Architecture graph, Dashboard Map (R23) | later | - | D10 | - |
 
 Waves: W1 D1 || D2. W2 D3. W3 D4..D8 in parallel (one file each). W4 D9. W5 D10.
+
+## UI/UX follow-up (2026-12-08)
+
+Design sources: [desktop design](desktop-design-2026-12-06.md) (text) and
+[desktop redesign screens](desktop-redesign-2026-12-06.pdf) (10 pages). D1-D14 are merged.
+Approved by the operator after the Windows screenshot review at the 800x600 minimum.
+
+| id | Objective | Files | State |
+|---|---|---|---|
+| D15 | Narrow windows (sidebar auto-collapses, Providers fields in one column, Plans stacked) and Runs title, offline line, selected-run label | `app/src/views/{mod,providers,plans,live}.rs`, tests | approved |
+| D16 | Dashboard per design: Needs attention column beside Fleet pulse; Timeline covers the last hour with a "now" line (check the data carries times first) | `app/src/views/dashboard.rs` | proposed |
+| D17 | Fleet "Provider" and "Merged 7 d" columns (check the data exists first) | `app/src/views/fleet.rs` | proposed |
+| 1b | Dashboard Map, Architecture graph | later | deferred |
+
+Write controls shown in the design (Apply, Save, Install, Assign) stay out of Phase 1.
