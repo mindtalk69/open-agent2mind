@@ -1,14 +1,20 @@
-//! Domain data shared by the Phase 1 views. The initial feed is entirely offline.
+//! Domain data shared by the views, with mutually exclusive sample and network feeds.
 
 // The contract is introduced before its consumers (S0 and T4–T6).
 #![allow(dead_code)]
 
 use a2m_api::{
-    AssessmentSummary, AssessmentsResponse, LiveMessage, PlanSummary, SnapshotMessage, Task,
+    AssessmentSummary, AssessmentsResponse, LiveMessage, LiveSource, PlanSummary, Route,
+    SnapshotMessage, Task,
 };
-use a2m_model::{AssessmentRow, LiveStore, PlanRow, assessment_rows, live_rows, plan_rows};
-use gpui_kit::{Context, EventEmitter};
+use a2m_client::{Client, Config, Error, LiveEvent, ResyncHandle, StreamStatus};
+use a2m_model::{
+    Applied, AssessmentRow, LiveStore, PlanRow, assessment_rows, live_rows, plan_rows,
+};
+use gpui_kit::{Context, EventEmitter, Task as GpuiTask, http_client::Url};
 use serde::Deserialize;
+use std::{future::poll_fn, pin::pin, thread, time::Duration};
+use tokio::sync::mpsc;
 
 use crate::sample;
 
@@ -78,6 +84,60 @@ pub struct AppState {
     assessments: Vec<AssessmentRow>,
     coordination: Vec<CoordinationEntry>,
     sample_log: Vec<String>,
+    feed: Option<GpuiTask<()>>,
+}
+
+enum FeedUpdate {
+    Status(ConnectionStatus),
+    Message(Box<LiveMessage>, ResyncHandle),
+}
+
+async fn network_feed(config: Config, updates: &mpsc::Sender<FeedUpdate>) {
+    let Ok(client) = Client::new(config) else {
+        let _ = updates
+            .send(FeedUpdate::Status(ConnectionStatus::Offline))
+            .await;
+        return;
+    };
+    loop {
+        match client.get::<serde_json::Value>(&Route::Version).await {
+            Ok(_) => break,
+            Err(Error::HttpStatus { code: 401 | 403 }) => {
+                let _ = updates
+                    .send(FeedUpdate::Status(ConnectionStatus::AuthFailed))
+                    .await;
+                return;
+            }
+            Err(_) => {
+                let _ = updates
+                    .send(FeedUpdate::Status(ConnectionStatus::Offline))
+                    .await;
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+        }
+    }
+    let (stream, resync) = client.live(LiveSource::Dispatch, None);
+    let mut stream = pin!(stream);
+    // Poll the client's Stream using std so the app needs no extra futures dependency.
+    while let Some(event) = poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
+        let update = match event {
+            LiveEvent::Status(status) => FeedUpdate::Status(match status {
+                StreamStatus::Connecting => ConnectionStatus::Connecting,
+                StreamStatus::Live => ConnectionStatus::Live,
+                StreamStatus::Reconnecting { attempt } => {
+                    ConnectionStatus::Reconnecting { attempt }
+                }
+                StreamStatus::Polling => ConnectionStatus::Polling,
+            }),
+            LiveEvent::Message(message) => FeedUpdate::Message(Box::new(message), resync.clone()),
+        };
+        if updates.send(update).await.is_err() {
+            return;
+        }
+    }
+    let _ = updates
+        .send(FeedUpdate::Status(ConnectionStatus::Offline))
+        .await;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,6 +148,98 @@ pub enum StateEvent {
 impl EventEmitter<StateEvent> for AppState {}
 
 impl AppState {
+    /// Offline, no data. `server_label` is host[:port] only.
+    pub fn disconnected(server_label: String, _cx: &mut Context<Self>) -> Self {
+        Self {
+            server_label,
+            ..Self::default()
+        }
+    }
+
+    /// Read-only network feed. Replaces any earlier feed; dropping the entity stops it.
+    pub fn connect(&mut self, config: Config, cx: &mut Context<Self>) {
+        // Derive only the authority's host and port; credentials, path and query never
+        // enter presentation state, including when the client rejects the configuration.
+        let server_label = Url::parse(&config.base_url)
+            .ok()
+            .and_then(|url| {
+                let host = url.host_str()?;
+                Some(match url.port() {
+                    Some(port) => format!("{host}:{port}"),
+                    None => host.to_owned(),
+                })
+            })
+            .unwrap_or_default();
+        let changed = self.status != ConnectionStatus::Connecting
+            || self.server_label != server_label
+            || self.live.snapshot().is_some();
+        // Dropping the previous task discards its queued updates. Each explicit connect
+        // starts a new feed, clearing all previous domain data (including sample data).
+        *self = Self {
+            status: ConnectionStatus::Connecting,
+            server_label,
+            ..Self::default()
+        };
+        if changed {
+            Self::changed(cx);
+        }
+
+        let (updates, mut receiver) = mpsc::channel(32);
+        let worker = thread::Builder::new()
+            .name("agent2mind-live".into())
+            .spawn(move || {
+                let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                else {
+                    let _ = updates.blocking_send(FeedUpdate::Status(ConnectionStatus::Offline));
+                    return;
+                };
+                runtime.block_on(async {
+                    // Receiver ownership is the cancellation token, including during requests,
+                    // retry sleeps, and an idle SSE body. Nothing retains the GPUI entity.
+                    tokio::select! {
+                        biased;
+                        _ = updates.closed() => {},
+                        _ = network_feed(config, &updates) => {},
+                    }
+                });
+            });
+        if worker.is_err() {
+            self.status = ConnectionStatus::Offline;
+            Self::changed(cx);
+            return;
+        }
+        self.feed = Some(cx.spawn(async move |this, cx| {
+            while let Some(update) = receiver.recv().await {
+                if this
+                    .update(cx, |state, cx| {
+                        let changed = match update {
+                            FeedUpdate::Status(status) => {
+                                let changed = state.status != status;
+                                state.status = status;
+                                changed
+                            }
+                            FeedUpdate::Message(message, resync) => {
+                                let before = state.live.snapshot().cloned();
+                                if state.live.apply(&message) == Applied::ResyncNeeded {
+                                    resync.resync();
+                                }
+                                before.as_ref() != state.live.snapshot()
+                            }
+                        };
+                        if changed {
+                            Self::changed(cx);
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+    }
+
     pub fn sample(cx: &mut Context<Self>) -> Self {
         let state = match Self::load_sample() {
             Ok(state) => state,
@@ -175,6 +327,7 @@ impl AppState {
             sample_log: (1..=500)
                 .map(|n| format!("[00:00:01] worker: line {n}"))
                 .collect(),
+            feed: None,
         })
     }
 

@@ -326,6 +326,7 @@ dependencies = [
  "gpui-kit",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
