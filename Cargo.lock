@@ -323,6 +323,7 @@ dependencies = [
  "a2m-api",
  "a2m-client",
  "a2m-model",
+ "futures-core",
  "gpui-kit",
  "serde",
  "serde_json",

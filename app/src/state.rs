@@ -11,6 +11,7 @@ use a2m_client::{Client, Config, Error, LiveEvent, ResyncHandle, StreamStatus};
 use a2m_model::{
     Applied, AssessmentRow, LiveStore, PlanRow, assessment_rows, live_rows, plan_rows,
 };
+use futures_core::stream::Stream;
 use gpui_kit::{Context, EventEmitter, Task as GpuiTask, http_client::Url};
 use serde::Deserialize;
 use std::{future::poll_fn, pin::pin, thread, time::Duration};
@@ -118,7 +119,6 @@ async fn network_feed(config: Config, updates: &mpsc::Sender<FeedUpdate>) {
     }
     let (stream, resync) = client.live(LiveSource::Dispatch, None);
     let mut stream = pin!(stream);
-    // Poll the client's Stream using std so the app needs no extra futures dependency.
     while let Some(event) = poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
         let update = match event {
             LiveEvent::Status(status) => FeedUpdate::Status(match status {

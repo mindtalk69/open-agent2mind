@@ -251,6 +251,7 @@ fn disconnected_has_no_sample_data(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn snapshot_is_live_and_survives_server_closing(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
     let server = Server::new();
     let state = connect(cx, &server);
     server.reply(Reply::stream(&[serde_json::from_str(SNAPSHOT).unwrap()]));
@@ -287,6 +288,7 @@ fn snapshot_is_live_and_survives_server_closing(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn auth_failures_do_not_retry(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
     let servers: Vec<_> = [401, 403]
         .into_iter()
         .map(|code| {
@@ -320,6 +322,7 @@ fn auth_failures_do_not_retry(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn unreachable_is_offline_and_invalid_config_is_safe(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     drop(listener);
@@ -343,6 +346,7 @@ fn unreachable_is_offline_and_invalid_config_is_safe(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn version_failure_retries_after_five_seconds(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
     let server = Server::new();
     let state = cx.new(|cx| AppState::disconnected(server.address.clone(), cx));
     state.update(cx, |state, cx| state.connect(server.config(), cx));
@@ -364,6 +368,7 @@ fn version_failure_retries_after_five_seconds(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn sequence_gap_resyncs_and_duplicate_data_does_not_notify(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
     let server = Server::new();
     let state = connect(cx, &server);
     let events = Rc::new(Cell::new(0));
@@ -403,6 +408,7 @@ fn sequence_gap_resyncs_and_duplicate_data_does_not_notify(cx: &mut TestAppConte
 
 #[gpui_kit::test]
 fn reconnect_replaces_feed_clears_samples_and_drop_cancels(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
     let first = Server::new();
     let state = cx.new(AppState::sample);
     state.update(cx, |state, cx| state.connect(first.config(), cx));
@@ -429,7 +435,8 @@ fn reconnect_replaces_feed_clears_samples_and_drop_cancels(cx: &mut TestAppConte
         assert!(state.runs().is_empty());
         assert_eq!(state.server_label(), second.address);
     });
-    drop(state);
+    // App updates flush released entities and drop their retained tasks.
+    cx.update(|_| drop(state));
     drive_until(cx, || second.closed_streams.load(Ordering::SeqCst) == 1);
 }
 
