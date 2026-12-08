@@ -177,16 +177,21 @@
     {
       "agent": "kilocode",
       "enabled": true,
-      "lane": "unassigned",
-      "model": "gpt-6-astra",
+      "lane": "review & second opinion",
+      "model": "azfoundry/gpt-6-astra",
       "effort": null,
       "fallbackModels": [],
-      "flags": "--model gpt-6-astra",
+      "flags": "--model azfoundry/gpt-6-astra",
       "ready": true,
-      "verified": "2026-12-06",
+      "verified": "2026-12-09",
       "dispatchable": true,
       "usedHere": false,
-      "caveats": []
+      "caveats": [],
+      "capabilities": [
+        "review"
+      ],
+      "verifiedAt": "2026-12-08T17:15:00Z",
+      "note": "2026-12-09: operator request; one-line probe answered via custom azfoundry provider in ~/.config/kilo/kilo.jsonc. No real task yet."
     },
     {
       "agent": "goose",
