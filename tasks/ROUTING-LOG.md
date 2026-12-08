@@ -60,3 +60,4 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-08 | codex | UI | app/src/views/{plans,fleet}.rs, app/tests/{plans,fleet}.rs | merged | D15b Plans title, clipped Plans/Fleet columns; tests, clippy, fmt, gate pass; no independent review
 2026-12-08 | codex | tests & CI | .github/workflows/ci.yml | merged | Linux link bus error fixed; CI run 48098803201 green on all jobs; no independent review
 2026-12-09 | codex | core | app/src/{state,main}.rs, app/Cargo.toml, app/tests/live_connection.rs | merged | oa2m-live L1 live runs; review codebuddy (compile error, fixed); gate on fix escalated tests 0.62, operator accepted; 3 test follow-ups open
+2026-12-09 | codex | tests | app/tests/live_connection.rs | merged | L1 review follow-ups, 19 tests x5; gate accept 0.89; Hermes did not allow kilocode for tests
