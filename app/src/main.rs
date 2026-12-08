@@ -1,7 +1,5 @@
 #![forbid(unsafe_code)]
 
-// Unused until `AppState::connect` is wired (plan oa2m-live, L1).
-#[allow(dead_code)]
 mod config;
 mod sample;
 mod state;
@@ -25,7 +23,15 @@ fn main() {
             .detach();
             gpui_kit::open_window(views::window_options(cx), cx, |window, cx| {
                 window.set_window_title("open-agent2mind");
-                let state = cx.new(state::AppState::sample);
+                let state = cx.new(|cx| {
+                    if std::env::args().any(|arg| arg == "--sample") {
+                        state::AppState::sample(cx)
+                    } else {
+                        let mut state = state::AppState::disconnected(String::new(), cx);
+                        state.connect(config::from_env(), cx);
+                        state
+                    }
+                });
                 cx.new(|cx| views::Shell::new(state, window, cx))
             })
             .expect("open open-agent2mind window");
