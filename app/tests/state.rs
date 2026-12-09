@@ -239,3 +239,264 @@ fn legacy_fleet_rows_default_the_new_fields() {
     assert_eq!(row.command, None);
     assert!(row.provider_order.is_empty());
 }
+
+fn snapshot_fixture() -> a2m_api::Snapshot {
+    let a2m_api::LiveMessage::Snapshot(message) = serde_json::from_str(include_str!(
+        "../../crates/a2m-api/tests/fixtures/sse-initial-snapshot.json"
+    ))
+    .unwrap() else {
+        panic!("expected snapshot fixture")
+    };
+    message.snapshot
+}
+
+#[test]
+fn fleet_update_maps_real_state_shape_and_defaults_every_agent() {
+    use serde_json::json;
+    use state::{FeedUpdate, FleetRow, fleet_update};
+
+    let response = json!({
+        "ok": true,
+        "scan": {"agents": [
+            {"id": "bound", "model": {"value": "live-model"}, "lane": "direct",
+             "ready": true, "aiProvider": "ignored", "observedFlags": "--observed", "baseFlags": "--base"},
+            {"id": "null-model", "model": {"value": null}, "ready": true,
+             "aiProvider": "native", "observedFlags": "", "baseFlags": "--base"},
+            {"id": "drift", "model": {"value": "drifted"}, "ready": false},
+            {"id": "unready", "model": null, "ready": false},
+            {"id": "odd", "model": "wrong-shape", "lane": 3, "ready": "yes",
+             "aiProvider": false, "observedFlags": [], "baseFlags": ""},
+            null
+        ]},
+        "strategy": {"agents": [
+            {"id": "null-model", "lane": "from-strategy"},
+            {"id": "bound", "lane": "ignored"}
+        ]},
+        "providers": {"bindings": [
+            {"agent": "other", "provider": "ignored"},
+            {"agent": "bound", "provider": "primary", "fallback": ["second", "third"]}
+        ]},
+        "summary": {"drift": ["drift", 42]}
+    });
+    let Some(FeedUpdate::Fleet(rows)) = fleet_update(&response) else {
+        panic!("expected fleet update")
+    };
+    let empty = FleetRow {
+        agent: String::new(),
+        model: String::new(),
+        lane: String::new(),
+        ready: false,
+        busy: false,
+        provider: String::new(),
+        status: AgentStatus::NeedsSetup,
+        merged_7d: None,
+        flags: None,
+        command: None,
+        provider_order: Vec::new(),
+    };
+    assert_eq!(
+        rows,
+        vec![
+            FleetRow {
+                agent: "bound".into(),
+                model: "live-model".into(),
+                lane: "direct".into(),
+                ready: true,
+                provider: "primary".into(),
+                status: AgentStatus::Ready,
+                flags: Some("--observed".into()),
+                provider_order: vec!["primary".into(), "second".into(), "third".into()],
+                ..empty.clone()
+            },
+            FleetRow {
+                agent: "null-model".into(),
+                lane: "from-strategy".into(),
+                ready: true,
+                provider: "native".into(),
+                status: AgentStatus::Ready,
+                flags: Some("--base".into()),
+                ..empty.clone()
+            },
+            FleetRow {
+                agent: "drift".into(),
+                model: "drifted".into(),
+                status: AgentStatus::ModelDrift,
+                ..empty.clone()
+            },
+            FleetRow {
+                agent: "unready".into(),
+                ..empty.clone()
+            },
+            FleetRow {
+                agent: "odd".into(),
+                ..empty.clone()
+            },
+            empty,
+        ]
+    );
+    for ignored in [
+        json!({"ok": false, "scan": {"agents": []}}),
+        json!({"ok": true}),
+        json!({"scan": {"agents": {}}}),
+        json!(null),
+    ] {
+        assert!(fleet_update(&ignored).is_none());
+    }
+    assert!(
+        matches!(fleet_update(&json!({"scan": {"agents": []}})), Some(FeedUpdate::Fleet(rows)) if rows.is_empty())
+    );
+}
+
+#[test]
+fn live_summary_uses_only_fleet_counts_and_keeps_unavailable_metrics_none() {
+    use serde_json::json;
+    use state::{Summary, summary_from_snapshot};
+    let mut snapshot = snapshot_fixture();
+    snapshot.counts = Some(json!({
+        "fleet": {"running": 3, "queued": 2, "awaitingOrchestrator": 4, "awaitingHuman": 5,
+                  "completed": 99, "reassigned": 99},
+        "scope": {"running": 100}
+    }));
+    assert_eq!(
+        summary_from_snapshot(&snapshot),
+        Summary {
+            running: 3,
+            queued: 2,
+            held: 9,
+            merged_today: None,
+            reassigned: None,
+        }
+    );
+    for counts in [
+        None,
+        Some(json!({})),
+        Some(json!({"fleet": {"running": -1, "queued": "2", "awaitingHuman": null}})),
+    ] {
+        snapshot.counts = counts;
+        assert_eq!(summary_from_snapshot(&snapshot), Summary::default());
+    }
+    snapshot.counts = Some(json!({"fleet": {"awaitingHuman": 2}}));
+    assert_eq!(summary_from_snapshot(&snapshot).held, 2);
+    snapshot.counts = Some(json!({"fleet": {"awaitingOrchestrator": 3}}));
+    assert_eq!(summary_from_snapshot(&snapshot).held, 3);
+}
+
+#[test]
+fn dispatch_mapping_covers_every_lifecycle_and_busy_uses_lifecycle_only() {
+    use a2m_api::Lifecycle::*;
+    use state::{DispatchResult as Result, fleet_busy, recent_dispatches};
+    let mut snapshot = snapshot_fixture();
+    let template = snapshot.tasks[0].clone();
+    let cases = [
+        (Running, Some(Result::Running), true),
+        (Completed, Some(Result::Merged), false),
+        (AwaitingReview, Some(Result::Review), false),
+        (AwaitingOrchestrator, Some(Result::Held), false),
+        (AwaitingHuman, Some(Result::Held), false),
+        (Blocked, Some(Result::Held), true),
+        (Failed, Some(Result::Failed), false),
+        (Queued, Some(Result::Queued), true),
+        (VerifyingAssignment, Some(Result::Queued), true),
+        (Dispatching, Some(Result::Queued), true),
+        (Waiting, None, true),
+        (Verifying, None, true),
+        (Cancelling, None, true),
+        (Cancelled, None, false),
+        (Unknown, None, true),
+    ];
+    snapshot.tasks = cases
+        .iter()
+        .enumerate()
+        .map(|(index, (lifecycle, _, _))| {
+            let mut task = template.clone();
+            task.id = index.to_string();
+            task.agent = Some(format!("agent-{index}"));
+            task.lifecycle = *lifecycle;
+            // Contradictory legacy flags must not override lifecycle predicates.
+            task.active = false;
+            task.terminal = !lifecycle.is_terminal();
+            task
+        })
+        .collect();
+    let dispatches = recent_dispatches(&snapshot, &[]);
+    assert_eq!(
+        dispatches.len(),
+        cases
+            .iter()
+            .filter(|(_, result, _)| result.is_some())
+            .count()
+    );
+    for (index, (_, result, busy)) in cases.iter().enumerate() {
+        let agent = format!("agent-{index}");
+        assert_eq!(
+            dispatches
+                .iter()
+                .find(|row| row.agent == agent)
+                .map(|row| &row.result),
+            result.as_ref()
+        );
+        assert_eq!(fleet_busy(&agent, &snapshot), *busy, "{agent}");
+    }
+    assert!(!fleet_busy("absent", &snapshot));
+    // A terminal task for the same agent does not cancel another task's busy state.
+    let mut completed = template;
+    completed.agent = Some("agent-0".into());
+    snapshot.tasks.push(completed);
+    assert!(fleet_busy("agent-0", &snapshot));
+}
+
+#[test]
+fn recent_dispatches_join_lanes_choose_timestamp_sort_and_cap() {
+    use state::{FeedUpdate, fleet_update, recent_dispatches};
+    let mut snapshot = snapshot_fixture();
+    let template = snapshot.tasks[0].clone();
+    let Some(FeedUpdate::Fleet(fleet)) = fleet_update(&serde_json::json!({"scan": {"agents": [
+        {"id": "pi", "lane": "tests"}
+    ]}})) else {
+        panic!("expected fleet")
+    };
+    let mut updated = template.clone();
+    updated.updated_at = Some("2026-12-09T03:00:00Z".into());
+    updated.started_at = Some("2099-01-01T00:00:00Z".into());
+    updated.label = "Updated task".into();
+    let mut started = template.clone();
+    started.updated_at = None;
+    started.started_at = Some("2026-12-09T02:00:00Z".into());
+    started.assigned_at = Some("2099-01-01T00:00:00Z".into());
+    started.agent = Some("unmatched".into());
+    let mut assigned = template.clone();
+    assigned.updated_at = None;
+    assigned.started_at = None;
+    assigned.assigned_at = Some("2026-12-09T01:00:00Z".into());
+    assigned.agent = None;
+    let mut undated = assigned.clone();
+    undated.assigned_at = None;
+    snapshot.tasks = vec![undated, assigned, updated, started];
+    let rows = recent_dispatches(&snapshot, &fleet);
+    assert_eq!(
+        rows.iter().map(|row| row.at.as_str()).collect::<Vec<_>>(),
+        vec![
+            "2026-12-09T03:00:00Z",
+            "2026-12-09T02:00:00Z",
+            "2026-12-09T01:00:00Z",
+            "",
+        ]
+    );
+    assert_eq!(rows[0].lane, "tests");
+    assert_eq!(rows[0].work, "Updated task");
+    assert_eq!(rows[1].agent, "unmatched");
+    assert_eq!(rows[1].lane, "");
+    assert_eq!(rows[2].agent, "");
+    assert_eq!(rows[2].lane, "");
+    snapshot.tasks = (1..=25)
+        .map(|day| {
+            let mut task = template.clone();
+            task.updated_at = Some(format!("2026-12-{day:02}T00:00:00Z"));
+            task
+        })
+        .collect();
+    let rows = recent_dispatches(&snapshot, &fleet);
+    assert_eq!(rows.len(), 20);
+    assert_eq!(rows[0].at, "2026-12-25T00:00:00Z");
+    assert_eq!(rows[19].at, "2026-12-06T00:00:00Z");
+}

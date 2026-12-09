@@ -4,8 +4,8 @@
 #![allow(dead_code)]
 
 use a2m_api::{
-    AssessmentSummary, AssessmentsResponse, LiveMessage, LiveSource, NoticesResponse, PlanSummary,
-    PlansResponse, Route, SnapshotMessage, Task,
+    AssessmentSummary, AssessmentsResponse, Lifecycle, LiveMessage, LiveSource, NoticesResponse,
+    PlanSummary, PlansResponse, Route, Snapshot, SnapshotMessage, Task,
 };
 use a2m_client::{Client, Config, Error, LiveEvent, ResyncHandle, StreamStatus};
 use a2m_model::{
@@ -14,6 +14,7 @@ use a2m_model::{
 use futures_core::stream::Stream;
 use gpui_kit::{Context, EventEmitter, Task as GpuiTask, http_client::Url};
 use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::Value;
 use std::{future::poll_fn, pin::pin, thread, time::Duration};
 use tokio::sync::mpsc;
 
@@ -88,13 +89,159 @@ pub struct AppState {
     feed: Option<GpuiTask<()>>,
 }
 
-enum FeedUpdate {
+pub(crate) enum FeedUpdate {
     Status(ConnectionStatus),
     Message(Box<LiveMessage>, ResyncHandle),
     Plans(Vec<PlanRow>, Vec<PlanSummary>),
     Assessments(Vec<AssessmentRow>),
     Coordination(Vec<CoordinationEntry>),
     Notices(Vec<Notice>),
+    Fleet(Vec<FleetRow>),
+}
+
+/// `/api/state` is untyped; preserve every scanned agent even if some fields are absent.
+pub(crate) fn fleet_update(response: &Value) -> Option<FeedUpdate> {
+    if response.get("ok").and_then(Value::as_bool) == Some(false) {
+        return None;
+    }
+    let agents = response.get("scan")?.get("agents")?.as_array()?;
+    let strategy = response["strategy"]["agents"].as_array();
+    let bindings = response["providers"]["bindings"].as_array();
+    let drift = response["summary"]["drift"].as_array();
+    Some(FeedUpdate::Fleet(
+        agents
+            .iter()
+            .map(|entry| {
+                let id = entry["id"].as_str().unwrap_or_default();
+                let binding = bindings.and_then(|bindings| {
+                    bindings
+                        .iter()
+                        .find(|binding| binding["agent"].as_str() == Some(id))
+                });
+                let ready = entry["ready"].as_bool().unwrap_or_default();
+                FleetRow {
+                    agent: id.into(),
+                    model: entry["model"]["value"].as_str().unwrap_or_default().into(),
+                    lane: entry["lane"]
+                        .as_str()
+                        .or_else(|| {
+                            strategy?
+                                .iter()
+                                .find(|agent| agent["id"].as_str() == Some(id))?["lane"]
+                                .as_str()
+                        })
+                        .unwrap_or_default()
+                        .into(),
+                    ready,
+                    busy: false,
+                    provider: binding
+                        .and_then(|binding| binding["provider"].as_str())
+                        .or_else(|| entry["aiProvider"].as_str())
+                        .unwrap_or_default()
+                        .into(),
+                    status: if drift
+                        .is_some_and(|ids| ids.iter().any(|value| value.as_str() == Some(id)))
+                    {
+                        AgentStatus::ModelDrift
+                    } else if !ready {
+                        AgentStatus::NeedsSetup
+                    } else {
+                        AgentStatus::Ready
+                    },
+                    merged_7d: None,
+                    flags: ["observedFlags", "baseFlags"]
+                        .into_iter()
+                        .filter_map(|key| entry[key].as_str())
+                        .find(|flags| !flags.is_empty())
+                        .map(str::to_owned),
+                    command: None,
+                    provider_order: binding.map_or_else(Vec::new, |binding| {
+                        binding["provider"]
+                            .as_str()
+                            .into_iter()
+                            .chain(
+                                binding["fallback"]
+                                    .as_array()
+                                    .into_iter()
+                                    .flatten()
+                                    .filter_map(Value::as_str),
+                            )
+                            .map(str::to_owned)
+                            .collect()
+                    }),
+                }
+            })
+            .collect(),
+    ))
+}
+
+pub(crate) fn fleet_busy(agent: &str, snapshot: &Snapshot) -> bool {
+    snapshot.tasks.iter().any(|task| {
+        task.agent.as_deref() == Some(agent)
+            && !task.lifecycle.is_terminal()
+            && !task.lifecycle.is_review()
+    })
+}
+
+pub(crate) fn summary_from_snapshot(snapshot: &Snapshot) -> Summary {
+    let count = |key: &str| {
+        snapshot
+            .counts
+            .as_ref()
+            .and_then(|counts| counts["fleet"][key].as_u64())
+            .and_then(|count| u32::try_from(count).ok())
+            .unwrap_or_default()
+    };
+    Summary {
+        running: count("running"),
+        queued: count("queued"),
+        held: count("awaitingOrchestrator").saturating_add(count("awaitingHuman")),
+        merged_today: None,
+        reassigned: None,
+    }
+}
+
+pub(crate) fn recent_dispatches(snapshot: &Snapshot, fleet: &[FleetRow]) -> Vec<Dispatch> {
+    let mut rows: Vec<_> = snapshot
+        .tasks
+        .iter()
+        .filter_map(|task| {
+            let result = match task.lifecycle {
+                Lifecycle::Running => DispatchResult::Running,
+                Lifecycle::Completed => DispatchResult::Merged,
+                Lifecycle::AwaitingReview => DispatchResult::Review,
+                Lifecycle::AwaitingOrchestrator | Lifecycle::AwaitingHuman | Lifecycle::Blocked => {
+                    DispatchResult::Held
+                }
+                Lifecycle::Failed => DispatchResult::Failed,
+                Lifecycle::Queued | Lifecycle::VerifyingAssignment | Lifecycle::Dispatching => {
+                    DispatchResult::Queued
+                }
+                _ => return None,
+            };
+            let agent = task.agent.as_deref().unwrap_or_default();
+            Some(Dispatch {
+                at: task
+                    .updated_at
+                    .as_ref()
+                    .or(task.started_at.as_ref())
+                    .or(task.assigned_at.as_ref())
+                    .cloned()
+                    .unwrap_or_default(),
+                agent: agent.into(),
+                lane: fleet
+                    .iter()
+                    .find(|row| row.agent == agent)
+                    .map(|row| row.lane.clone())
+                    .unwrap_or_default(),
+                work: task.label.clone(),
+                result,
+            })
+        })
+        .collect();
+    rows.sort_by(|a, b| b.at.cmp(&a.at));
+    rows.truncate(20);
+    rows
 }
 
 // Each route has its own clock and request future, so a slow or failed route cannot
@@ -216,6 +363,7 @@ async fn network_feed(config: Config, updates: &mpsc::Sender<FeedUpdate>) {
                 }),
                 document_feed(&client, Route::Coordination, updates, coordination_update),
                 document_feed(&client, Route::Notices, updates, notices_update),
+                document_feed(&client, Route::State, updates, |response: Value| fleet_update(&response)),
             );
         } => {},
     }
@@ -278,6 +426,9 @@ impl AppState {
         let changed = self.status != ConnectionStatus::Connecting
             || self.server_label != server_label
             || self.live.snapshot().is_some()
+            || !self.fleet.is_empty()
+            || !self.recent_dispatches.is_empty()
+            || self.summary != Summary::default()
             || !self.plans.is_empty()
             || !self.plan_details.is_empty()
             || !self.assessments.is_empty()
@@ -331,13 +482,17 @@ impl AppState {
                                 changed
                             }
                             FeedUpdate::Message(message, resync) => {
-                                state.summary.merged_today = None;
-                                state.summary.reassigned = None;
                                 let before = state.live.snapshot().cloned();
                                 if state.live.apply(&message) == Applied::ResyncNeeded {
                                     resync.resync();
                                 }
+                                state.refresh_live_views();
                                 before.as_ref() != state.live.snapshot()
+                            }
+                            FeedUpdate::Fleet(rows) => {
+                                let before = std::mem::replace(&mut state.fleet, rows);
+                                state.refresh_live_views();
+                                before != state.fleet
                             }
                             FeedUpdate::Plans(rows, details) => {
                                 let changed = state.plans != rows || state.plan_details != details;
@@ -371,6 +526,16 @@ impl AppState {
                 }
             }
         }));
+    }
+
+    fn refresh_live_views(&mut self) {
+        if let Some(snapshot) = self.live.snapshot() {
+            for row in &mut self.fleet {
+                row.busy = fleet_busy(&row.agent, snapshot);
+            }
+            self.summary = summary_from_snapshot(snapshot);
+            self.recent_dispatches = recent_dispatches(snapshot, &self.fleet);
+        }
     }
 
     pub fn sample(cx: &mut Context<Self>) -> Self {
