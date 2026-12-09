@@ -307,6 +307,45 @@ fn snapshot_is_live_and_survives_server_closing(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn failed_stream_reopen_reports_reconnecting_and_keeps_snapshot(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let server = Server::new();
+    let state = connect(cx, &server);
+    server.reply(Reply::stream(&[serde_json::from_str(SNAPSHOT).unwrap()]));
+    wait_state(cx, &state, |state| {
+        state.status() == ConnectionStatus::Live && state.runs().len() == 1
+    });
+    let before = state.read_with(cx, |state, _| {
+        (
+            state.runs().into_iter().cloned().collect::<Vec<_>>(),
+            state.seq(),
+            state.last_sync_at().map(str::to_owned),
+        )
+    });
+
+    drop(server);
+    // Attempt 1 follows EOF; attempt 2 proves reopening the stream also failed.
+    wait_state(
+        cx,
+        &state,
+        |state| matches!(state.status(), ConnectionStatus::Reconnecting { attempt } if attempt >= 2),
+    );
+    state.read_with(cx, |state, _| {
+        assert!(
+            matches!(state.status(), ConnectionStatus::Reconnecting { attempt } if attempt >= 1)
+        );
+        assert_eq!(
+            (
+                state.runs().into_iter().cloned().collect::<Vec<_>>(),
+                state.seq(),
+                state.last_sync_at().map(str::to_owned),
+            ),
+            before
+        );
+    });
+}
+
+#[gpui_kit::test]
 fn auth_failures_do_not_retry(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let servers: Vec<_> = [401, 403]
