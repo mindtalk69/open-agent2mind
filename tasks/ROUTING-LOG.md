@@ -64,3 +64,4 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-09 | kilocode | review & tests | app/tests/live_connection.rs | merged | first real task (trial): 20/20 five runs, gate accept 0.85; JEV objected to routing, overruled by operator; other test lanes excluded to force the trial
 2026-12-09 | codex | core implementation | app/src/state.rs, app/tests/live_connection.rs | merged | oa2m-live L2; gate accept 0.9; one unidentified workspace test failure in ~10 runs, not reproduced
 2026-12-09 | kilocode | review & tests | tasks/reviews/oa2m-live-l2-review.md | merged | independent review of L2: accept; first attempt wrote no report (cargo PATH, rejected skill call), retry ok; JEV objected both times, overruled by orchestrator per operator request
+2026-12-09 | codex | core implementation | app/tests/live_connection.rs | merged | Windows abort fix for L2 fake server (CI windows was red after L2 merge)
