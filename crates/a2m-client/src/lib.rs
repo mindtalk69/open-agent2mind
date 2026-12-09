@@ -20,6 +20,8 @@ pub struct Client {
     http: reqwest::Client,
     base_url: reqwest::Url,
     token: Option<String>,
+    // Private so loopback tests can use short deadlines without public configuration.
+    json_timeout: Duration,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -39,6 +41,7 @@ pub enum Error {
 }
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+const JSON_TIMEOUT: Duration = Duration::from_secs(45);
 
 impl Client {
     pub fn new(cfg: Config) -> Result<Client, Error> {
@@ -63,6 +66,7 @@ impl Client {
                 .build()?,
             base_url,
             token: cfg.token,
+            json_timeout: JSON_TIMEOUT,
         };
         // Validate header values now, rather than failing on every later request.
         client.request(&Route::State).build()?;
@@ -70,7 +74,11 @@ impl Client {
     }
 
     pub async fn get<T: DeserializeOwned>(&self, route: &Route) -> Result<T, Error> {
-        let response = self.request(route).timeout(REQUEST_TIMEOUT).send().await?;
+        let response = self
+            .request(route)
+            .timeout(self.json_timeout)
+            .send()
+            .await?;
         let response = checked_response(response)?;
         let body = response.bytes().await?;
         Ok(serde_json::from_slice(&body)?)
@@ -125,6 +133,67 @@ mod tests {
             token: token.map(str::to_owned),
         })
         .unwrap()
+    }
+
+    async fn delayed_json(
+        json_timeout: Duration,
+        delay_body: bool,
+    ) -> Result<serde_json::Value, Error> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut client = Client::new(Config {
+            base_url: format!("http://{}", listener.local_addr().unwrap()),
+            token: None,
+        })
+        .unwrap();
+        client.json_timeout = json_timeout;
+        let server = async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                request.push(socket.read_u8().await.unwrap());
+            }
+            assert!(request.starts_with(b"GET /api/assessments HTTP/1.1\r\n"));
+            let headers = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\nConnection: close\r\n\r\n";
+            if delay_body {
+                socket.write_all(headers).await.unwrap();
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            // The client may have closed the connection after its deadline.
+            if !delay_body && socket.write_all(headers).await.is_err() {
+                return;
+            }
+            let _ = socket.write_all(br#"{"ok":true}"#).await;
+        };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let (result, ()) =
+                tokio::join!(client.get::<serde_json::Value>(&Route::Assessments), server);
+            result
+        })
+        .await
+        .expect("loopback JSON request should finish")
+    }
+
+    #[tokio::test]
+    async fn delayed_json_within_deadline_succeeds() {
+        for delay_body in [false, true] {
+            let response = delayed_json(Duration::from_secs(3), delay_body)
+                .await
+                .unwrap();
+            assert_eq!(response, serde_json::json!({"ok": true}));
+        }
+    }
+
+    #[tokio::test]
+    async fn delayed_json_past_deadline_returns_transport_timeout() {
+        for delay_body in [false, true] {
+            let error = delayed_json(Duration::from_millis(200), delay_body)
+                .await
+                .unwrap_err();
+            assert!(matches!(error, Error::Transport(error) if error.is_timeout()));
+        }
     }
 
     #[tokio::test]
