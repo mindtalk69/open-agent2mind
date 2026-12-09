@@ -16,7 +16,7 @@ use gpui_kit::{Context, EventEmitter, Task as GpuiTask, http_client::Url};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{future::poll_fn, pin::pin, thread, time::Duration};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 use crate::sample;
 
@@ -74,6 +74,76 @@ struct LiveDocuments {
     roles: Value,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RunLogTarget {
+    pub run_id: String,
+    pub project: String,
+    pub worktree: String,
+    // Distinguish queued replies even when selection goes A -> B -> A.
+    pub generation: u64,
+}
+
+#[derive(Default)]
+pub(crate) struct RunLogState {
+    target: Option<RunLogTarget>,
+    pub lines: Vec<String>,
+    pub partial: String,
+    pub offset: u64,
+}
+
+struct RunLogChunk<'a> {
+    offset: u64,
+    size: u64,
+    text: &'a str,
+    reset: bool,
+}
+
+fn run_log_chunk(response: &Value) -> Option<RunLogChunk<'_>> {
+    if response["ok"].as_bool() != Some(true) {
+        return None;
+    }
+    Some(RunLogChunk {
+        offset: response["offset"].as_u64()?,
+        size: response["size"].as_u64()?,
+        text: response["text"].as_str()?,
+        reset: response["reset"].as_bool()?,
+    })
+}
+
+impl RunLogState {
+    pub(crate) fn new(target: Option<RunLogTarget>) -> Self {
+        Self {
+            target,
+            ..Self::default()
+        }
+    }
+
+    /// Pure reducer: offsets are bytes supplied by the server, never text lengths.
+    pub(crate) fn apply(&mut self, target: &RunLogTarget, from: u64, response: &Value) -> bool {
+        if self.target.as_ref() != Some(target) || self.offset != from {
+            return false;
+        }
+        let Some(chunk) = run_log_chunk(response) else {
+            return false;
+        };
+        let before = self.lines.clone();
+        if chunk.reset {
+            self.lines.clear();
+            self.partial.clear();
+        }
+        self.partial.push_str(chunk.text);
+        // Normalize after joining, including a CRLF divided across requests.
+        let text = self.partial.replace("\r\n", "\n");
+        let mut parts = text.split('\n');
+        self.partial = parts.next_back().unwrap_or_default().to_owned();
+        self.lines.extend(parts.map(str::to_owned));
+        let excess = self.lines.len().saturating_sub(5000);
+        self.lines.drain(..excess);
+        self.offset = chunk.offset;
+        self.lines != before
+    }
+}
+
 #[derive(Default)]
 pub struct AppState {
     status: ConnectionStatus,
@@ -94,6 +164,10 @@ pub struct AppState {
     assessments: Vec<AssessmentRow>,
     coordination: Vec<CoordinationEntry>,
     sample_log: Vec<String>,
+    selected_run: Option<String>,
+    run_log: RunLogState,
+    run_log_generation: u64,
+    run_log_target: Option<watch::Sender<Option<RunLogTarget>>>,
     documents: LiveDocuments,
     feed: Option<GpuiTask<()>>,
 }
@@ -107,6 +181,11 @@ pub(crate) enum FeedUpdate {
     Notices(Vec<Notice>),
     Fleet(Vec<FleetRow>),
     Document(Route, Value),
+    RunLog {
+        target: RunLogTarget,
+        from: u64,
+        response: Value,
+    },
 }
 
 /// `/api/state` is untyped; preserve every scanned agent even if some fields are absent.
@@ -576,7 +655,72 @@ fn notices_update(response: NoticesResponse) -> Option<FeedUpdate> {
     ))
 }
 
-async fn network_feed(config: Config, updates: &mpsc::Sender<FeedUpdate>) {
+async fn run_log_feed(
+    client: &Client,
+    mut targets: watch::Receiver<Option<RunLogTarget>>,
+    updates: &mpsc::Sender<FeedUpdate>,
+) {
+    'selection: loop {
+        let target = targets.borrow_and_update().clone();
+        let Some(target) = target else {
+            if targets.changed().await.is_err() {
+                return;
+            }
+            continue;
+        };
+        let mut offset = 0;
+        loop {
+            let route = Route::RunsLog {
+                project: target.project.clone(),
+                worktree: target.worktree.clone(),
+                offset,
+            };
+            let response = tokio::select! {
+                biased;
+                changed = targets.changed() => {
+                    if changed.is_err() { return; }
+                    continue 'selection;
+                }
+                response = client.get::<Value>(&route) => response,
+            };
+            let mut catch_up = false;
+            if let Ok(response) = response
+                && let Some(chunk) = run_log_chunk(&response)
+            {
+                let from = offset;
+                offset = chunk.offset;
+                catch_up = offset < chunk.size;
+                if updates
+                    .send(FeedUpdate::RunLog {
+                        target: target.clone(),
+                        from,
+                        response,
+                    })
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            if !catch_up {
+                // Sleep after each response: slow requests never create a burst of missed ticks.
+                tokio::select! {
+                    changed = targets.changed() => {
+                        if changed.is_err() { return; }
+                        continue 'selection;
+                    }
+                    _ = tokio::time::sleep(Duration::from_millis(1500)) => {},
+                }
+            }
+        }
+    }
+}
+
+async fn network_feed(
+    config: Config,
+    targets: watch::Receiver<Option<RunLogTarget>>,
+    updates: &mpsc::Sender<FeedUpdate>,
+) {
     let Ok(client) = Client::new(config) else {
         let _ = updates
             .send(FeedUpdate::Status(ConnectionStatus::Offline))
@@ -604,6 +748,7 @@ async fn network_feed(config: Config, updates: &mpsc::Sender<FeedUpdate>) {
         _ = live_feed(&client, updates) => {},
         _ = async {
             tokio::join!(
+                run_log_feed(&client, targets, updates),
                 document_feed(&client, Route::Plans, updates, |response: PlansResponse| {
                     response.ok.then(|| FeedUpdate::Plans(plan_rows(&response), response.plans))
                 }),
@@ -697,7 +842,8 @@ impl AppState {
             || !self.plan_details.is_empty()
             || !self.assessments.is_empty()
             || !self.coordination.is_empty()
-            || !self.notices.is_empty();
+            || !self.notices.is_empty()
+            || !self.run_log.lines.is_empty();
         // Dropping the previous task discards its queued updates. Each explicit connect
         // starts a new feed, clearing all previous domain data (including sample data).
         *self = Self {
@@ -710,6 +856,7 @@ impl AppState {
         }
 
         let (updates, mut receiver) = mpsc::channel(32);
+        let (target_sender, targets) = watch::channel(None);
         let worker = thread::Builder::new()
             .name("agent2mind-live".into())
             .spawn(move || {
@@ -726,7 +873,7 @@ impl AppState {
                     tokio::select! {
                         biased;
                         _ = updates.closed() => {},
-                        _ = network_feed(config, &updates) => {},
+                        _ = network_feed(config, targets, &updates) => {},
                     }
                 });
             });
@@ -735,6 +882,7 @@ impl AppState {
             Self::changed(cx);
             return;
         }
+        self.run_log_target = Some(target_sender);
         self.feed = Some(cx.spawn(async move |this, cx| {
             while let Some(update) = receiver.recv().await {
                 if this
@@ -761,6 +909,11 @@ impl AppState {
                             FeedUpdate::Document(route, response) => {
                                 state.apply_document(route, response)
                             }
+                            FeedUpdate::RunLog {
+                                target,
+                                from,
+                                response,
+                            } => state.run_log.apply(&target, from, &response),
                             FeedUpdate::Plans(rows, details) => {
                                 let changed = state.plans != rows || state.plan_details != details;
                                 state.plans = rows;
@@ -938,6 +1091,10 @@ impl AppState {
                 .collect(),
             feed: None,
             documents: LiveDocuments::default(),
+            selected_run: None,
+            run_log: RunLogState::default(),
+            run_log_generation: 0,
+            run_log_target: None,
         })
     }
 
@@ -1036,8 +1193,40 @@ impl AppState {
         &self.coordination
     }
 
-    pub fn log(&self, _run_id: &str) -> &[String] {
-        &self.sample_log
+    pub fn select_run(&mut self, id: Option<&str>, cx: &mut Context<Self>) {
+        let Some(sender) = &self.run_log_target else {
+            return;
+        };
+        if self.selected_run.as_deref() == id {
+            return;
+        }
+        self.selected_run = id.map(str::to_owned);
+        self.run_log_generation += 1;
+        let target = id.and_then(|id| {
+            let task = self.live.task(id)?;
+            Some(RunLogTarget {
+                run_id: id.into(),
+                project: task.project.clone()?,
+                worktree: task.worktree.clone()?,
+                generation: self.run_log_generation,
+            })
+        });
+        let changed = !self.run_log.lines.is_empty();
+        self.run_log = RunLogState::new(target.clone());
+        let _ = sender.send(target);
+        if changed {
+            Self::changed(cx);
+        }
+    }
+
+    pub fn log(&self, run_id: &str) -> &[String] {
+        if self.feed.is_none() {
+            &self.sample_log
+        } else if self.selected_run.as_deref() == Some(run_id) {
+            &self.run_log.lines
+        } else {
+            &[]
+        }
     }
 
     pub fn seq(&self) -> u64 {

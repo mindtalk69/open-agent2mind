@@ -418,6 +418,216 @@ fn connect(cx: &mut TestAppContext, server: &Server) -> Entity<AppState> {
     state
 }
 
+fn run_log_snapshot() -> serde_json::Value {
+    let mut snapshot: serde_json::Value = serde_json::from_str(SNAPSHOT).unwrap();
+    let mut task = snapshot["snapshot"]["tasks"][0].clone();
+    task["id"] = "run-a".into();
+    task["project"] = "project a".into();
+    task["worktree"] = "tree-a".into();
+    let mut other = task.clone();
+    other["id"] = "run-b".into();
+    other["project"] = "project-b".into();
+    other["worktree"] = "tree-b".into();
+    let mut no_worktree = task.clone();
+    no_worktree["id"] = "no-worktree".into();
+    no_worktree["worktree"] = serde_json::Value::Null;
+    let mut no_project = task.clone();
+    no_project["id"] = "no-project".into();
+    no_project["project"] = serde_json::Value::Null;
+    snapshot["snapshot"]["tasks"] = serde_json::json!([task, other, no_worktree, no_project]);
+    snapshot
+}
+
+fn log_reply(offset: u64, size: u64, text: &str, reset: bool) -> Reply {
+    Reply::value(serde_json::json!({"ok": true, "offset": offset,
+        "size": size, "text": text, "reset": reset}))
+}
+
+fn drive_for(cx: &mut TestAppContext, duration: Duration) {
+    let deadline = Instant::now() + duration;
+    while Instant::now() < deadline {
+        cx.run_until_parked();
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[gpui_kit::test]
+fn selected_run_log_catches_up_polls_and_preserves_lines_on_errors(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let server = Server::new();
+    let state = connect(cx, &server);
+    server.reply(Reply::stream(&[run_log_snapshot()]));
+    wait_state(cx, &state, |s| s.runs().len() == 4);
+    state.update(cx, |s, cx| s.select_run(Some("run-a"), cx));
+    server.request(
+        cx,
+        "/api/runs/log?project=project+a&worktree=tree-a&offset=0",
+    );
+    let catch_up_started = Instant::now();
+    server.reply(log_reply(23, 40, "first\npar", false));
+    server.request(
+        cx,
+        "/api/runs/log?project=project+a&worktree=tree-a&offset=23",
+    );
+    assert!(catch_up_started.elapsed() < Duration::from_secs(1));
+    server.reply(log_reply(40, 40, "tial\r\n", false));
+    wait_state(cx, &state, |s| s.log("run-a") == ["first", "partial"]);
+    assert!(state.read_with(cx, |s, _| s.log("run-b").is_empty()));
+
+    let changes = Rc::new(Cell::new(0));
+    let observed = changes.clone();
+    let _subscription = cx.update(|cx| {
+        cx.subscribe(&state, move |_, _: &StateEvent, _| {
+            observed.set(observed.get() + 1)
+        })
+    });
+    state.update(cx, |s, cx| s.select_run(Some("run-a"), cx));
+    cx.run_until_parked();
+    assert_eq!(changes.get(), 0);
+
+    // All error forms keep the offset and last good lines. Normal polling must resume.
+    for reply in [
+        Reply::json(400),
+        Reply::json(404),
+        Reply::value(serde_json::json!({"ok": false})),
+    ] {
+        server.request(
+            cx,
+            "/api/runs/log?project=project+a&worktree=tree-a&offset=40",
+        );
+        server.reply(reply);
+    }
+    server.request(
+        cx,
+        "/api/runs/log?project=project+a&worktree=tree-a&offset=40",
+    );
+    assert_eq!(
+        state.read_with(cx, |s, _| s.log("run-a").to_vec()),
+        ["first", "partial"]
+    );
+    assert_eq!(changes.get(), 0);
+    server.reply(log_reply(44, 44, "new\n", false));
+    wait_state(cx, &state, |s| {
+        s.log("run-a") == ["first", "partial", "new"]
+    });
+
+    state.update(cx, |s, cx| s.select_run(Some("run-b"), cx));
+    assert!(state.read_with(cx, |s, _| s.log("run-a").is_empty()
+        && s.log("run-b").is_empty()));
+    server.request(
+        cx,
+        "/api/runs/log?project=project-b&worktree=tree-b&offset=0",
+    );
+    server.reply(log_reply(5, 5, "beta\n", false));
+    wait_state(cx, &state, |s| s.log("run-b") == ["beta"]);
+
+    // Reconnecting discards both the selection and the retained log.
+    let replacement = Server::new();
+    state.update(cx, |s, cx| s.connect(replacement.config(), cx));
+    assert!(state.read_with(cx, |s, _| s.log("run-b").is_empty()));
+    replacement.request(cx, "/api/version");
+    replacement.reply(Reply::json(200));
+    replacement.request(cx, "/api/live/stream?source=dispatch");
+    replacement.reply(Reply::stream(&[run_log_snapshot()]));
+    wait_state(cx, &state, |s| s.runs().len() == 4);
+    state.update(cx, |s, cx| s.select_run(Some("run-b"), cx));
+    replacement.request(
+        cx,
+        "/api/runs/log?project=project-b&worktree=tree-b&offset=0",
+    );
+    replacement.reply(log_reply(0, 0, "", false));
+}
+
+#[gpui_kit::test]
+fn absent_run_log_targets_make_no_requests(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let server = Server::new();
+    let state = connect(cx, &server);
+    server.reply(Reply::stream(&[run_log_snapshot()]));
+    wait_state(cx, &state, |s| s.runs().len() == 4);
+    for id in [
+        None,
+        Some("no-worktree"),
+        Some("no-project"),
+        Some("missing"),
+        None,
+    ] {
+        state.update(cx, |s, cx| s.select_run(id, cx));
+        drive_for(cx, Duration::from_millis(1600));
+        assert!(
+            server.requests.try_recv().is_err(),
+            "no log target for {id:?}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn runs_view_selects_logs_and_cancels_an_old_inflight_request(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    cx.update(gpui_kit::init);
+    let server = Server::new();
+    let state = connect(cx, &server);
+    let (window, _) = cx.update(|cx| {
+        gpui_kit::open_window(Default::default(), cx, |window, cx| {
+            cx.new(|cx| views::live::LiveView::new(&state, window, cx))
+        })
+        .unwrap()
+    });
+    let mut snapshot = run_log_snapshot();
+    snapshot["snapshot"]["tasks"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(2);
+    server.reply(Reply::stream(&[snapshot.clone()]));
+    server.request(
+        cx,
+        "/api/runs/log?project=project+a&worktree=tree-a&offset=0",
+    );
+    // The initial request remains unanswered while the table changes selection.
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("run-b", cx);
+    })
+    .unwrap();
+    server.reply(log_reply(6, 6, "stale\n", false));
+    server.request(
+        cx,
+        "/api/runs/log?project=project-b&worktree=tree-b&offset=0",
+    );
+    assert!(state.read_with(cx, |s, _| s.log("run-a").is_empty()
+        && s.log("run-b").is_empty()));
+    server.reply(log_reply(5, 5, "beta\n", false));
+    wait_state(cx, &state, |s| s.log("run-b") == ["beta"]);
+
+    // Removing the selected row makes refresh select the remaining run from byte zero.
+    snapshot["seq"] = 5.into();
+    snapshot["revision"] = 5.into();
+    snapshot["snapshot"]["seq"] = 5.into();
+    snapshot["snapshot"]["revision"] = 5.into();
+    snapshot["snapshot"]["tasks"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(1);
+    server
+        .stream_messages
+        .send(format!("data: {snapshot}\n\n"))
+        .unwrap();
+    server.request(
+        cx,
+        "/api/runs/log?project=project+a&worktree=tree-a&offset=0",
+    );
+    assert!(state.read_with(cx, |s, _| s.log("run-b").is_empty()));
+    server.reply(log_reply(6, 6, "alpha\n", false));
+    wait_state(cx, &state, |s| s.log("run-a") == ["alpha"]);
+    // A refresh must preserve the selected run and its cursor.
+    state.update(cx, |_, cx| cx.emit(StateEvent::Changed));
+    server.request(
+        cx,
+        "/api/runs/log?project=project+a&worktree=tree-a&offset=6",
+    );
+    server.reply(log_reply(6, 6, "", false));
+}
+
 fn document_values() -> [serde_json::Value; 4] {
     use serde_json::json;
     [

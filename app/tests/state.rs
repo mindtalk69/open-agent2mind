@@ -8,6 +8,74 @@ use std::{cell::Cell, collections::HashSet, rc::Rc};
 use gpui_kit::{AppContext, TestAppContext};
 use state::{AgentStatus, AppState, ConnectionStatus, KeyState, StateEvent};
 
+fn log_target(id: &str) -> state::RunLogTarget {
+    state::RunLogTarget {
+        run_id: id.into(),
+        project: "proj".into(),
+        worktree: id.into(),
+        generation: 1,
+    }
+}
+
+fn log_chunk(offset: u64, text: &str, reset: bool) -> serde_json::Value {
+    serde_json::json!({"ok": true, "offset": offset, "size": offset,
+        "text": text, "reset": reset})
+}
+
+#[test]
+fn run_log_joins_partial_lines_and_normalizes_crlf_across_chunks() {
+    let target = log_target("run");
+    let mut log = state::RunLogState::new(Some(target.clone()));
+    assert!(log.apply(&target, 0, &log_chunk(10, "first\r\npar", false)));
+    assert_eq!(log.lines, ["first"]);
+    assert!(log.apply(&target, 10, &log_chunk(21, "tial\r\ntail\r", false)));
+    assert_eq!(log.lines, ["first", "partial"]);
+    assert_eq!(log.partial, "tail\r");
+    assert!(!log.apply(&target, 21, &log_chunk(21, "", false)));
+    assert!(log.apply(&target, 21, &log_chunk(22, "\n", false)));
+    assert_eq!(log.lines, ["first", "partial", "tail"]);
+    assert!(!log.apply(&target, 22, &log_chunk(25, "end", false)));
+    assert_eq!(log.partial, "end");
+    assert!(log.apply(&target, 25, &log_chunk(26, "\n", false)));
+    assert_eq!(log.lines, ["first", "partial", "tail", "end"]);
+}
+
+#[test]
+fn run_log_reset_clears_lines_and_partial_even_when_offset_moves_back() {
+    let target = log_target("run");
+    let mut log = state::RunLogState::new(Some(target.clone()));
+    assert!(log.apply(&target, 0, &log_chunk(20, "old\nfragment", false)));
+    assert!(log.apply(&target, 20, &log_chunk(4, "new\n", true)));
+    assert_eq!(log.lines, ["new"]);
+    assert!(log.partial.is_empty());
+    assert_eq!(log.offset, 4);
+    assert!(log.apply(&target, 4, &log_chunk(0, "", true)));
+    assert!(log.lines.is_empty());
+    assert!(!log.apply(&target, 0, &log_chunk(0, "", true)));
+}
+
+#[test]
+fn run_log_caps_lines_and_rejects_stale_or_failed_chunks() {
+    let target = log_target("run");
+    let mut log = state::RunLogState::new(Some(target.clone()));
+    let text: String = (0..5002).map(|n| format!("line {n}\n")).collect();
+    assert!(log.apply(&target, 0, &log_chunk(100, &text, false)));
+    assert_eq!(log.lines.len(), 5000);
+    assert_eq!(log.lines.first().unwrap(), "line 2");
+    assert_eq!(log.lines.last().unwrap(), "line 5001");
+    let before = log.lines.clone();
+    let mut previous_selection = target.clone();
+    previous_selection.generation = 0;
+    for stale in [log_target("other"), previous_selection] {
+        assert!(!log.apply(&stale, 100, &log_chunk(4, "bad\n", true)));
+    }
+    assert!(!log.apply(&target, 0, &log_chunk(4, "bad\n", true)));
+    assert!(!log.apply(&target, 100, &serde_json::json!({"ok": false})));
+    assert!(!log.apply(&target, 100, &serde_json::json!({"ok": true})));
+    assert_eq!(log.lines, before);
+    assert_eq!(log.offset, 100);
+}
+
 #[gpui_kit::test]
 fn sample_exposes_complete_offline_data(cx: &mut TestAppContext) {
     let state = cx.new(AppState::sample);

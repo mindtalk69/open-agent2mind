@@ -154,6 +154,9 @@ impl LiveView {
                         .map(|run| SharedString::from(run.id.clone()));
                     if id != this.selected_id {
                         this.selected_id = id;
+                        this.state.update(cx, |state, cx| {
+                            state.select_run(this.selected_id.as_deref(), cx)
+                        });
                         this.follow_tail(cx);
                         cx.notify();
                     }
@@ -194,6 +197,9 @@ impl LiveView {
         let id = selected.map(|ix| SharedString::from(rows[ix].id.clone()));
         let selection_changed = self.selected_id != id;
         self.selected_id = id;
+        self.state.update(cx, |state, cx| {
+            state.select_run(self.selected_id.as_deref(), cx)
+        });
         self.table.update(cx, |table, cx| {
             table.delegate_mut().rows = rows;
             table.refresh(cx);
