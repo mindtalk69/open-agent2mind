@@ -30,6 +30,39 @@ use state::{AppState, ConnectionStatus, StateEvent};
 const SNAPSHOT: &str =
     include_str!("../../crates/a2m-api/tests/fixtures/sse-initial-snapshot.json");
 
+// Cancellation is normal for one connection; every other I/O error fails the test.
+fn connection_io<T>(result: std::io::Result<T>) -> Option<T> {
+    match result {
+        Ok(value) => Some(value),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::BrokenPipe
+                    | std::io::ErrorKind::ConnectionReset
+                    | std::io::ErrorKind::ConnectionAborted
+                    | std::io::ErrorKind::UnexpectedEof
+            ) =>
+        {
+            None
+        }
+        Err(error) => panic!("fake server I/O failed: {error}"),
+    }
+}
+
+fn connection_closed(socket: &TcpStream) -> bool {
+    match socket.peek(&mut [0]) {
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+            ) =>
+        {
+            false
+        }
+        result => matches!(connection_io(result), None | Some(0)),
+    }
+}
+
 #[derive(Clone)]
 struct Reply {
     status: u16,
@@ -47,6 +80,8 @@ impl Reply {
     }
 
     fn write_to(&self, socket: &mut TcpStream) -> std::io::Result<()> {
+        // Pending document sockets are nonblocking only while checking cancellation.
+        socket.set_nonblocking(false)?;
         let headers = if self.stream {
             "Content-Type: text/event-stream\r\n".to_owned()
         } else {
@@ -129,9 +164,9 @@ impl Server {
         let thread = thread::spawn(move || {
             let mut streams: Vec<TcpStream> = Vec::new();
             let mut pending_documents: Vec<(String, TcpStream)> = Vec::new();
-            while !stop.load(Ordering::SeqCst) {
+            'server: while !stop.load(Ordering::SeqCst) {
                 pending_documents.retain_mut(|(path, socket)| {
-                    if matches!(socket.peek(&mut [0]), Ok(0)) {
+                    if connection_closed(socket) {
                         cancelled.fetch_add(1, Ordering::SeqCst);
                         return false;
                     }
@@ -142,25 +177,36 @@ impl Server {
                         .cloned()
                         .unwrap_or_else(|| Some(Reply::value(serde_json::json!({"ok": false}))));
                     if let Some(reply) = reply {
-                        reply.write_to(socket).unwrap();
-                        responses.fetch_add(1, Ordering::SeqCst);
+                        if connection_io(reply.write_to(socket)).is_some() {
+                            responses.fetch_add(1, Ordering::SeqCst);
+                        } else {
+                            cancelled.fetch_add(1, Ordering::SeqCst);
+                        }
                         false
                     } else {
                         true
                     }
                 });
-                streams.retain_mut(|stream| match stream.read(&mut [0]) {
-                    Ok(0) => {
+                streams.retain_mut(|stream| {
+                    if connection_closed(stream) {
                         closed.fetch_add(1, Ordering::SeqCst);
                         false
+                    } else {
+                        true
                     }
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => true,
-                    _ => false,
                 });
                 for message in stream_rx.try_iter() {
-                    for stream in &mut streams {
-                        stream.write_all(message.as_bytes()).unwrap();
-                    }
+                    streams.retain_mut(|stream| {
+                        // Use bounded blocking writes so write_all handles partial writes
+                        // without losing a suffix on a nonblocking WouldBlock error.
+                        stream.set_nonblocking(false).unwrap();
+                        if connection_io(stream.write_all(message.as_bytes())).is_none() {
+                            closed.fetch_add(1, Ordering::SeqCst);
+                            return false;
+                        }
+                        stream.set_nonblocking(true).unwrap();
+                        true
+                    });
                 }
                 match listener.accept() {
                     Ok((mut socket, _)) => {
@@ -168,13 +214,20 @@ impl Server {
                             drop(socket);
                             continue;
                         }
+                        // Windows can inherit the listener's nonblocking mode.
+                        socket.set_nonblocking(false).unwrap();
                         socket
                             .set_read_timeout(Some(Duration::from_secs(3)))
+                            .unwrap();
+                        socket
+                            .set_write_timeout(Some(Duration::from_secs(3)))
                             .unwrap();
                         let mut request = Vec::new();
                         while !request.ends_with(b"\r\n\r\n") {
                             let mut byte = [0];
-                            socket.read_exact(&mut byte).unwrap();
+                            if connection_io(socket.read_exact(&mut byte)).is_none() {
+                                continue 'server;
+                            }
                             request.push(byte[0]);
                             assert!(request.len() < 16384);
                         }
@@ -202,7 +255,9 @@ impl Server {
                                 Err(_) => return,
                             }
                         };
-                        reply.write_to(&mut socket).unwrap();
+                        if connection_io(reply.write_to(&mut socket)).is_none() {
+                            continue;
+                        }
                         if reply.stream {
                             socket.set_nonblocking(true).unwrap();
                             streams.push(socket);
@@ -284,8 +339,39 @@ const DOCUMENT_PATHS: [&str; 4] = [
 impl Drop for Server {
     fn drop(&mut self) {
         self.stopped.store(true, Ordering::SeqCst);
-        self.thread.take().unwrap().join().unwrap();
+        if let Some(thread) = self.thread.take()
+            && let Err(panic) = thread.join()
+            && !thread::panicking()
+        {
+            std::panic::resume_unwind(panic);
+        }
     }
+}
+
+#[test]
+fn fake_server_survives_an_incomplete_request() {
+    let server = Server::new();
+    let response = (|| -> std::io::Result<Vec<u8>> {
+        let mut socket = TcpStream::connect(&server.address)?;
+        socket.set_read_timeout(Some(Duration::from_secs(3)))?;
+        socket.write_all(b"GET /api/ver")?;
+        socket.shutdown(std::net::Shutdown::Write)?;
+        assert_eq!(socket.read(&mut [0])?, 0);
+
+        let mut socket = TcpStream::connect(&server.address)?;
+        socket.set_read_timeout(Some(Duration::from_secs(3)))?;
+        socket.write_all(
+            b"GET /api/plans HTTP/1.1\r\nAuthorization: Bearer fake-test-token\r\n\r\n",
+        )?;
+        let mut response = Vec::new();
+        socket.read_to_end(&mut response)?;
+        Ok(response)
+    })();
+    // Join before asserting the response so a server failure is not a second panic.
+    drop(server);
+    let response = String::from_utf8(response.unwrap()).unwrap();
+    assert!(response.starts_with("HTTP/1.1 200 Test\r\n"));
+    assert!(response.ends_with("\r\n\r\n{\"ok\":false}"));
 }
 
 fn drive_until(cx: &mut TestAppContext, mut condition: impl FnMut() -> bool) {
