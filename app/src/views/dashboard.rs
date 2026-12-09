@@ -212,14 +212,15 @@ impl DashboardView {
             .rounded(cx.theme().radius_lg)
             .children(
                 [
-                    ("running", "Running", summary.running),
-                    ("queued", "Queued", summary.queued),
+                    ("running", "Running", Some(summary.running)),
+                    ("queued", "Queued", Some(summary.queued)),
                     ("merged", "Merged today", summary.merged_today),
-                    ("held", "Held at gate", summary.held),
+                    ("held", "Held at gate", Some(summary.held)),
                     ("reassigned", "Reassigned", summary.reassigned),
                 ]
                 .map(|(id, label, number)| {
-                    let color = match (id, number > 0) {
+                    let display = number.map_or_else(|| "—".to_owned(), |n| n.to_string());
+                    let color = match (id, number.unwrap_or_default() > 0) {
                         ("running", true) => cx.live(),
                         ("held", true) => cx.theme().warning,
                         _ => cx.theme().foreground,
@@ -228,7 +229,7 @@ impl DashboardView {
                         .id(SharedString::from(format!("dashboard-summary-{id}")))
                         .test_support()
                         .role(Role::Group)
-                        .aria_label(format!("{label}: {number}"))
+                        .aria_label(format!("{label}: {display}"))
                         .flex_1()
                         .min_w(rems(7.))
                         .gap_1()
@@ -237,7 +238,7 @@ impl DashboardView {
                                 .text_size(cx.theme().typography_tokens().xl.size)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(color)
-                                .child(number.to_string().test_text(number.to_string())),
+                                .child(display.clone().test_text(display)),
                         )
                         .child(
                             div()

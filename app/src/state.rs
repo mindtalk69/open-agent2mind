@@ -331,6 +331,8 @@ impl AppState {
                                 changed
                             }
                             FeedUpdate::Message(message, resync) => {
+                                state.summary.merged_today = None;
+                                state.summary.reassigned = None;
                                 let before = state.live.snapshot().cloned();
                                 if state.live.apply(&message) == Applied::ResyncNeeded {
                                     resync.resync();

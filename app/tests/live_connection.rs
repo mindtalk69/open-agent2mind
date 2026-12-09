@@ -470,6 +470,8 @@ fn documents_are_mapped_from_the_server(cx: &mut TestAppContext) {
         documents_loaded(state) && state.status() == ConnectionStatus::Live
     });
     state.read_with(cx, |state, _| {
+        assert_eq!(state.summary().merged_today, None);
+        assert_eq!(state.summary().reassigned, None);
         let [plans, assessments, _, _] = document_values();
         let plans: a2m_api::PlansResponse = serde_json::from_value(plans).unwrap();
         assert_eq!(state.plans(), a2m_model::plan_rows(&plans));

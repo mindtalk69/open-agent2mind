@@ -142,9 +142,9 @@ pub enum DispatchResult {
 pub struct Summary {
     pub running: u32,
     pub queued: u32,
-    pub merged_today: u32,
+    pub merged_today: Option<u32>,
     pub held: u32,
-    pub reassigned: u32,
+    pub reassigned: Option<u32>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]

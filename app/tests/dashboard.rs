@@ -19,7 +19,6 @@ use state::{AppState, StateEvent};
 fn open_dashboard(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<AppState>) {
     open_dashboard_at_size(cx, 90., 150.)
 }
-
 fn open_dashboard_at_size(
     cx: &mut TestAppContext,
     width: f32,
@@ -135,7 +134,6 @@ fn renders_summary_fleet_notices_and_recent_dispatches(cx: &mut TestAppContext) 
                 .iter()
                 .any(|text| text.visible() && text.text() == "Work")
         );
-        // DataTable exposes its header separately from the five data rows.
         assert_eq!(rows.iter().filter(|row| row.label().is_some()).count(), 5);
         for dispatch in state.recent_dispatches() {
             let row = window.find(SharedString::from(format!(
@@ -171,6 +169,8 @@ fn renders_summary_fleet_notices_and_recent_dispatches(cx: &mut TestAppContext) 
                 assert!(label.contains(expected));
             }
         }
+        assert_eq!(state.summary().merged_today, Some(14));
+        assert_eq!(state.summary().reassigned, Some(9));
     })
     .unwrap();
 }
@@ -279,6 +279,49 @@ fn changed_state_shows_empty_content_then_recovers(cx: &mut TestAppContext) {
             state.read(cx).fleet().len()
         );
         assert!(window.find("dispatch-2026-12-06T10:59:00Z-codex").visible());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn live_built_summary_renders_missing_counters_as_dashes(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    cx.update(theme::apply);
+    let state = cx.new(|cx| AppState::disconnected("localhost".into(), cx));
+    state.update(cx, |state, cx| {
+        state.connect(
+            a2m_client::Config {
+                base_url: "http://127.0.0.1:1".into(),
+                token: None,
+            },
+            cx,
+        )
+    });
+    state.read_with(cx, |state, _| {
+        assert_eq!(state.summary().merged_today, None);
+        assert_eq!(state.summary().reassigned, None);
+    });
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| dashboard::DashboardView::new(&state, window, cx))
+        })
+        .expect("open Dashboard")
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let painted = texts(window);
+        for (key, label) in [("merged", "Merged today"), ("reassigned", "Reassigned")] {
+            let id = SharedString::from(format!("dashboard-summary-{key}"));
+            assert_eq!(
+                window.find(id.clone()).label(),
+                Some(format!("{label}: —").as_str())
+            );
+            assert!(painted.iter().any(|text| text.visible()
+                && text.path().contains(&id.clone().into())
+                && text.text() == "—"));
+        }
+        assert_eq!(state.read(cx).summary().merged_today, None);
+        assert_eq!(state.read(cx).summary().reassigned, None);
     })
     .unwrap();
 }

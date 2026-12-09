@@ -193,7 +193,7 @@ fn design_selectors_expose_complete_samples_and_keep_them_offline(cx: &mut TestA
                 summary.held,
                 summary.reassigned
             ),
-            (3, 2, 14, 1, 9)
+            (3, 2, Some(14), 1, Some(9))
         );
         assert_eq!(state.server_label(), "mlk-server");
         assert_eq!(
