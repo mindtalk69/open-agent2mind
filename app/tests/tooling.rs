@@ -133,3 +133,27 @@ fn state_events_refresh_tables_and_empty_data_recovers(cx: &mut TestAppContext) 
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn unknown_tools_render_dashes(cx: &mut TestAppContext) {
+    let (handle, state) = open_tooling(cx);
+    state.update(cx, |state, cx| {
+        *state = AppState::default();
+        state.apply_document(
+            a2m_api::Route::State,
+            serde_json::json!({"scan": {"projects": [{"name": "unknown-tools"}]}}),
+        );
+        cx.emit(StateEvent::Changed);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("tooling-project-unknown-tools").label(),
+            Some("unknown-tools, —, —, —, —")
+        );
+        assert!(window.find("tooling-project-unknown-tools").visible());
+    })
+    .unwrap();
+}

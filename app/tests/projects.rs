@@ -209,3 +209,38 @@ fn offline_notice_is_shown_when_offline(cx: &mut TestAppContext) {
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn unknown_documents_render_dash_and_unknown_accessibility_label(cx: &mut TestAppContext) {
+    let (handle, state) = open_projects(cx);
+    state.update(cx, |state, cx| {
+        *state = AppState::default();
+        state.apply_document(
+            a2m_api::Route::State,
+            serde_json::json!({"scan": {"projects": [{"name": "unknown-project"}]}}),
+        );
+        cx.emit(StateEvent::Changed);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let painted = texts(window);
+        for (letter, name) in [
+            ("S", "Schema"),
+            ("I", "Index"),
+            ("L", "Log"),
+            ("G", "Glossary"),
+        ] {
+            let id = format!("doc-unknown-project-{letter}");
+            assert_eq!(
+                window.find(SharedString::from(id.clone())).label(),
+                Some(format!("{name} unknown").as_str())
+            );
+            assert!(painted.iter().any(|text| text.visible()
+                && text.text() == "—"
+                && text.path().contains(&id.clone().into())));
+        }
+    })
+    .unwrap();
+}

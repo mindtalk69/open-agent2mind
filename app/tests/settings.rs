@@ -201,3 +201,35 @@ fn empty_settings_recover_on_state_change(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_match(cx, handle, 4, "opus-lead");
 }
+
+#[gpui_kit::test]
+fn live_profiles_show_unknown_role_check_and_no_invented_rules(cx: &mut TestAppContext) {
+    let (handle, state) = open_settings(cx);
+    state.update(cx, |state, cx| {
+        *state = AppState::default();
+        state.apply_document(a2m_api::Route::OrchestratorProfiles, serde_json::json!({
+            "profiles": {"live-lead": {"agent": "codex", "model": "live-model"}}, "default": "live-lead"
+        }));
+        state.apply_document(a2m_api::Route::State, serde_json::json!({"scan": {"projects": [{"name": "live-project"}]}}));
+        cx.emit(StateEvent::Changed);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("orchestrator-profile-live-lead").label(),
+            Some("live-lead (default), codex, live-model, —, 1")
+        );
+        assert!(
+            texts(window)
+                .iter()
+                .any(|t| t.visible() && t.text() == "No routing rules")
+        );
+        assert_eq!(
+            window.find("try-result").label(),
+            Some("No matching rule · —")
+        );
+    })
+    .unwrap();
+}

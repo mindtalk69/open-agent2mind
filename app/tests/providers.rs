@@ -325,3 +325,30 @@ fn provider_fields_stack_without_wrapping_in_a_narrow_pane(cx: &mut TestAppConte
         .unwrap();
     }
 }
+
+#[gpui_kit::test]
+fn live_role_binding_is_visible_in_provider_detail(cx: &mut TestAppContext) {
+    let (handle, state) = open_providers(cx);
+    state.update(cx, |state, cx| {
+        *state = AppState::default();
+        state.apply_document(a2m_api::Route::Roles, serde_json::json!({"roles": {"reviewer": {"provider": "live-provider"}}}));
+        state.apply_document(a2m_api::Route::State, serde_json::json!({"scan": {}, "providers": {"providers": [{"id": "live-provider", "label": "Live Provider"}]}}));
+        cx.emit(StateEvent::Changed);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window
+                .find("provider-bound-agent-live-provider-reviewer")
+                .label(),
+            Some("reviewer · Role")
+        );
+        assert_eq!(
+            window.find("provider-detail").label(),
+            Some("Live Provider (live-provider)")
+        );
+    })
+    .unwrap();
+}
