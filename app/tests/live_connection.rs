@@ -562,6 +562,124 @@ fn absent_run_log_targets_make_no_requests(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn selected_run_log_starts_when_live_patch_supplies_target(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let server = Server::new();
+    let state = connect(cx, &server);
+    let mut snapshot = run_log_snapshot();
+    snapshot["snapshot"]["tasks"][0]["project"] = serde_json::Value::Null;
+    snapshot["snapshot"]["tasks"][0]["worktree"] = serde_json::Value::Null;
+    server.reply(Reply::stream(&[snapshot.clone()]));
+    wait_state(cx, &state, |s| s.runs().len() == 4);
+    state.update(cx, |s, cx| s.select_run(Some("run-a"), cx));
+    drive_for(cx, Duration::from_millis(1600));
+    assert!(server.requests.try_recv().is_err());
+
+    let mut task = snapshot["snapshot"]["tasks"][0].clone();
+    task["project"] = "project a".into();
+    task["worktree"] = "tree-a".into();
+    let mut patch: serde_json::Value = serde_json::from_str(include_str!(
+        "../../crates/a2m-api/tests/fixtures/patch.json"
+    ))
+    .unwrap();
+    patch["seq"] = 5.into();
+    patch["revision"] = 5.into();
+    patch["tasks"] = serde_json::json!([task]);
+    server
+        .stream_messages
+        .send(format!("data: {patch}\n\n"))
+        .unwrap();
+    server.request(
+        cx,
+        "/api/runs/log?project=project+a&worktree=tree-a&offset=0",
+    );
+    server.reply(log_reply(9, 9, "first\npar", false));
+    wait_state(cx, &state, |s| s.log("run-a") == ["first"]);
+
+    // Further live updates with the same target retain lines, partial text and cursor.
+    for seq in [6, 7] {
+        patch["seq"] = seq.into();
+        patch["revision"] = seq.into();
+        server
+            .stream_messages
+            .send(format!("data: {patch}\n\n"))
+            .unwrap();
+        wait_state(cx, &state, |s| s.seq() == seq);
+        assert_eq!(
+            state.read_with(cx, |s, _| s.log("run-a").to_vec()),
+            ["first"]
+        );
+    }
+    let changes = Rc::new(Cell::new(0));
+    let observed = changes.clone();
+    let _subscription = cx.update(|cx| {
+        cx.subscribe(&state, move |_, _: &StateEvent, _| {
+            observed.set(observed.get() + 1)
+        })
+    });
+    server
+        .stream_messages
+        .send(format!("data: {patch}\n\n"))
+        .unwrap();
+    state.update(cx, |s, cx| s.select_run(Some("run-a"), cx));
+    drive_for(cx, Duration::from_millis(200));
+    assert_eq!(changes.get(), 0);
+    assert!(server.requests.try_recv().is_err());
+    server.request(
+        cx,
+        "/api/runs/log?project=project+a&worktree=tree-a&offset=9",
+    );
+    server.reply(log_reply(14, 14, "tial\n", false));
+    wait_state(cx, &state, |s| s.log("run-a") == ["first", "partial"]);
+}
+
+#[gpui_kit::test]
+fn selected_run_log_restarts_when_live_snapshot_changes_target(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let server = Server::new();
+    let state = connect(cx, &server);
+    let mut snapshot = run_log_snapshot();
+    server.reply(Reply::stream(&[snapshot.clone()]));
+    wait_state(cx, &state, |s| s.runs().len() == 4);
+    state.update(cx, |s, cx| s.select_run(Some("run-a"), cx));
+    server.request(
+        cx,
+        "/api/runs/log?project=project+a&worktree=tree-a&offset=0",
+    );
+    server.reply(log_reply(7, 7, "old\npar", false));
+    wait_state(cx, &state, |s| s.log("run-a") == ["old"]);
+
+    for (seq, field, value, path) in [
+        (
+            5,
+            "project",
+            "project-b",
+            "/api/runs/log?project=project-b&worktree=tree-a&offset=0",
+        ),
+        (
+            6,
+            "worktree",
+            "tree-b",
+            "/api/runs/log?project=project-b&worktree=tree-b&offset=0",
+        ),
+    ] {
+        snapshot["seq"] = seq.into();
+        snapshot["revision"] = seq.into();
+        snapshot["snapshot"]["seq"] = seq.into();
+        snapshot["snapshot"]["revision"] = seq.into();
+        snapshot["snapshot"]["tasks"][0][field] = value.into();
+        server
+            .stream_messages
+            .send(format!("data: {snapshot}\n\n"))
+            .unwrap();
+        server.request(cx, path);
+        assert!(state.read_with(cx, |s, _| s.log("run-a").is_empty()));
+        server.reply(log_reply(9, 9, "new\npiece", false));
+        wait_state(cx, &state, |s| s.log("run-a") == ["new"]);
+    }
+}
+
+#[gpui_kit::test]
 fn runs_view_selects_logs_and_cancels_an_old_inflight_request(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     cx.update(gpui_kit::init);

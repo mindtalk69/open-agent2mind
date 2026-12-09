@@ -1000,6 +1000,7 @@ impl AppState {
             self.summary = summary_from_snapshot(snapshot);
             self.recent_dispatches = recent_dispatches(snapshot, &self.fleet);
         }
+        self.refresh_run_log_target();
     }
 
     pub fn sample(cx: &mut Context<Self>) -> Self {
@@ -1194,15 +1195,20 @@ impl AppState {
     }
 
     pub fn select_run(&mut self, id: Option<&str>, cx: &mut Context<Self>) {
-        let Some(sender) = &self.run_log_target else {
-            return;
-        };
-        if self.selected_run.as_deref() == id {
+        if self.run_log_target.is_none() || self.selected_run.as_deref() == id {
             return;
         }
         self.selected_run = id.map(str::to_owned);
-        self.run_log_generation += 1;
-        let target = id.and_then(|id| {
+        if self.refresh_run_log_target() {
+            Self::changed(cx);
+        }
+    }
+
+    fn refresh_run_log_target(&mut self) -> bool {
+        let Some(sender) = &self.run_log_target else {
+            return false;
+        };
+        let mut target = self.selected_run.as_deref().and_then(|id| {
             let task = self.live.task(id)?;
             Some(RunLogTarget {
                 run_id: id.into(),
@@ -1211,12 +1217,17 @@ impl AppState {
                 generation: self.run_log_generation,
             })
         });
+        if target == self.run_log.target {
+            return false;
+        }
+        self.run_log_generation += 1;
+        if let Some(target) = &mut target {
+            target.generation = self.run_log_generation;
+        }
         let changed = !self.run_log.lines.is_empty();
         self.run_log = RunLogState::new(target.clone());
         let _ = sender.send(target);
-        if changed {
-            Self::changed(cx);
-        }
+        changed
     }
 
     pub fn log(&self, run_id: &str) -> &[String] {
