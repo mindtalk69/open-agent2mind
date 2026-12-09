@@ -68,3 +68,4 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-09 | agy | research | docs/spec/live-data-gaps.md | merged | oa2m-live L3: field map for six screens; spot-checked against server (tooling and strategy GET return 404); no secrets
 2026-12-09 | codex | core | crates/a2m-client/src/lib.rs | merged | L4a: JSON GET timeout 45s, connect/SSE stay 10s
 2026-12-09 | goose | core | app/src/{model,state,views/dashboard}.rs + tests | merged | L4b: merged_today/reassigned Option, dash when live
+2026-12-09 | codex | core | app/src/state.rs, tests | merged | L4c Fleet+Dashboard live mapping; gate accept; codebuddy independent review accept (0 findings); 255 tests, clippy, fmt green
