@@ -16,3 +16,9 @@ Known facts to assess:
 
 Report: verdict (accept | changes-needed), blocking findings with file:line, nonblocking suggestions, checks run with
 results, and what was not verified.
+
+## Environment (second attempt)
+- `cargo` is not on PATH: run `export PATH="$HOME/.cargo/bin:$PATH"` first.
+- Do not invoke any skill (it is refused in headless mode and ends the run). Read files directly.
+- Write the report file before running long commands, then update it with the results. The task is not done
+  without that file.
