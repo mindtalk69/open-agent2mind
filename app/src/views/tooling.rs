@@ -34,6 +34,7 @@ impl ProjectToolsTable {
             ToolState::Installed => "Installed",
             ToolState::Missing => "Missing",
             ToolState::Outdated => "Outdated",
+            ToolState::Unknown => "—",
         }
     }
 }
@@ -78,6 +79,7 @@ impl TableDelegate for ProjectToolsTable {
                     ToolState::Installed => cx.theme().success,
                     ToolState::Missing => cx.theme().danger,
                     ToolState::Outdated => cx.theme().warning,
+                    ToolState::Unknown => cx.theme().muted_foreground,
                 })
             })
             .child(self.cell_text(row, col).to_owned())

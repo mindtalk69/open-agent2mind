@@ -97,6 +97,9 @@ pub(crate) enum FeedUpdate {
     Coordination(Vec<CoordinationEntry>),
     Notices(Vec<Notice>),
     Fleet(Vec<FleetRow>),
+    Providers(Vec<ProviderRow>),
+    Projects(Vec<ProjectRow>),
+    Tooling(Vec<ProjectTooling>, Vec<AgentTooling>),
 }
 
 /// `/api/state` is untyped; preserve every scanned agent even if some fields are absent.
@@ -175,6 +178,197 @@ pub(crate) fn fleet_update(response: &Value) -> Option<FeedUpdate> {
     ))
 }
 
+/// Fan out one state response; failed scans leave every screen's last good rows intact.
+pub(crate) fn state_updates(response: &Value) -> Vec<FeedUpdate> {
+    if response["ok"].as_bool() == Some(false) || !response["scan"].is_object() {
+        return Vec::new();
+    }
+    let mut updates: Vec<_> = fleet_update(response).into_iter().collect();
+    updates.extend([
+        FeedUpdate::Providers(provider_rows(response)),
+        FeedUpdate::Projects(project_rows(response)),
+        FeedUpdate::Tooling(project_tooling_rows(response), agent_tooling_rows(response)),
+    ]);
+    updates
+}
+
+pub(crate) fn provider_rows(response: &Value) -> Vec<ProviderRow> {
+    let bindings = response["providers"]["bindings"].as_array();
+    response["providers"]["providers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|provider| {
+            let id = provider["id"].as_str().unwrap_or_default();
+            let models = provider["models"].as_array();
+            ProviderRow {
+                id: id.into(),
+                label: [provider["label"].as_str(), provider["kindLabel"].as_str()]
+                    .into_iter()
+                    .flatten()
+                    .find(|label| !label.is_empty())
+                    .unwrap_or(id)
+                    .into(),
+                key_state: if provider["validation"]["ok"].as_bool() == Some(false) {
+                    KeyState::Rejected
+                } else if provider["validationStatus"].as_str() == Some("accepted") {
+                    KeyState::Accepted
+                } else {
+                    KeyState::Unknown
+                },
+                model_count: models.map_or(0, Vec::len),
+                endpoint: provider["endpoint"]
+                    .as_str()
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_owned),
+                masked_key: provider["credential"]["masked"].as_str().map(str::to_owned),
+                key_source: provider["credential"]["source"].as_str().map(str::to_owned),
+                fingerprint: provider["credential"]["fingerprint"]
+                    .as_str()
+                    .map(str::to_owned),
+                last_checked: provider["validation"]["validatedAt"]
+                    .as_str()
+                    .map(str::to_owned),
+                bound_agents: bindings
+                    .into_iter()
+                    .flatten()
+                    .flat_map(|binding| {
+                        let agent = binding["agent"].as_str().unwrap_or_default();
+                        let default = binding["provider"].as_str() == Some(id);
+                        let fallback = binding["fallback"].as_array().is_some_and(|fallbacks| {
+                            fallbacks.iter().any(|value| value.as_str() == Some(id))
+                        });
+                        [(default, "Default"), (fallback, "Fallback")]
+                            .into_iter()
+                            .filter(|(bound, _)| *bound)
+                            .map(move |(_, kind)| (agent.to_owned(), kind.to_owned()))
+                    })
+                    .collect(),
+                models: models
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|entry| {
+                        let model = entry.as_str().or_else(|| entry["id"].as_str())?;
+                        let used_by = bindings.into_iter().flatten().find_map(|binding| {
+                            // The server keys providerModels by provider ID, with the model as its value.
+                            (binding["providerModels"][id].as_str() == Some(model))
+                                .then(|| binding["agent"].as_str())
+                                .flatten()
+                                .map(|agent| format!("{agent} · default"))
+                        });
+                        Some(ModelUse {
+                            model: model.into(),
+                            used_by,
+                        })
+                    })
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
+fn doc_presence(value: &Value) -> DocPresence {
+    match value.as_bool() {
+        Some(true) => DocPresence::Present,
+        Some(false) => DocPresence::Missing,
+        None => DocPresence::Unknown,
+    }
+}
+
+pub(crate) fn project_rows(response: &Value) -> Vec<ProjectRow> {
+    response["scan"]["projects"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|project| {
+            let name = project["name"].as_str().unwrap_or_default();
+            let strategy = &response["strategy"]["projects"][name];
+            ProjectRow {
+                name: name.into(),
+                workers: project["fleetAgents"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect(),
+                orchestrator: project["fleet"]["policy"]["orchestrator"]
+                    .as_str()
+                    .or_else(|| strategy["policy"]["orchestrator"].as_str())
+                    .unwrap_or_default()
+                    .into(),
+                docs: [
+                    doc_presence(&project["docs"]["fleet"]),
+                    DocPresence::Unknown,
+                    doc_presence(&project["docs"]["log"]),
+                    DocPresence::Unknown,
+                ],
+                has_lanes: project["hasFleet"].as_bool() == Some(true)
+                    && project.get("fleet").is_none_or(|fleet| {
+                        fleet["lanes"]
+                            .as_array()
+                            .is_some_and(|lanes| !lanes.is_empty())
+                    }),
+                in_apply: strategy["apply"].as_bool() == Some(true),
+                stale_lanes: 0,
+            }
+        })
+        .collect()
+}
+
+fn tool_state(value: Option<bool>) -> ToolState {
+    match value {
+        Some(true) => ToolState::Installed,
+        Some(false) => ToolState::Missing,
+        None => ToolState::Unknown,
+    }
+}
+
+pub(crate) fn project_tooling_rows(response: &Value) -> Vec<ProjectTooling> {
+    response["scan"]["projects"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|project| {
+            let tooling = &project["tooling"];
+            let exploration_policy = match (
+                tooling["agentsPolicy"].as_bool(),
+                tooling["claudePolicy"].as_bool(),
+            ) {
+                (Some(true), _) | (_, Some(true)) => ToolState::Installed,
+                (Some(false), _) | (_, Some(false)) => ToolState::Missing,
+                (None, None) => ToolState::Unknown,
+            };
+            ProjectTooling {
+                project: project["name"].as_str().unwrap_or_default().into(),
+                rtk: tool_state(tooling["rtk"].as_bool()),
+                codex_hook: tool_state(tooling["codexHook"].as_bool()),
+                exploration_policy,
+                jcodemunch: ToolState::Unknown,
+            }
+        })
+        .collect()
+}
+
+pub(crate) fn agent_tooling_rows(response: &Value) -> Vec<AgentTooling> {
+    let agents = response["scan"]["projects"]
+        .as_array()
+        .and_then(|projects| projects.first())
+        .and_then(|project| project["tooling"]["tokeneconomizer"]["agents"].as_object());
+    let mut rows: Vec<_> = agents
+        .into_iter()
+        .flatten()
+        .filter_map(|(agent, registered)| {
+            Some(AgentTooling {
+                agent: agent.clone(),
+                registered: registered.as_bool()?,
+            })
+        })
+        .collect();
+    rows.sort_by(|a, b| a.agent.cmp(&b.agent));
+    rows
+}
+
 pub(crate) fn fleet_busy(agent: &str, snapshot: &Snapshot) -> bool {
     snapshot.tasks.iter().any(|task| {
         task.agent.as_deref() == Some(agent)
@@ -247,21 +441,22 @@ pub(crate) fn recent_dispatches(snapshot: &Snapshot, fleet: &[FleetRow]) -> Vec<
 // Each route has its own clock and request future, so a slow or failed route cannot
 // hold up another route or the live feed. All futures belong to the existing network
 // task and are dropped together when its GPUI receiver closes.
-async fn document_feed<T: DeserializeOwned>(
+async fn document_feed<T: DeserializeOwned, U: IntoIterator<Item = FeedUpdate>>(
     client: &Client,
     route: Route,
     updates: &mpsc::Sender<FeedUpdate>,
-    map: impl Fn(T) -> Option<FeedUpdate>,
+    map: impl Fn(T) -> U,
 ) {
     let mut interval = tokio::time::interval(Duration::from_secs(15));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         interval.tick().await;
-        if let Ok(response) = client.get(&route).await
-            && let Some(update) = map(response)
-            && updates.send(update).await.is_err()
-        {
-            return;
+        if let Ok(response) = client.get(&route).await {
+            for update in map(response) {
+                if updates.send(update).await.is_err() {
+                    return;
+                }
+            }
         }
     }
 }
@@ -363,7 +558,7 @@ async fn network_feed(config: Config, updates: &mpsc::Sender<FeedUpdate>) {
                 }),
                 document_feed(&client, Route::Coordination, updates, coordination_update),
                 document_feed(&client, Route::Notices, updates, notices_update),
-                document_feed(&client, Route::State, updates, |response: Value| fleet_update(&response)),
+                document_feed(&client, Route::State, updates, |response: Value| state_updates(&response)),
             );
         } => {},
     }
@@ -427,6 +622,10 @@ impl AppState {
             || self.server_label != server_label
             || self.live.snapshot().is_some()
             || !self.fleet.is_empty()
+            || !self.providers.is_empty()
+            || !self.projects.is_empty()
+            || !self.project_tooling.is_empty()
+            || !self.agent_tooling.is_empty()
             || !self.recent_dispatches.is_empty()
             || self.summary != Summary::default()
             || !self.plans.is_empty()
@@ -493,6 +692,23 @@ impl AppState {
                                 let before = std::mem::replace(&mut state.fleet, rows);
                                 state.refresh_live_views();
                                 before != state.fleet
+                            }
+                            FeedUpdate::Providers(rows) => {
+                                let changed = state.providers != rows;
+                                state.providers = rows;
+                                changed
+                            }
+                            FeedUpdate::Projects(rows) => {
+                                let changed = state.projects != rows;
+                                state.projects = rows;
+                                changed
+                            }
+                            FeedUpdate::Tooling(projects, agents) => {
+                                let changed = state.project_tooling != projects
+                                    || state.agent_tooling != agents;
+                                state.project_tooling = projects;
+                                state.agent_tooling = agents;
+                                changed
                             }
                             FeedUpdate::Plans(rows, details) => {
                                 let changed = state.plans != rows || state.plan_details != details;

@@ -57,6 +57,7 @@ fn format_docs_summary(docs: &[DocPresence; 4]) -> String {
             let state = match presence {
                 DocPresence::Present => "present",
                 DocPresence::Missing => "missing",
+                DocPresence::Unknown => "unknown",
             };
             format!("{name} {state}")
         })
@@ -89,6 +90,7 @@ impl ProjectsTable {
                 .map(|((letter, _), presence)| match presence {
                     DocPresence::Present => (*letter).to_string(),
                     DocPresence::Missing => format!("{letter} (missing)"),
+                    DocPresence::Unknown => "—".into(),
                 })
                 .collect::<Vec<_>>()
                 .join(" "),
@@ -181,8 +183,8 @@ impl TableDelegate for ProjectsTable {
                 .gap_2()
                 .children(DOC_SPECS.iter().zip(project.docs.iter()).map(
                     |((letter, name), presence)| {
-                        let missing = *presence == DocPresence::Missing;
-                        let color = if missing {
+                        let present = *presence == DocPresence::Present;
+                        let color = if !present {
                             theme.muted_foreground
                         } else {
                             theme.success
@@ -196,23 +198,24 @@ impl TableDelegate for ProjectsTable {
                             .justify_center()
                             .size_5()
                             .rounded(cx.radius_sm())
-                            .bg(if missing {
+                            .bg(if !present {
                                 theme.muted
                             } else {
                                 theme.success.opacity(0.15)
                             })
-                            .when(!missing, |chip| {
+                            .when(present, |chip| {
                                 chip.border_1().border_color(theme.success.opacity(0.35))
                             })
                             .font_family(theme.mono_font_family.clone())
                             .text_xs()
                             .text_color(color);
-                        if missing {
-                            el = el.aria_label(format!("{name} missing"));
-                        } else {
-                            el = el.aria_label(format!("{name} present"));
-                        }
-                        el.child(*letter).test_text(*letter)
+                        let (status, text) = match presence {
+                            DocPresence::Present => ("present", *letter),
+                            DocPresence::Missing => ("missing", *letter),
+                            DocPresence::Unknown => ("unknown", "—"),
+                        };
+                        el = el.aria_label(format!("{name} {status}"));
+                        el.child(text).test_text(text)
                     },
                 ))
                 .into_any_element(),
