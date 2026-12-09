@@ -303,6 +303,9 @@ mod tests {
                 name: "project".into(),
             },
             Route::Version,
+            Route::ProjectsAudit,
+            Route::OrchestratorProfiles,
+            Route::Roles,
         ];
         for route in routes {
             let request = client.request(&route).build().unwrap();

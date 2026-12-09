@@ -45,6 +45,12 @@ pub enum Route {
         name: String,
     },
     Version,
+    /// `/api/projects/audit`: per-project lane audit (`projects[name].summary.stale`); cold calls can exceed 15 s.
+    ProjectsAudit,
+    /// `/api/roles/orchestrator-profiles` -> `{ok, profiles, default}`.
+    OrchestratorProfiles,
+    /// `/api/roles`: role bindings.
+    Roles,
 }
 
 impl Route {
@@ -114,6 +120,9 @@ impl Route {
             }
             ProjectFleet { name } => (format!("/api/projects/{name}/fleet"), vec![]),
             Version => ("/api/version".into(), vec![]),
+            ProjectsAudit => ("/api/projects/audit".into(), vec![]),
+            OrchestratorProfiles => ("/api/roles/orchestrator-profiles".into(), vec![]),
+            Roles => ("/api/roles".into(), vec![]),
         }
     }
 }
