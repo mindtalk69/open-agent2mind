@@ -69,3 +69,4 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-09 | codex | core | crates/a2m-client/src/lib.rs | merged | L4a: JSON GET timeout 45s, connect/SSE stay 10s
 2026-12-09 | goose | core | app/src/{model,state,views/dashboard}.rs + tests | merged | L4b: merged_today/reassigned Option, dash when live
 2026-12-09 | codex | core | app/src/state.rs, tests | merged | L4c Fleet+Dashboard live mapping; gate accept; codebuddy independent review accept (0 findings); 255 tests, clippy, fmt green
+2026-12-09 | codex | core | state.rs, model.rs, views/projects+tooling, tests | merged | L4d Providers/Projects/Tooling from /api/state, Unknown variants; gate accept; 259 tests green; view tests for Unknown missing -> L4e; no independent review yet
