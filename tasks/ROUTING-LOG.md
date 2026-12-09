@@ -66,3 +66,5 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-09 | kilocode | review & tests | tasks/reviews/oa2m-live-l2-review.md | merged | independent review of L2: accept; first attempt wrote no report (cargo PATH, rejected skill call), retry ok; JEV objected both times, overruled by orchestrator per operator request
 2026-12-09 | codex | core implementation | app/tests/live_connection.rs | merged | Windows abort fix for L2 fake server (CI windows was red after L2 merge)
 2026-12-09 | agy | research | docs/spec/live-data-gaps.md | merged | oa2m-live L3: field map for six screens; spot-checked against server (tooling and strategy GET return 404); no secrets
+2026-12-09 | codex | core | crates/a2m-client/src/lib.rs | merged | L4a: JSON GET timeout 45s, connect/SSE stay 10s
+2026-12-09 | goose | core | app/src/{model,state,views/dashboard}.rs + tests | merged | L4b: merged_today/reassigned Option, dash when live
