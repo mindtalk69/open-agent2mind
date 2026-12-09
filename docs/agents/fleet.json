@@ -177,7 +177,7 @@
     {
       "agent": "kilocode",
       "enabled": true,
-      "lane": "review & second opinion",
+      "lane": "review & tests",
       "model": "azfoundry/gpt-6-astra",
       "effort": null,
       "fallbackModels": [],
