@@ -4,8 +4,8 @@
 #![allow(dead_code)]
 
 use a2m_api::{
-    AssessmentSummary, AssessmentsResponse, LiveMessage, LiveSource, PlanSummary, Route,
-    SnapshotMessage, Task,
+    AssessmentSummary, AssessmentsResponse, LiveMessage, LiveSource, NoticesResponse, PlanSummary,
+    PlansResponse, Route, SnapshotMessage, Task,
 };
 use a2m_client::{Client, Config, Error, LiveEvent, ResyncHandle, StreamStatus};
 use a2m_model::{
@@ -13,7 +13,7 @@ use a2m_model::{
 };
 use futures_core::stream::Stream;
 use gpui_kit::{Context, EventEmitter, Task as GpuiTask, http_client::Url};
-use serde::Deserialize;
+use serde::{Deserialize, de::DeserializeOwned};
 use std::{future::poll_fn, pin::pin, thread, time::Duration};
 use tokio::sync::mpsc;
 
@@ -91,6 +91,93 @@ pub struct AppState {
 enum FeedUpdate {
     Status(ConnectionStatus),
     Message(Box<LiveMessage>, ResyncHandle),
+    Plans(Vec<PlanRow>, Vec<PlanSummary>),
+    Assessments(Vec<AssessmentRow>),
+    Coordination(Vec<CoordinationEntry>),
+    Notices(Vec<Notice>),
+}
+
+// Each route has its own clock and request future, so a slow or failed route cannot
+// hold up another route or the live feed. All futures belong to the existing network
+// task and are dropped together when its GPUI receiver closes.
+async fn document_feed<T: DeserializeOwned>(
+    client: &Client,
+    route: Route,
+    updates: &mpsc::Sender<FeedUpdate>,
+    map: impl Fn(T) -> Option<FeedUpdate>,
+) {
+    let mut interval = tokio::time::interval(Duration::from_secs(15));
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        interval.tick().await;
+        if let Ok(response) = client.get(&route).await
+            && let Some(update) = map(response)
+            && updates.send(update).await.is_err()
+        {
+            return;
+        }
+    }
+}
+
+fn coordination_update(response: serde_json::Value) -> Option<FeedUpdate> {
+    if response.get("ok").and_then(|value| value.as_bool()) == Some(false) {
+        return None;
+    }
+    let entries = response.get("recent")?.as_array()?;
+    Some(FeedUpdate::Coordination(
+        entries
+            .iter()
+            .filter_map(|entry| {
+                Some(CoordinationEntry {
+                    id: entry.get("id")?.as_str()?.into(),
+                    at: entry.get("at")?.as_str()?.into(),
+                    summary: entry
+                        .get("detail")
+                        .and_then(|value| value.as_str())
+                        .filter(|detail| !detail.is_empty())
+                        .or_else(|| entry.get("type").and_then(|value| value.as_str()))
+                        .unwrap_or_default()
+                        .into(),
+                })
+            })
+            .collect(),
+    ))
+}
+
+fn notices_update(response: NoticesResponse) -> Option<FeedUpdate> {
+    if !response.ok {
+        return None;
+    }
+    Some(FeedUpdate::Notices(
+        response
+            .notices
+            .into_iter()
+            .filter(|notice| !notice.dismissed)
+            .map(|notice| Notice {
+                severity: match notice.severity.as_deref() {
+                    Some("high") => NoticeSeverity::Danger,
+                    Some("medium") => NoticeSeverity::Warning,
+                    _ => NoticeSeverity::Info,
+                },
+                body: [
+                    notice.kind.as_deref(),
+                    notice.project.as_deref(),
+                    notice.agent.as_deref(),
+                ]
+                .into_iter()
+                .flatten()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · "),
+                title: notice
+                    .title
+                    .or(notice.kind)
+                    .unwrap_or_else(|| notice.id.clone()),
+                id: notice.id,
+                action: None,
+            })
+            .collect(),
+    ))
 }
 
 async fn network_feed(config: Config, updates: &mpsc::Sender<FeedUpdate>) {
@@ -117,6 +204,24 @@ async fn network_feed(config: Config, updates: &mpsc::Sender<FeedUpdate>) {
             }
         }
     }
+    tokio::select! {
+        _ = live_feed(&client, updates) => {},
+        _ = async {
+            tokio::join!(
+                document_feed(&client, Route::Plans, updates, |response: PlansResponse| {
+                    response.ok.then(|| FeedUpdate::Plans(plan_rows(&response), response.plans))
+                }),
+                document_feed(&client, Route::Assessments, updates, |response: AssessmentsResponse| {
+                    response.ok.then(|| FeedUpdate::Assessments(assessment_rows(&response)))
+                }),
+                document_feed(&client, Route::Coordination, updates, coordination_update),
+                document_feed(&client, Route::Notices, updates, notices_update),
+            );
+        } => {},
+    }
+}
+
+async fn live_feed(client: &Client, updates: &mpsc::Sender<FeedUpdate>) {
     let (stream, resync) = client.live(LiveSource::Dispatch, None);
     let mut stream = pin!(stream);
     while let Some(event) = poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
@@ -172,7 +277,12 @@ impl AppState {
             .unwrap_or_default();
         let changed = self.status != ConnectionStatus::Connecting
             || self.server_label != server_label
-            || self.live.snapshot().is_some();
+            || self.live.snapshot().is_some()
+            || !self.plans.is_empty()
+            || !self.plan_details.is_empty()
+            || !self.assessments.is_empty()
+            || !self.coordination.is_empty()
+            || !self.notices.is_empty();
         // Dropping the previous task discards its queued updates. Each explicit connect
         // starts a new feed, clearing all previous domain data (including sample data).
         *self = Self {
@@ -226,6 +336,27 @@ impl AppState {
                                     resync.resync();
                                 }
                                 before.as_ref() != state.live.snapshot()
+                            }
+                            FeedUpdate::Plans(rows, details) => {
+                                let changed = state.plans != rows || state.plan_details != details;
+                                state.plans = rows;
+                                state.plan_details = details;
+                                changed
+                            }
+                            FeedUpdate::Assessments(rows) => {
+                                let changed = state.assessments != rows;
+                                state.assessments = rows;
+                                changed
+                            }
+                            FeedUpdate::Coordination(entries) => {
+                                let changed = state.coordination != entries;
+                                state.coordination = entries;
+                                changed
+                            }
+                            FeedUpdate::Notices(notices) => {
+                                let changed = state.notices != notices;
+                                state.notices = notices;
+                                changed
                             }
                         };
                         if changed {

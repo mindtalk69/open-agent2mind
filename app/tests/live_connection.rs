@@ -9,11 +9,12 @@ mod views;
 
 use std::{
     cell::Cell,
+    collections::HashMap,
     io::{Read, Write},
     net::{TcpListener, TcpStream},
     rc::Rc,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc,
     },
@@ -29,6 +30,7 @@ use state::{AppState, ConnectionStatus, StateEvent};
 const SNAPSHOT: &str =
     include_str!("../../crates/a2m-api/tests/fixtures/sse-initial-snapshot.json");
 
+#[derive(Clone)]
 struct Reply {
     status: u16,
     body: String,
@@ -36,6 +38,30 @@ struct Reply {
 }
 
 impl Reply {
+    fn value(value: serde_json::Value) -> Self {
+        Self {
+            status: 200,
+            body: value.to_string(),
+            stream: false,
+        }
+    }
+
+    fn write_to(&self, socket: &mut TcpStream) -> std::io::Result<()> {
+        let headers = if self.stream {
+            "Content-Type: text/event-stream\r\n".to_owned()
+        } else {
+            format!(
+                "Content-Type: application/json\r\nContent-Length: {}\r\n",
+                self.body.len()
+            )
+        };
+        write!(
+            socket,
+            "HTTP/1.1 {} Test\r\n{headers}Connection: close\r\n\r\n{}",
+            self.status, self.body
+        )
+    }
+
     fn json(status: u16) -> Self {
         Self {
             status,
@@ -65,6 +91,10 @@ struct Server {
     stream_messages: mpsc::Sender<String>,
     stopped: Arc<AtomicBool>,
     closed_streams: Arc<AtomicUsize>,
+    document_replies: Arc<Mutex<HashMap<String, Option<Reply>>>>,
+    document_requests: Arc<Mutex<HashMap<String, usize>>>,
+    document_responses: Arc<AtomicUsize>,
+    closed_documents: Arc<AtomicUsize>,
     thread: Option<thread::JoinHandle<()>>,
 }
 
@@ -86,11 +116,39 @@ impl Server {
         let (stream_messages, stream_rx) = mpsc::channel::<String>();
         let stopped = Arc::new(AtomicBool::new(false));
         let closed_streams = Arc::new(AtomicUsize::new(0));
+        let document_replies = Arc::new(Mutex::new(HashMap::<String, Option<Reply>>::new()));
+        let document_requests = Arc::new(Mutex::new(HashMap::<String, usize>::new()));
+        let document_responses = Arc::new(AtomicUsize::new(0));
+        let closed_documents = Arc::new(AtomicUsize::new(0));
+        let documents = document_replies.clone();
+        let counts = document_requests.clone();
+        let responses = document_responses.clone();
+        let cancelled = closed_documents.clone();
         let stop = stopped.clone();
         let closed = closed_streams.clone();
         let thread = thread::spawn(move || {
             let mut streams: Vec<TcpStream> = Vec::new();
+            let mut pending_documents: Vec<(String, TcpStream)> = Vec::new();
             while !stop.load(Ordering::SeqCst) {
+                pending_documents.retain_mut(|(path, socket)| {
+                    if matches!(socket.peek(&mut [0]), Ok(0)) {
+                        cancelled.fetch_add(1, Ordering::SeqCst);
+                        return false;
+                    }
+                    let reply = documents
+                        .lock()
+                        .unwrap()
+                        .get(path)
+                        .cloned()
+                        .unwrap_or_else(|| Some(Reply::value(serde_json::json!({"ok": false}))));
+                    if let Some(reply) = reply {
+                        reply.write_to(socket).unwrap();
+                        responses.fetch_add(1, Ordering::SeqCst);
+                        false
+                    } else {
+                        true
+                    }
+                });
                 streams.retain_mut(|stream| match stream.read(&mut [0]) {
                     Ok(0) => {
                         closed.fetch_add(1, Ordering::SeqCst);
@@ -120,9 +178,20 @@ impl Server {
                             request.push(byte[0]);
                             assert!(request.len() < 16384);
                         }
-                        request_tx
-                            .send(String::from_utf8(request).unwrap())
-                            .unwrap();
+                        let request = String::from_utf8(request).unwrap();
+                        let path = request.split_whitespace().nth(1).unwrap();
+                        if DOCUMENT_PATHS.contains(&path) {
+                            assert!(
+                                request
+                                    .to_ascii_lowercase()
+                                    .contains("authorization: bearer fake-test-token\r\n")
+                            );
+                            *counts.lock().unwrap().entry(path.to_owned()).or_default() += 1;
+                            socket.set_nonblocking(true).unwrap();
+                            pending_documents.push((path.to_owned(), socket));
+                            continue;
+                        }
+                        request_tx.send(request).unwrap();
                         let reply = loop {
                             if stop.load(Ordering::SeqCst) {
                                 return;
@@ -133,20 +202,7 @@ impl Server {
                                 Err(_) => return,
                             }
                         };
-                        let headers = if reply.stream {
-                            "Content-Type: text/event-stream\r\n".to_owned()
-                        } else {
-                            format!(
-                                "Content-Type: application/json\r\nContent-Length: {}\r\n",
-                                reply.body.len()
-                            )
-                        };
-                        write!(
-                            socket,
-                            "HTTP/1.1 {} Test\r\n{headers}Connection: close\r\n\r\n{}",
-                            reply.status, reply.body
-                        )
-                        .unwrap();
+                        reply.write_to(&mut socket).unwrap();
                         if reply.stream {
                             socket.set_nonblocking(true).unwrap();
                             streams.push(socket);
@@ -166,6 +222,10 @@ impl Server {
             stream_messages,
             stopped,
             closed_streams,
+            document_replies,
+            document_requests,
+            document_responses,
+            closed_documents,
             thread: Some(thread),
         }
     }
@@ -195,7 +255,31 @@ impl Server {
     fn reply(&self, reply: Reply) {
         self.replies.send(reply).unwrap();
     }
+
+    fn document_reply(&self, path: &str, reply: Option<Reply>) {
+        assert!(DOCUMENT_PATHS.contains(&path));
+        self.document_replies
+            .lock()
+            .unwrap()
+            .insert(path.into(), reply);
+    }
+
+    fn document_count(&self, path: &str) -> usize {
+        self.document_requests
+            .lock()
+            .unwrap()
+            .get(path)
+            .copied()
+            .unwrap_or(0)
+    }
 }
+
+const DOCUMENT_PATHS: [&str; 4] = [
+    "/api/plans",
+    "/api/assessments",
+    "/api/coordination",
+    "/api/notices",
+];
 
 impl Drop for Server {
     fn drop(&mut self) {
@@ -242,6 +326,347 @@ fn connect(cx: &mut TestAppContext, server: &Server) -> Entity<AppState> {
     server.reply(Reply::json(200));
     server.request(cx, "/api/live/stream?source=dispatch");
     state
+}
+
+fn document_values() -> [serde_json::Value; 4] {
+    use serde_json::json;
+    [
+        json!({"ok": true, "plans": [
+            {"id": "z-plan", "revision": 3, "state": "ready", "stateLabel": "Ready",
+             "tone": "good", "objective": "Server objective", "project": "project",
+             "tasks": [{"id": "task", "state": "queued"}], "counts": {"queued": 1}},
+            {"id": "a-plan", "revision": 1, "state": "draft", "stateLabel": "Draft", "tone": "quiet"}
+        ]}),
+        json!({"ok": true, "assessments": [
+            {"id": "old", "state": "pending", "updatedAt": "2026-12-08T10:00:00Z"},
+            {"id": "new", "state": "accepted", "project": "project", "revision": 3,
+             "updatedAt": "2026-12-09T10:00:00Z", "stages": ["local", "verification"]}
+        ]}),
+        json!({"ok": true, "recent": [
+            {"id": "detail", "at": "2026-12-09T10:00:00Z", "detail": "Server detail", "type": "ignored"},
+            {"id": "empty", "at": "2026-12-09T09:00:00Z", "detail": "", "type": "fallback"},
+            {"id": "missing", "at": "2026-12-09T08:00:00Z", "type": "missing detail"},
+            {"at": "2026-12-09T07:00:00Z", "detail": "missing id"},
+            {"id": "bad-at", "at": 42}, {"id": 42, "at": "invalid id"}
+        ]}),
+        json!({"ok": true, "notices": [
+            {"id": "high", "at": "now", "severity": "high", "title": "Server title",
+             "kind": "failure", "project": "project", "agent": "codex"},
+            {"id": "dismissed", "at": "now", "severity": "high", "dismissed": true},
+            {"id": "medium", "at": "now", "severity": "medium", "kind": "review", "project": "", "agent": "agy"},
+            {"id": "unknown", "at": "now", "severity": "other", "kind": "update"},
+            {"id": "id-title", "at": "now"}
+        ]}),
+    ]
+}
+
+fn serve_documents(server: &Server) {
+    for (path, value) in DOCUMENT_PATHS.into_iter().zip(document_values()) {
+        server.document_reply(path, Some(Reply::value(value)));
+    }
+}
+
+fn documents_loaded(state: &AppState) -> bool {
+    state.plans().len() == 2
+        && state.assessments().len() == 2
+        && state.coordination().len() == 3
+        && state.notices().len() == 4
+}
+
+#[gpui_kit::test]
+fn documents_are_mapped_from_the_server(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let server = Server::new();
+    serve_documents(&server);
+    let state = connect(cx, &server);
+    server.reply(Reply::stream(&[]));
+    wait_state(cx, &state, |state| {
+        documents_loaded(state) && state.status() == ConnectionStatus::Live
+    });
+    state.read_with(cx, |state, _| {
+        let [plans, assessments, _, _] = document_values();
+        let plans: a2m_api::PlansResponse = serde_json::from_value(plans).unwrap();
+        assert_eq!(state.plans(), a2m_model::plan_rows(&plans));
+        for plan in &plans.plans {
+            assert_eq!(state.plan(&plan.id), Some(plan));
+        }
+        assert_eq!(state.plan("missing"), None);
+        assert_eq!(state.plans()[0].id, "a-plan");
+        assert_eq!(state.plans()[1].counts, "queued: 1");
+        assert_eq!(
+            state.assessments(),
+            a2m_model::assessment_rows(&serde_json::from_value(assessments).unwrap())
+        );
+        assert_eq!(state.assessments()[0].id, "new");
+        assert_eq!(state.assessments()[0].stages, "local, verification");
+        assert_eq!(
+            state
+                .coordination()
+                .iter()
+                .map(|entry| (entry.id.as_str(), entry.at.as_str(), entry.summary.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("detail", "2026-12-09T10:00:00Z", "Server detail"),
+                ("empty", "2026-12-09T09:00:00Z", "fallback"),
+                ("missing", "2026-12-09T08:00:00Z", "missing detail"),
+            ]
+        );
+        assert_eq!(
+            state
+                .notices()
+                .iter()
+                .map(|notice| (
+                    notice.id.as_str(),
+                    notice.severity.clone(),
+                    notice.title.as_str(),
+                    notice.body.as_str()
+                ))
+                .collect::<Vec<_>>(),
+            vec![
+                (
+                    "high",
+                    state::NoticeSeverity::Danger,
+                    "Server title",
+                    "failure · project · codex"
+                ),
+                (
+                    "medium",
+                    state::NoticeSeverity::Warning,
+                    "review",
+                    "review · agy"
+                ),
+                ("unknown", state::NoticeSeverity::Info, "update", "update"),
+                ("id-title", state::NoticeSeverity::Info, "id-title", ""),
+            ]
+        );
+        assert!(state.notices().iter().all(|notice| notice.action.is_none()));
+    });
+}
+
+#[gpui_kit::test]
+fn slow_and_failed_documents_do_not_delay_other_routes_or_live_messages(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let server = Server::new();
+    serve_documents(&server);
+    server.document_reply("/api/plans", None);
+    server.document_reply("/api/assessments", Some(Reply::json(500)));
+    let state = connect(cx, &server);
+    server.reply(Reply::stream(&[serde_json::from_str(SNAPSHOT).unwrap()]));
+    wait_state(cx, &state, |state| {
+        state.status() == ConnectionStatus::Live
+            && state.seq() == 4
+            && state.coordination().len() == 3
+            && state.notices().len() == 4
+    });
+    state.read_with(cx, |state, _| {
+        assert!(state.plans().is_empty());
+        assert!(state.assessments().is_empty());
+    });
+    server.document_reply(
+        "/api/plans",
+        Some(Reply::value(document_values()[0].clone())),
+    );
+    wait_state(cx, &state, |state| state.plans().len() == 2);
+    state.read_with(cx, |state, _| {
+        assert_eq!(state.status(), ConnectionStatus::Live);
+        assert!(state.assessments().is_empty());
+        assert_eq!(state.runs().len(), 1);
+    });
+}
+
+#[gpui_kit::test]
+fn unchanged_and_failed_refetches_preserve_data_without_notifications(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let unchanged = Server::new();
+    let failing = Server::new();
+    let changing = Server::new();
+    serve_documents(&unchanged);
+    serve_documents(&failing);
+    serve_documents(&changing);
+    let state = connect(cx, &unchanged);
+    unchanged.reply(Reply::stream(&[]));
+    let retained = connect(cx, &failing);
+    failing.reply(Reply::stream(&[]));
+    let refreshed = connect(cx, &changing);
+    changing.reply(Reply::stream(&[]));
+    for entity in [&state, &retained, &refreshed] {
+        wait_state(cx, entity, |state| {
+            documents_loaded(state) && state.status() == ConnectionStatus::Live
+        });
+    }
+    let events = Rc::new(Cell::new(0));
+    let notifications = Rc::new(Cell::new(0));
+    let mut subscriptions = Vec::new();
+    for entity in [&state, &retained] {
+        subscriptions.push(cx.update(|cx| {
+            let events = events.clone();
+            cx.subscribe(entity, move |_, _: &StateEvent, _| {
+                events.set(events.get() + 1)
+            })
+        }));
+        subscriptions.push(cx.update(|cx| {
+            let notifications = notifications.clone();
+            cx.observe(entity, move |_, _| {
+                notifications.set(notifications.get() + 1)
+            })
+        }));
+    }
+    failing.document_reply("/api/plans", Some(Reply::json(500)));
+    failing.document_reply(
+        "/api/assessments",
+        Some(Reply::value(serde_json::json!({"ok": false}))),
+    );
+    failing.document_reply(
+        "/api/coordination",
+        Some(Reply::value(serde_json::json!({"ok": false, "recent": []}))),
+    );
+    let mut bad_notices = Reply::json(200);
+    bad_notices.body = "invalid JSON".into();
+    failing.document_reply("/api/notices", Some(bad_notices));
+    let [mut plans, mut assessments, mut coordination, mut notices] = document_values();
+    // Changes to plan details must notify even when the derived rows are identical.
+    plans["plans"][0]["objective"] = "Updated objective".into();
+    assessments["assessments"][1]["state"] = "rejected".into();
+    coordination["recent"][0]["detail"] = "Updated detail".into();
+    notices["notices"][0]["title"] = "Updated title".into();
+    for (path, value) in DOCUMENT_PATHS
+        .into_iter()
+        .zip([plans, assessments, coordination, notices])
+    {
+        changing.document_reply(path, Some(Reply::value(value)));
+    }
+
+    // Exercise the production 15-second cadence without a configurable public interval.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while [&unchanged, &failing, &changing]
+        .iter()
+        .any(|server| server.document_responses.load(Ordering::SeqCst) < 8)
+    {
+        cx.run_until_parked();
+        assert!(Instant::now() < deadline, "document routes did not refresh");
+        thread::sleep(Duration::from_millis(5));
+    }
+    wait_state(cx, &refreshed, |state| {
+        state.plan("z-plan").unwrap().objective.as_deref() == Some("Updated objective")
+            && state.assessments()[0].state == "rejected"
+            && state.coordination()[0].summary == "Updated detail"
+            && state.notices()[0].title == "Updated title"
+    });
+    // Drive delivery after every response was written, including unchanged/error responses
+    // which deliberately provide no observable completion event on the entity.
+    let settle = Instant::now() + Duration::from_millis(250);
+    while Instant::now() < settle {
+        cx.run_until_parked();
+        thread::sleep(Duration::from_millis(5));
+    }
+    for entity in [&state, &retained] {
+        entity.read_with(cx, |state, _| {
+            assert!(documents_loaded(state));
+            assert_eq!(state.status(), ConnectionStatus::Live);
+            assert_eq!(
+                state.plan("z-plan").unwrap().objective.as_deref(),
+                Some("Server objective")
+            );
+        });
+    }
+    assert_eq!(events.get(), 0);
+    assert_eq!(notifications.get(), 0);
+}
+
+#[gpui_kit::test]
+fn reconnect_and_drop_cancel_in_flight_document_requests(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let first = Server::new();
+    let second = Server::new();
+    for server in [&first, &second] {
+        for path in DOCUMENT_PATHS {
+            server.document_reply(path, None);
+        }
+    }
+    let state = connect(cx, &first);
+    first.reply(Reply::stream(&[]));
+    drive_until(cx, || {
+        DOCUMENT_PATHS
+            .iter()
+            .all(|path| first.document_count(path) == 1)
+    });
+    state.update(cx, |state, cx| state.connect(second.config(), cx));
+    second.request(cx, "/api/version");
+    second.reply(Reply::json(200));
+    second.request(cx, "/api/live/stream?source=dispatch");
+    second.reply(Reply::stream(&[]));
+    drive_until(cx, || first.closed_documents.load(Ordering::SeqCst) == 4);
+    serve_documents(&first);
+    wait_state(cx, &state, |state| state.status() == ConnectionStatus::Live);
+    drive_until(cx, || {
+        DOCUMENT_PATHS
+            .iter()
+            .all(|path| second.document_count(path) == 1)
+    });
+    state.read_with(cx, |state, _| {
+        assert!(state.plans().is_empty());
+        assert!(state.assessments().is_empty());
+        assert!(state.coordination().is_empty());
+        assert!(state.notices().is_empty());
+    });
+    cx.update(|_| drop(state));
+    drive_until(cx, || second.closed_documents.load(Ordering::SeqCst) == 4);
+}
+
+#[gpui_kit::test]
+fn reconnect_discards_document_updates_already_queued_by_the_old_feed(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let first = Server::new();
+    for path in DOCUMENT_PATHS {
+        first.document_reply(path, None);
+    }
+    let state = connect(cx, &first);
+    first.reply(Reply::stream(&[]));
+    wait_state(cx, &state, |state| state.status() == ConnectionStatus::Live);
+    drive_until(cx, || {
+        DOCUMENT_PATHS
+            .iter()
+            .all(|path| first.document_count(path) == 1)
+    });
+    assert_eq!(cx.dispatcher.scheduler().pending_task_counts().0, 0);
+
+    // Queue successful document responses without driving the GPUI receiver.
+    serve_documents(&first);
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while first.document_responses.load(Ordering::SeqCst) < 4
+        || cx.dispatcher.scheduler().pending_task_counts().0 == 0
+    {
+        assert!(
+            Instant::now() < deadline,
+            "old documents did not queue an update"
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
+    state.read_with(cx, |state, _| {
+        assert!(state.plans().is_empty());
+        assert!(state.assessments().is_empty());
+        assert!(state.coordination().is_empty());
+        assert!(state.notices().is_empty());
+    });
+    let second = Server::new();
+    state.update(cx, |state, cx| state.connect(second.config(), cx));
+    // Every subsequent change must belong to the empty replacement connection.
+    let _events = cx.update(|cx| {
+        cx.subscribe(&state, |state, _: &StateEvent, cx| {
+            let state = state.read(cx);
+            assert!(state.plans().is_empty());
+            assert_eq!(state.plan("z-plan"), None);
+            assert!(state.assessments().is_empty());
+            assert!(state.coordination().is_empty());
+            assert!(state.notices().is_empty());
+        })
+    });
+    second.request(cx, "/api/version");
+    second.reply(Reply::json(200));
+    second.request(cx, "/api/live/stream?source=dispatch");
+    second.reply(Reply::stream(&[]));
+    wait_state(cx, &state, |state| state.status() == ConnectionStatus::Live);
+    drive_until(cx, || first.closed_streams.load(Ordering::SeqCst) == 1);
 }
 
 #[gpui_kit::test]
@@ -372,6 +797,9 @@ fn auth_failures_do_not_retry(cx: &mut TestAppContext) {
             server.requests.try_recv().is_err(),
             "auth failure must not retry"
         );
+        for path in DOCUMENT_PATHS {
+            assert_eq!(server.document_count(path), 0);
+        }
         state.read_with(cx, |state, _| {
             assert_eq!(state.status(), ConnectionStatus::AuthFailed);
             assert!(state.runs().is_empty());
