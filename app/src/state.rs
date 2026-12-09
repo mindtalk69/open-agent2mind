@@ -67,6 +67,14 @@ pub struct CoordinationEntry {
 }
 
 #[derive(Default)]
+struct LiveDocuments {
+    state: Value,
+    audit: Value,
+    profiles: Value,
+    roles: Value,
+}
+
+#[derive(Default)]
 pub struct AppState {
     status: ConnectionStatus,
     live: LiveStore,
@@ -86,6 +94,7 @@ pub struct AppState {
     assessments: Vec<AssessmentRow>,
     coordination: Vec<CoordinationEntry>,
     sample_log: Vec<String>,
+    documents: LiveDocuments,
     feed: Option<GpuiTask<()>>,
 }
 
@@ -97,9 +106,7 @@ pub(crate) enum FeedUpdate {
     Coordination(Vec<CoordinationEntry>),
     Notices(Vec<Notice>),
     Fleet(Vec<FleetRow>),
-    Providers(Vec<ProviderRow>),
-    Projects(Vec<ProjectRow>),
-    Tooling(Vec<ProjectTooling>, Vec<AgentTooling>),
+    Document(Route, Value),
 }
 
 /// `/api/state` is untyped; preserve every scanned agent even if some fields are absent.
@@ -184,15 +191,15 @@ pub(crate) fn state_updates(response: &Value) -> Vec<FeedUpdate> {
         return Vec::new();
     }
     let mut updates: Vec<_> = fleet_update(response).into_iter().collect();
-    updates.extend([
-        FeedUpdate::Providers(provider_rows(response)),
-        FeedUpdate::Projects(project_rows(response)),
-        FeedUpdate::Tooling(project_tooling_rows(response), agent_tooling_rows(response)),
-    ]);
+    updates.push(FeedUpdate::Document(Route::State, response.clone()));
     updates
 }
 
 pub(crate) fn provider_rows(response: &Value) -> Vec<ProviderRow> {
+    provider_rows_with_roles(response, &Value::Null)
+}
+
+pub(crate) fn provider_rows_with_roles(response: &Value, roles: &Value) -> Vec<ProviderRow> {
     let bindings = response["providers"]["bindings"].as_array();
     response["providers"]["providers"]
         .as_array()
@@ -243,6 +250,14 @@ pub(crate) fn provider_rows(response: &Value) -> Vec<ProviderRow> {
                             .filter(|(bound, _)| *bound)
                             .map(move |(_, kind)| (agent.to_owned(), kind.to_owned()))
                     })
+                    .chain(
+                        roles["roles"]
+                            .as_object()
+                            .into_iter()
+                            .flatten()
+                            .filter(|(_, binding)| binding["provider"].as_str() == Some(id))
+                            .map(|(role, _)| (role.clone(), "Role".into())),
+                    )
                     .collect(),
                 models: models
                     .into_iter()
@@ -276,6 +291,14 @@ fn doc_presence(value: &Value) -> DocPresence {
 }
 
 pub(crate) fn project_rows(response: &Value) -> Vec<ProjectRow> {
+    live_project_rows(response, &Value::Null, &Value::Null)
+}
+
+pub(crate) fn live_project_rows(
+    response: &Value,
+    audit: &Value,
+    profiles: &Value,
+) -> Vec<ProjectRow> {
     response["scan"]["projects"]
         .as_array()
         .into_iter()
@@ -295,6 +318,7 @@ pub(crate) fn project_rows(response: &Value) -> Vec<ProjectRow> {
                 orchestrator: project["fleet"]["policy"]["orchestrator"]
                     .as_str()
                     .or_else(|| strategy["policy"]["orchestrator"].as_str())
+                    .or_else(|| profiles["default"].as_str())
                     .unwrap_or_default()
                     .into(),
                 docs: [
@@ -310,10 +334,40 @@ pub(crate) fn project_rows(response: &Value) -> Vec<ProjectRow> {
                             .is_some_and(|lanes| !lanes.is_empty())
                     }),
                 in_apply: strategy["apply"].as_bool() == Some(true),
-                stale_lanes: 0,
+                stale_lanes: audit["projects"][name]
+                    .get("summary")
+                    .filter(|_| audit["projects"][name].get("error").is_none())
+                    .and_then(|summary| summary["stale"].as_u64())
+                    .and_then(|count| u32::try_from(count).ok())
+                    .unwrap_or_default(),
             }
         })
         .collect()
+}
+
+pub(crate) fn orchestrator_profile_rows(
+    response: &Value,
+    projects: &[ProjectRow],
+) -> Vec<OrchestratorProfile> {
+    let mut rows: Vec<_> = response["profiles"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, profile)| profile.is_object())
+        .map(|(id, profile)| OrchestratorProfile {
+            id: id.clone(),
+            runtime: profile["agent"].as_str().unwrap_or_default().into(),
+            model: profile["model"].as_str().unwrap_or_default().into(),
+            is_default: response["default"].as_str() == Some(id),
+            role_check: String::new(),
+            projects: projects
+                .iter()
+                .filter(|project| project.orchestrator == *id)
+                .count() as u32,
+        })
+        .collect();
+    rows.sort_by(|a, b| a.id.cmp(&b.id));
+    rows
 }
 
 fn tool_state(value: Option<bool>) -> ToolState {
@@ -559,6 +613,15 @@ async fn network_feed(config: Config, updates: &mpsc::Sender<FeedUpdate>) {
                 document_feed(&client, Route::Coordination, updates, coordination_update),
                 document_feed(&client, Route::Notices, updates, notices_update),
                 document_feed(&client, Route::State, updates, |response: Value| state_updates(&response)),
+                document_feed(&client, Route::ProjectsAudit, updates, |response: Value| {
+                    [FeedUpdate::Document(Route::ProjectsAudit, response)]
+                }),
+                document_feed(&client, Route::OrchestratorProfiles, updates, |response: Value| {
+                    [FeedUpdate::Document(Route::OrchestratorProfiles, response)]
+                }),
+                document_feed(&client, Route::Roles, updates, |response: Value| {
+                    [FeedUpdate::Document(Route::Roles, response)]
+                }),
             );
         } => {},
     }
@@ -626,6 +689,8 @@ impl AppState {
             || !self.projects.is_empty()
             || !self.project_tooling.is_empty()
             || !self.agent_tooling.is_empty()
+            || !self.orchestrator_profiles.is_empty()
+            || !self.orchestrator_rules.is_empty()
             || !self.recent_dispatches.is_empty()
             || self.summary != Summary::default()
             || !self.plans.is_empty()
@@ -693,22 +758,8 @@ impl AppState {
                                 state.refresh_live_views();
                                 before != state.fleet
                             }
-                            FeedUpdate::Providers(rows) => {
-                                let changed = state.providers != rows;
-                                state.providers = rows;
-                                changed
-                            }
-                            FeedUpdate::Projects(rows) => {
-                                let changed = state.projects != rows;
-                                state.projects = rows;
-                                changed
-                            }
-                            FeedUpdate::Tooling(projects, agents) => {
-                                let changed = state.project_tooling != projects
-                                    || state.agent_tooling != agents;
-                                state.project_tooling = projects;
-                                state.agent_tooling = agents;
-                                changed
+                            FeedUpdate::Document(route, response) => {
+                                state.apply_document(route, response)
                             }
                             FeedUpdate::Plans(rows, details) => {
                                 let changed = state.plans != rows || state.plan_details != details;
@@ -742,6 +793,50 @@ impl AppState {
                 }
             }
         }));
+    }
+
+    /// Retain each route's last good input, then rebuild all cross-route joins together.
+    pub(crate) fn apply_document(&mut self, route: Route, response: Value) -> bool {
+        if response["ok"].as_bool() == Some(false) {
+            return false;
+        }
+        let (input, key) = match route {
+            Route::State => (&mut self.documents.state, "scan"),
+            Route::ProjectsAudit => (&mut self.documents.audit, "projects"),
+            Route::OrchestratorProfiles => (&mut self.documents.profiles, "profiles"),
+            Route::Roles => (&mut self.documents.roles, "roles"),
+            _ => return false,
+        };
+        if !response[key].is_object() || *input == response {
+            return false;
+        }
+        *input = response;
+        self.refresh_document_views()
+    }
+
+    fn refresh_document_views(&mut self) -> bool {
+        let projects = live_project_rows(
+            &self.documents.state,
+            &self.documents.audit,
+            &self.documents.profiles,
+        );
+        let providers = provider_rows_with_roles(&self.documents.state, &self.documents.roles);
+        let profiles = orchestrator_profile_rows(&self.documents.profiles, &projects);
+        let project_tooling = project_tooling_rows(&self.documents.state);
+        let agent_tooling = agent_tooling_rows(&self.documents.state);
+        let changed = self.projects != projects
+            || self.providers != providers
+            || self.orchestrator_profiles != profiles
+            || self.project_tooling != project_tooling
+            || self.agent_tooling != agent_tooling
+            || !self.orchestrator_rules.is_empty();
+        self.projects = projects;
+        self.providers = providers;
+        self.orchestrator_profiles = profiles;
+        self.project_tooling = project_tooling;
+        self.agent_tooling = agent_tooling;
+        self.orchestrator_rules.clear();
+        changed
     }
 
     fn refresh_live_views(&mut self) {
@@ -842,6 +937,7 @@ impl AppState {
                 .map(|n| format!("[00:00:01] worker: line {n}"))
                 .collect(),
             feed: None,
+            documents: LiveDocuments::default(),
         })
     }
 

@@ -683,11 +683,191 @@ fn state_updates_ignore_failed_or_absent_scan_and_tolerate_odd_keys() {
     let response = json!({"scan": {"agents": [], "projects": [{}, {"tooling": {"tokeneconomizer": {"agents": {"later": true}}}}]}});
     assert!(state::agent_tooling_rows(&response).is_empty());
     let updates = state::state_updates(&response);
-    assert_eq!(updates.len(), 4);
+    assert_eq!(updates.len(), 2);
     assert!(matches!(&updates[0], state::FeedUpdate::Fleet(rows) if rows.is_empty()));
-    assert!(matches!(&updates[1], state::FeedUpdate::Providers(rows) if rows.is_empty()));
-    assert!(matches!(&updates[2], state::FeedUpdate::Projects(rows) if rows.len() == 2));
-    assert!(
-        matches!(&updates[3], state::FeedUpdate::Tooling(projects, agents) if projects.len() == 2 && agents.is_empty())
+    let state::FeedUpdate::Document(a2m_api::Route::State, document) = &updates[1] else {
+        panic!("expected raw State document for joined views")
+    };
+    assert_eq!(document, &response);
+    assert!(state::provider_rows(document).is_empty());
+    assert_eq!(state::project_rows(document).len(), 2);
+    assert_eq!(state::project_tooling_rows(document).len(), 2);
+    assert!(state::agent_tooling_rows(document).is_empty());
+}
+
+#[test]
+fn profiles_map_runtime_default_and_effective_project_counts() {
+    use serde_json::json;
+    let response = json!({"ok": true, "profiles": {
+        "z-lead": {"agent": "codex", "model": "fast", "role_check": "invented"},
+        "a-lead": {"agent": "claude", "model": "large"},
+        "empty": {}
+    }, "default": "a-lead"});
+    let state = json!({"scan": {"projects": [
+        {"name": "explicit", "fleet": {"policy": {"orchestrator": "z-lead"}}},
+        {"name": "implicit"}, {"name": "strategy"},
+        {"name": "other", "fleet": {"policy": {"orchestrator": "unlisted"}}}
+    ]}, "strategy": {"projects": {"strategy": {"policy": {"orchestrator": "z-lead"}}}}});
+    let projects = state::live_project_rows(&state, &json!({}), &response);
+    assert_eq!(projects[1].orchestrator, "a-lead");
+    let profiles = state::orchestrator_profile_rows(&response, &projects);
+    assert_eq!(
+        profiles.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+        ["a-lead", "empty", "z-lead"]
     );
+    assert_eq!(profiles[0].runtime, "claude");
+    assert_eq!(profiles[0].model, "large");
+    assert!(profiles[0].is_default);
+    assert_eq!(profiles[0].projects, 1);
+    assert!(!profiles[2].is_default);
+    assert_eq!(profiles[2].runtime, "codex");
+    assert_eq!(profiles[2].projects, 2);
+    assert!(profiles.iter().all(|p| p.role_check.is_empty()));
+    assert_eq!(profiles[1].runtime, "");
+    assert_eq!(profiles[1].model, "");
+    assert_eq!(profiles[1].projects, 0);
+    assert!(state::orchestrator_profile_rows(&json!({}), &projects).is_empty());
+    assert!(
+        state::live_project_rows(&state, &json!({}), &json!({}))[1]
+            .orchestrator
+            .is_empty()
+    );
+}
+
+#[test]
+fn audit_joins_stale_counts_by_name_and_ignores_missing_or_error_entries() {
+    use serde_json::json;
+    let state = json!({"scan": {"projects": [
+        {"name": "stale"}, {"name": "missing"}, {"name": "error"}, {"name": "negative"},
+        {"name": "overflow"}, {"name": "no-summary"}, {"name": "string"}
+    ]}});
+    let audit = json!({"projects": {
+        "stale": {"summary": {"stale": 3}},
+        "error": {"error": "unavailable", "summary": {"stale": 9}},
+        "negative": {"summary": {"stale": -1}},
+        "overflow": {"summary": {"stale": 4294967296_u64}},
+        "no-summary": {}, "string": {"summary": {"stale": "4"}},
+        "not-live": {"summary": {"stale": 99}}
+    }});
+    let rows = state::live_project_rows(&state, &audit, &json!({}));
+    assert_eq!(rows.len(), 7);
+    assert_eq!(rows[0].stale_lanes, 3);
+    assert!(rows[1..].iter().all(|p| p.stale_lanes == 0));
+}
+
+#[test]
+fn role_bindings_only_add_matching_roles_to_provider_bound_agents() {
+    use serde_json::json;
+    let state = json!({"providers": {"providers": [{"id": "primary"}, {"id": "backup"}],
+        "bindings": [{"agent": "codex", "provider": "primary", "fallback": ["backup"]}]}});
+    let roles = json!({"ok": true, "roles": {
+        "orchestrator": {"provider": "primary", "agent": "claude", "model": "large"},
+        "reviewer": {"provider": "backup"}, "unmatched": {"provider": "elsewhere"},
+        "absent": {}, "odd": "primary"
+    }});
+    let rows = state::provider_rows_with_roles(&state, &roles);
+    assert_eq!(
+        rows[0].bound_agents,
+        vec![
+            ("codex".into(), "Default".into()),
+            ("orchestrator".into(), "Role".into())
+        ]
+    );
+    assert_eq!(
+        rows[1].bound_agents,
+        vec![
+            ("codex".into(), "Fallback".into()),
+            ("reviewer".into(), "Role".into())
+        ]
+    );
+    assert!(rows.iter().all(|p| p.models.is_empty()));
+    for unrecognised in [
+        json!({}),
+        json!({"roles": []}),
+        json!({"bindings": roles["roles"]}),
+        json!(null),
+    ] {
+        assert_eq!(
+            state::provider_rows_with_roles(&state, &unrecognised),
+            state::provider_rows(&state)
+        );
+    }
+}
+
+#[test]
+fn document_arrival_order_and_refreshes_produce_identical_rows() {
+    use a2m_api::Route;
+    use serde_json::json;
+    let documents = [
+        (
+            Route::State,
+            json!({"scan": {"projects": [{"name": "implicit"}, {"name": "explicit", "fleet": {"policy": {"orchestrator": "other"}}}]},
+            "providers": {"providers": [{"id": "primary"}]}}),
+        ),
+        (
+            Route::ProjectsAudit,
+            json!({"projects": {"implicit": {"summary": {"stale": 2}}}}),
+        ),
+        (
+            Route::OrchestratorProfiles,
+            json!({"profiles": {"lead": {"agent": "claude", "model": "large"}, "other": {}}, "default": "lead"}),
+        ),
+        (
+            Route::Roles,
+            json!({"roles": {"reviewer": {"provider": "primary"}}}),
+        ),
+    ];
+    let mut first = AppState::default();
+    let mut second = AppState::default();
+    for index in [0, 1, 2, 3] {
+        let (route, value) = &documents[index];
+        first.apply_document(route.clone(), value.clone());
+    }
+    for index in [3, 2, 1, 0] {
+        let (route, value) = &documents[index];
+        second.apply_document(route.clone(), value.clone());
+    }
+    assert_eq!(first.projects(), second.projects());
+    assert_eq!(first.providers(), second.providers());
+    assert_eq!(
+        first.orchestrator_profiles(),
+        second.orchestrator_profiles()
+    );
+    assert_eq!(first.projects()[0].orchestrator, "lead");
+    assert_eq!(first.projects()[0].stale_lanes, 2);
+    assert_eq!(first.orchestrator_profiles()[0].projects, 1);
+    assert_eq!(
+        first.providers()[0].bound_agents,
+        vec![("reviewer".into(), "Role".into())]
+    );
+    assert!(first.orchestrator_rules().is_empty());
+    for (route, value) in &documents {
+        assert!(
+            !first.apply_document(route.clone(), value.clone()),
+            "unchanged rows must not notify"
+        );
+        assert!(
+            !first.apply_document(route.clone(), json!({"ok": false})),
+            "failed routes retain rows"
+        );
+        assert!(
+            !first.apply_document(route.clone(), json!({})),
+            "unrecognised shapes retain rows"
+        );
+    }
+    first.apply_document(
+        Route::OrchestratorProfiles,
+        json!({"profiles": {"next": {}}, "default": "next"}),
+    );
+    assert_eq!(first.projects()[0].orchestrator, "next");
+    assert_eq!(first.projects()[1].orchestrator, "other");
+    assert_eq!(first.orchestrator_profiles()[0].projects, 1);
+    first.apply_document(Route::ProjectsAudit, json!({"projects": {}}));
+    assert_eq!(first.projects()[0].stale_lanes, 0);
+    first.apply_document(Route::Roles, json!({"roles": {}}));
+    assert!(first.providers()[0].bound_agents.is_empty());
+    first.apply_document(Route::State, json!({"scan": {"projects": []}}));
+    assert!(first.projects().is_empty());
+    assert!(first.providers().is_empty());
+    assert_eq!(first.orchestrator_profiles()[0].projects, 0);
 }

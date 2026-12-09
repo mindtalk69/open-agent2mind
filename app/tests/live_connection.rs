@@ -329,12 +329,15 @@ impl Server {
     }
 }
 
-const DOCUMENT_PATHS: [&str; 5] = [
+const DOCUMENT_PATHS: [&str; 8] = [
     "/api/plans",
     "/api/assessments",
     "/api/coordination",
     "/api/notices",
     "/api/state",
+    "/api/projects/audit",
+    "/api/roles/orchestrator-profiles",
+    "/api/roles",
 ];
 
 impl Drop for Server {
@@ -452,6 +455,9 @@ fn serve_documents(server: &Server) {
         server.document_reply(path, Some(Reply::value(value)));
     }
     server.document_reply("/api/state", Some(Reply::value(fleet_value())));
+    for path in &DOCUMENT_PATHS[5..] {
+        server.document_reply(path, Some(Reply::value(serde_json::json!({"ok": false}))));
+    }
 }
 
 fn fleet_value() -> serde_json::Value {
@@ -857,6 +863,9 @@ fn unchanged_and_failed_refetches_preserve_data_without_notifications(cx: &mut T
     serve_documents(&changing);
     for server in [&unchanged, &failing, &changing] {
         server.document_reply("/api/state", Some(Reply::value(full_state_value())));
+        for (path, value) in DOCUMENT_PATHS[5..].iter().zip(joined_document_values()) {
+            server.document_reply(path, Some(Reply::value(value)));
+        }
     }
     let state = connect(cx, &unchanged);
     unchanged.reply(Reply::stream(&[]));
@@ -867,6 +876,7 @@ fn unchanged_and_failed_refetches_preserve_data_without_notifications(cx: &mut T
     for entity in [&state, &retained, &refreshed] {
         wait_state(cx, entity, |state| {
             documents_loaded(state)
+                && (0..3).all(|route| joined_route_loaded(state, route))
                 && state.fleet().len() == 2
                 && state.providers().len() == 1
                 && state.projects().len() == 1
@@ -910,6 +920,9 @@ fn unchanged_and_failed_refetches_preserve_data_without_notifications(cx: &mut T
             serde_json::json!({"ok": false, "scan": {"agents": []}}),
         )),
     );
+    for (path, status) in DOCUMENT_PATHS[5..].iter().zip([500, 404, 500]) {
+        failing.document_reply(path, Some(Reply::json(status)));
+    }
     let [mut plans, mut assessments, mut coordination, mut notices] = document_values();
     // Changes to plan details must notify even when the derived rows are identical.
     plans["plans"][0]["objective"] = "Updated objective".into();
@@ -930,6 +943,13 @@ fn unchanged_and_failed_refetches_preserve_data_without_notifications(cx: &mut T
     changed_state["scan"]["projects"][0]["tooling"]["tokeneconomizer"]["agents"]["pi"] =
         false.into();
     changing.document_reply("/api/state", Some(Reply::value(changed_state)));
+    let [mut audit, mut profiles, mut roles] = joined_document_values();
+    audit["projects"]["live-project"]["summary"]["stale"] = 4.into();
+    profiles["profiles"]["lead"]["model"] = "updated-model".into();
+    roles["roles"] = serde_json::json!({"verifier": {"provider": "native"}});
+    for (path, value) in DOCUMENT_PATHS[5..].iter().zip([audit, profiles, roles]) {
+        changing.document_reply(path, Some(Reply::value(value)));
+    }
 
     // Exercise the production 15-second cadence without a configurable public interval.
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -950,6 +970,12 @@ fn unchanged_and_failed_refetches_preserve_data_without_notifications(cx: &mut T
             && state.projects()[0].orchestrator == "updated-lead"
             && state.project_tooling()[0].rtk == state::ToolState::Installed
             && !state.agent_tooling()[0].registered
+            && state.projects()[0].stale_lanes == 4
+            && state.orchestrator_profiles()[0].model == "updated-model"
+            && state.orchestrator_profiles()[0].projects == 0
+            && state.providers()[0]
+                .bound_agents
+                .contains(&("verifier".into(), "Role".into()))
     });
     // Drive delivery after every response was written, including unchanged/error responses
     // which deliberately provide no observable completion event on the entity.
@@ -964,6 +990,8 @@ fn unchanged_and_failed_refetches_preserve_data_without_notifications(cx: &mut T
             assert_eq!(state.fleet().len(), 2);
             assert_eq!(state.fleet()[0].model, "server-model");
             assert_eq!(state.providers()[0].label, "Live provider");
+            assert!((0..3).all(|route| joined_route_loaded(state, route)));
+            assert_eq!(state.orchestrator_profiles()[0].model, "live-model");
             assert_eq!(state.projects()[0].orchestrator, "lead");
             assert_eq!(state.project_tooling()[0].rtk, state::ToolState::Unknown);
             assert!(state.agent_tooling()[0].registered);
@@ -1434,4 +1462,166 @@ fn disconnected_shell_renders_all_destinations_at_minimum_size(cx: &mut TestAppC
         }
     })
     .unwrap();
+}
+
+fn joined_document_values() -> [serde_json::Value; 3] {
+    use serde_json::json;
+    [
+        json!({"ok": true, "projects": {"live-project": {"summary": {"stale": 3}}}}),
+        json!({"ok": true, "profiles": {"lead": {"agent": "claude", "model": "live-model"}}, "default": "lead"}),
+        json!({"ok": true, "roles": {"reviewer": {"provider": "native"}}}),
+    ]
+}
+
+fn serve_joined_documents(server: &Server) {
+    serve_documents(server);
+    let mut response = full_state_value();
+    response["scan"]["projects"][0]["fleet"]["policy"] = serde_json::json!({});
+    server.document_reply("/api/state", Some(Reply::value(response)));
+    for (path, value) in DOCUMENT_PATHS[5..].iter().zip(joined_document_values()) {
+        server.document_reply(path, Some(Reply::value(value)));
+    }
+}
+
+fn joined_route_loaded(state: &AppState, route: usize) -> bool {
+    match route {
+        0 => state.projects().first().is_some_and(|p| p.stale_lanes == 3),
+        1 => state
+            .orchestrator_profiles()
+            .first()
+            .is_some_and(|p| p.projects == 1),
+        _ => state
+            .providers()
+            .first()
+            .is_some_and(|p| p.bound_agents.contains(&("reviewer".into(), "Role".into()))),
+    }
+}
+
+#[gpui_kit::test]
+fn settings_audit_and_roles_populate_live_screens(cx: &mut TestAppContext) {
+    use gpui_kit::base::test_support::texts;
+    cx.executor().allow_parking();
+    cx.update(gpui_kit::init);
+    cx.update(theme::apply);
+    let server = Server::new();
+    serve_joined_documents(&server);
+    let state = connect(cx, &server);
+    server.reply(Reply::stream(&[]));
+    wait_state(cx, &state, |state| {
+        (0..3).all(|route| joined_route_loaded(state, route))
+    });
+    state.read_with(cx, |state, _| {
+        assert_eq!(state.projects()[0].orchestrator, "lead");
+        let profile = &state.orchestrator_profiles()[0];
+        assert_eq!(profile.runtime, "claude");
+        assert_eq!(profile.model, "live-model");
+        assert!(profile.is_default);
+        assert!(profile.role_check.is_empty());
+        assert!(state.orchestrator_rules().is_empty());
+    });
+    for path in &DOCUMENT_PATHS[5..] {
+        assert_eq!(server.document_count(path), 1);
+    }
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(Default::default(), cx, |window, cx| {
+            cx.new(|cx| views::Shell::new(state.clone(), window, cx))
+        })
+        .unwrap()
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("nav-settings", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("orchestrator-profile-lead").label(),
+            Some("lead (default), claude, live-model, —, 1")
+        );
+        assert!(
+            texts(window)
+                .iter()
+                .any(|t| t.visible() && t.text() == "No routing rules")
+        );
+        window.click("nav-projects", cx);
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("live-project")
+                .label()
+                .unwrap()
+                .contains("3 stale")
+        );
+        window.click("nav-providers", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("provider-bound-agent-native-reviewer").label(),
+            Some("reviewer · Role")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn failed_join_routes_leave_other_documents_and_live_feed_working(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    for failed in 0..3 {
+        for status in [500, 404] {
+            let server = Server::new();
+            serve_joined_documents(&server);
+            server.document_reply(DOCUMENT_PATHS[5 + failed], Some(Reply::json(status)));
+            let state = connect(cx, &server);
+            server.reply(Reply::stream(&[serde_json::from_str(SNAPSHOT).unwrap()]));
+            wait_state(cx, &state, |state| {
+                state.seq() == 4
+                    && documents_loaded(state)
+                    && state.fleet().len() == 2
+                    && state.project_tooling().len() == 1
+                    && (0..3)
+                        .filter(|route| *route != failed)
+                        .all(|route| joined_route_loaded(state, route))
+            });
+            state.read_with(cx, |state, _| {
+                assert_eq!(state.status(), ConnectionStatus::Live);
+                assert!(!joined_route_loaded(state, failed));
+                match failed {
+                    0 => assert_eq!(state.projects()[0].stale_lanes, 0),
+                    1 => {
+                        assert!(state.orchestrator_profiles().is_empty());
+                        assert!(state.projects()[0].orchestrator.is_empty());
+                    }
+                    _ => assert_eq!(
+                        state.providers()[0].bound_agents,
+                        vec![("pi".into(), "Default".into())]
+                    ),
+                }
+            });
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn slow_join_routes_do_not_hold_up_other_documents(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    for slow in 0..3 {
+        let server = Server::new();
+        serve_joined_documents(&server);
+        let path = DOCUMENT_PATHS[5 + slow];
+        server.document_reply(path, None);
+        let state = connect(cx, &server);
+        server.reply(Reply::stream(&[serde_json::from_str(SNAPSHOT).unwrap()]));
+        wait_state(cx, &state, |state| {
+            documents_loaded(state)
+                && state.seq() == 4
+                && (0..3)
+                    .filter(|route| *route != slow)
+                    .all(|route| joined_route_loaded(state, route))
+        });
+        state.read_with(cx, |state, _| assert!(!joined_route_loaded(state, slow)));
+        server.document_reply(
+            path,
+            Some(Reply::value(joined_document_values()[slow].clone())),
+        );
+        wait_state(cx, &state, |state| {
+            (0..3).all(|route| joined_route_loaded(state, route))
+        });
+    }
 }
