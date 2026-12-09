@@ -329,11 +329,12 @@ impl Server {
     }
 }
 
-const DOCUMENT_PATHS: [&str; 4] = [
+const DOCUMENT_PATHS: [&str; 5] = [
     "/api/plans",
     "/api/assessments",
     "/api/coordination",
     "/api/notices",
+    "/api/state",
 ];
 
 impl Drop for Server {
@@ -450,6 +451,20 @@ fn serve_documents(server: &Server) {
     for (path, value) in DOCUMENT_PATHS.into_iter().zip(document_values()) {
         server.document_reply(path, Some(Reply::value(value)));
     }
+    server.document_reply("/api/state", Some(Reply::value(fleet_value())));
+}
+
+fn fleet_value() -> serde_json::Value {
+    serde_json::json!({
+        "ok": true,
+        "scan": {"agents": [
+            {"id": "pi", "model": {"value": "server-model"}, "ready": true},
+            {"id": "unconfigured", "model": null, "ready": false}
+        ]},
+        "strategy": {"agents": [{"id": "pi", "lane": "tests"}]},
+        "providers": {"bindings": [{"agent": "pi", "provider": "native", "fallback": ["backup"]}]},
+        "summary": {"drift": []}
+    })
 }
 
 fn documents_loaded(state: &AppState) -> bool {
@@ -457,6 +472,164 @@ fn documents_loaded(state: &AppState) -> bool {
         && state.assessments().len() == 2
         && state.coordination().len() == 3
         && state.notices().len() == 4
+}
+
+#[gpui_kit::test]
+fn fleet_and_dashboard_follow_polled_state_and_late_fleet(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let server = Server::new();
+    serve_documents(&server);
+    server.document_reply("/api/state", None);
+    let state = connect(cx, &server);
+    // Three failed stream opens activate the polling twin.
+    for attempt in 0..3 {
+        if attempt > 0 {
+            server.request(cx, "/api/live/stream?source=dispatch");
+        }
+        server.reply(Reply::json(404));
+    }
+    server.request(cx, "/api/live/state?source=dispatch");
+    let mut snapshot: serde_json::Value = serde_json::from_str(SNAPSHOT).unwrap();
+    snapshot["snapshot"]["tasks"][0]["lifecycle"] = "running".into();
+    snapshot["snapshot"]["counts"]["fleet"] = serde_json::json!({
+        "running": 3, "queued": 2, "awaitingOrchestrator": 4, "awaitingHuman": 5,
+        "completed": 99, "reassigned": 99
+    });
+    server.reply(Reply::value(
+        serde_json::json!({"kind": "snapshot", "snapshot": snapshot["snapshot"]}),
+    ));
+    wait_state(cx, &state, |state| {
+        state.seq() == 4 && documents_loaded(state)
+    });
+    state.read_with(cx, |state, _| {
+        assert!(state.fleet().is_empty());
+        assert_eq!(state.recent_dispatches()[0].lane, "");
+        assert_eq!(
+            state.summary(),
+            state::Summary {
+                running: 3,
+                queued: 2,
+                held: 9,
+                merged_today: None,
+                reassigned: None,
+            }
+        );
+    });
+    server.document_reply("/api/state", Some(Reply::value(fleet_value())));
+    wait_state(cx, &state, |state| state.fleet().len() == 2);
+    state.read_with(cx, |state, _| {
+        assert_eq!(state.fleet()[0].agent, "pi");
+        assert_eq!(state.fleet()[0].model, "server-model");
+        assert_eq!(state.fleet()[0].lane, "tests");
+        assert!(state.fleet()[0].busy);
+        assert!(!state.fleet()[1].busy);
+        assert!(
+            state
+                .fleet()
+                .iter()
+                .all(|row| row.command.is_none() && row.merged_7d.is_none())
+        );
+        assert_eq!(state.recent_dispatches()[0].lane, "tests");
+        assert_eq!(
+            state.recent_dispatches()[0].result,
+            state::DispatchResult::Running
+        );
+        assert_eq!(state.summary().merged_today, None);
+        assert_eq!(state.summary().reassigned, None);
+    });
+}
+
+#[gpui_kit::test]
+fn fleet_failure_does_not_break_plans_notices_or_dashboard(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let server = Server::new();
+    serve_documents(&server);
+    server.document_reply("/api/state", Some(Reply::json(500)));
+    let state = connect(cx, &server);
+    let mut snapshot: serde_json::Value = serde_json::from_str(SNAPSHOT).unwrap();
+    snapshot["snapshot"]["counts"]["fleet"]["running"] = 7.into();
+    server.reply(Reply::stream(&[snapshot]));
+    wait_state(cx, &state, |state| {
+        state.seq() == 4 && documents_loaded(state)
+    });
+    state.read_with(cx, |state, _| {
+        assert!(state.fleet().is_empty());
+        assert_eq!(state.summary().running, 7);
+        assert_eq!(
+            state.recent_dispatches()[0].result,
+            state::DispatchResult::Merged
+        );
+        assert_eq!(state.recent_dispatches()[0].lane, "");
+    });
+}
+
+#[gpui_kit::test]
+fn sse_patches_refresh_busy_summary_and_dispatches(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let server = Server::new();
+    serve_documents(&server);
+    let state = connect(cx, &server);
+    let mut snapshot: serde_json::Value = serde_json::from_str(SNAPSHOT).unwrap();
+    snapshot["snapshot"]["tasks"][0]["lifecycle"] = "running".into();
+    snapshot["snapshot"]["counts"]["fleet"]["running"] = 1.into();
+    server.reply(Reply::stream(&[snapshot]));
+    wait_state(cx, &state, |state| {
+        state.seq() == 4 && state.fleet().len() == 2
+    });
+    state.read_with(cx, |state, _| {
+        assert!(state.fleet()[0].busy);
+        assert_eq!(state.summary().running, 1);
+        assert_eq!(
+            state.recent_dispatches()[0].result,
+            state::DispatchResult::Running
+        );
+    });
+    let mut patch: serde_json::Value = serde_json::from_str(include_str!(
+        "../../crates/a2m-api/tests/fixtures/patch.json"
+    ))
+    .unwrap();
+    patch["seq"] = 5.into();
+    patch["revision"] = 5.into();
+    patch["tasks"][0]["lifecycle"] = "awaiting_review".into();
+    patch["counts"]["fleet"] = serde_json::json!({"queued": 2, "awaitingHuman": 3});
+    server
+        .stream_messages
+        .send(format!("data: {patch}\n\n"))
+        .unwrap();
+    wait_state(cx, &state, |state| state.seq() == 5);
+    state.read_with(cx, |state, _| {
+        assert!(!state.fleet()[0].busy);
+        assert_eq!(
+            state.summary(),
+            state::Summary {
+                running: 0,
+                queued: 2,
+                held: 3,
+                merged_today: None,
+                reassigned: None,
+            }
+        );
+        assert_eq!(
+            state.recent_dispatches()[0].result,
+            state::DispatchResult::Review
+        );
+        assert_eq!(state.recent_dispatches()[0].lane, "tests");
+    });
+    patch["seq"] = 6.into();
+    patch["revision"] = 6.into();
+    patch["removed"] = serde_json::json!([patch["tasks"][0]["id"]]);
+    patch["tasks"] = serde_json::json!([]);
+    patch["counts"] = serde_json::Value::Null;
+    server
+        .stream_messages
+        .send(format!("data: {patch}\n\n"))
+        .unwrap();
+    wait_state(cx, &state, |state| state.seq() == 6);
+    state.read_with(cx, |state, _| {
+        assert!(!state.fleet()[0].busy);
+        assert!(state.recent_dispatches().is_empty());
+        assert_eq!(state.summary(), state::Summary::default());
+    });
 }
 
 #[gpui_kit::test]
@@ -579,7 +752,9 @@ fn unchanged_and_failed_refetches_preserve_data_without_notifications(cx: &mut T
     changing.reply(Reply::stream(&[]));
     for entity in [&state, &retained, &refreshed] {
         wait_state(cx, entity, |state| {
-            documents_loaded(state) && state.status() == ConnectionStatus::Live
+            documents_loaded(state)
+                && state.fleet().len() == 2
+                && state.status() == ConnectionStatus::Live
         });
     }
     let events = Rc::new(Cell::new(0));
@@ -611,6 +786,12 @@ fn unchanged_and_failed_refetches_preserve_data_without_notifications(cx: &mut T
     let mut bad_notices = Reply::json(200);
     bad_notices.body = "invalid JSON".into();
     failing.document_reply("/api/notices", Some(bad_notices));
+    failing.document_reply(
+        "/api/state",
+        Some(Reply::value(
+            serde_json::json!({"ok": false, "scan": {"agents": []}}),
+        )),
+    );
     let [mut plans, mut assessments, mut coordination, mut notices] = document_values();
     // Changes to plan details must notify even when the derived rows are identical.
     plans["plans"][0]["objective"] = "Updated objective".into();
@@ -628,7 +809,7 @@ fn unchanged_and_failed_refetches_preserve_data_without_notifications(cx: &mut T
     let deadline = Instant::now() + Duration::from_secs(20);
     while [&unchanged, &failing, &changing]
         .iter()
-        .any(|server| server.document_responses.load(Ordering::SeqCst) < 8)
+        .any(|server| server.document_responses.load(Ordering::SeqCst) < DOCUMENT_PATHS.len() * 2)
     {
         cx.run_until_parked();
         assert!(Instant::now() < deadline, "document routes did not refresh");
@@ -650,6 +831,8 @@ fn unchanged_and_failed_refetches_preserve_data_without_notifications(cx: &mut T
     for entity in [&state, &retained] {
         entity.read_with(cx, |state, _| {
             assert!(documents_loaded(state));
+            assert_eq!(state.fleet().len(), 2);
+            assert_eq!(state.fleet()[0].model, "server-model");
             assert_eq!(state.status(), ConnectionStatus::Live);
             assert_eq!(
                 state.plan("z-plan").unwrap().objective.as_deref(),
@@ -683,7 +866,9 @@ fn reconnect_and_drop_cancel_in_flight_document_requests(cx: &mut TestAppContext
     second.reply(Reply::json(200));
     second.request(cx, "/api/live/stream?source=dispatch");
     second.reply(Reply::stream(&[]));
-    drive_until(cx, || first.closed_documents.load(Ordering::SeqCst) == 4);
+    drive_until(cx, || {
+        first.closed_documents.load(Ordering::SeqCst) == DOCUMENT_PATHS.len()
+    });
     serve_documents(&first);
     wait_state(cx, &state, |state| state.status() == ConnectionStatus::Live);
     drive_until(cx, || {
@@ -698,7 +883,9 @@ fn reconnect_and_drop_cancel_in_flight_document_requests(cx: &mut TestAppContext
         assert!(state.notices().is_empty());
     });
     cx.update(|_| drop(state));
-    drive_until(cx, || second.closed_documents.load(Ordering::SeqCst) == 4);
+    drive_until(cx, || {
+        second.closed_documents.load(Ordering::SeqCst) == DOCUMENT_PATHS.len()
+    });
 }
 
 #[gpui_kit::test]
@@ -721,7 +908,7 @@ fn reconnect_discards_document_updates_already_queued_by_the_old_feed(cx: &mut T
     // Queue successful document responses without driving the GPUI receiver.
     serve_documents(&first);
     let deadline = Instant::now() + Duration::from_secs(8);
-    while first.document_responses.load(Ordering::SeqCst) < 4
+    while first.document_responses.load(Ordering::SeqCst) < DOCUMENT_PATHS.len()
         || cx.dispatcher.scheduler().pending_task_counts().0 == 0
     {
         assert!(
@@ -1045,6 +1232,8 @@ fn reconnect_replaces_feed_clears_samples_and_drop_cancels(cx: &mut TestAppConte
     state.read_with(cx, |state, _| {
         assert!(state.runs().is_empty());
         assert!(state.fleet().is_empty());
+        assert!(state.recent_dispatches().is_empty());
+        assert_eq!(state.summary(), state::Summary::default());
         assert!(state.plans().is_empty());
         assert!(state.log("any").is_empty());
     });
@@ -1055,6 +1244,11 @@ fn reconnect_replaces_feed_clears_samples_and_drop_cancels(cx: &mut TestAppConte
     wait_state(cx, &state, |state| state.seq() == 4);
     let second = Server::new();
     state.update(cx, |state, cx| state.connect(second.config(), cx));
+    state.read_with(cx, |state, _| {
+        assert!(state.fleet().is_empty());
+        assert!(state.recent_dispatches().is_empty());
+        assert_eq!(state.summary(), state::Summary::default());
+    });
     drive_until(cx, || first.closed_streams.load(Ordering::SeqCst) == 1);
     second.request(cx, "/api/version");
     second.reply(Reply::json(200));
