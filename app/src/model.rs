@@ -37,6 +37,7 @@ pub struct ProviderRow {
 pub enum DocPresence {
     Present,
     Missing,
+    Unknown,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -55,6 +56,7 @@ pub enum ToolState {
     Installed,
     Missing,
     Outdated,
+    Unknown,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]

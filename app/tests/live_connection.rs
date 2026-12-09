@@ -467,6 +467,113 @@ fn fleet_value() -> serde_json::Value {
     })
 }
 
+fn full_state_value() -> serde_json::Value {
+    let mut response = fleet_value();
+    response["scan"]["projects"] = serde_json::json!([{
+        "name": "live-project", "hasFleet": true, "fleetAgents": ["pi"],
+        "fleet": {"policy": {"orchestrator": "lead"}, "lanes": [{"agent": "pi"}]},
+        "docs": {"fleet": true},
+        "tooling": {"tokeneconomizer": {"agents": {"pi": true}}}
+    }]);
+    response["providers"]["providers"] = serde_json::json!([{
+        "id": "native", "label": "Live provider", "models": ["server-model"],
+        "validationStatus": "accepted"
+    }]);
+    response
+}
+
+#[gpui_kit::test]
+fn one_state_response_populates_all_screens_and_unknowns(cx: &mut TestAppContext) {
+    use gpui_kit::base::test_support::texts;
+    cx.executor().allow_parking();
+    cx.update(gpui_kit::init);
+    cx.update(theme::apply);
+    let server = Server::new();
+    server.document_reply("/api/state", Some(Reply::value(full_state_value())));
+    let state = connect(cx, &server);
+    server.reply(Reply::stream(&[]));
+    wait_state(cx, &state, |state| {
+        !state.providers().is_empty()
+            && !state.projects().is_empty()
+            && !state.project_tooling().is_empty()
+            && !state.agent_tooling().is_empty()
+            && state.fleet().len() == 2
+    });
+    assert_eq!(server.document_count("/api/state"), 1);
+    state.read_with(cx, |state, _| {
+        assert_eq!(state.providers()[0].label, "Live provider");
+        assert_eq!(state.projects()[0].orchestrator, "lead");
+        assert_eq!(state.project_tooling()[0].project, "live-project");
+        assert_eq!(state.agent_tooling()[0].agent, "pi");
+        assert!(state.agent_tooling()[0].registered);
+    });
+    let (projects, _) = cx.update(|cx| {
+        gpui_kit::open_window(Default::default(), cx, |window, cx| {
+            cx.new(|cx| views::projects::ProjectsView::new(&state, window, cx))
+        })
+        .unwrap()
+    });
+    cx.update_window(projects, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("doc-live-project-I").label(),
+            Some("Index unknown")
+        );
+        assert_eq!(
+            window.find("doc-live-project-L").label(),
+            Some("Log unknown")
+        );
+        let label = window.find("live-project").label().unwrap().to_owned();
+        assert!(label.contains('—'));
+        assert!(!label.contains("missing"));
+        window.click("live-project", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(projects, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(texts(window).iter().any(|text| text.visible()
+            && text.text()
+                == "Documents: Schema present · Index unknown · Log unknown · Glossary unknown"));
+    })
+    .unwrap();
+    let (tooling, _) = cx.update(|cx| {
+        gpui_kit::open_window(Default::default(), cx, |window, cx| {
+            cx.new(|cx| views::tooling::ToolingView::new(&state, window, cx))
+        })
+        .unwrap()
+    });
+    cx.update_window(tooling, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("tooling-project-live-project").label(),
+            Some("live-project, —, —, —, —")
+        );
+        assert!(
+            texts(window)
+                .iter()
+                .any(|text| text.visible() && text.text() == "Missing on 0 projects")
+        );
+    })
+    .unwrap();
+    let replacement = Server::new();
+    for path in DOCUMENT_PATHS {
+        replacement.document_reply(path, None);
+    }
+    state.update(cx, |state, cx| state.connect(replacement.config(), cx));
+    state.read_with(cx, |state, _| {
+        assert!(state.fleet().is_empty());
+        assert!(state.providers().is_empty());
+        assert!(state.projects().is_empty());
+        assert!(state.project_tooling().is_empty());
+        assert!(state.agent_tooling().is_empty());
+    });
+    replacement.request(cx, "/api/version");
+    replacement.reply(Reply::json(200));
+    replacement.request(cx, "/api/live/stream?source=dispatch");
+    replacement.reply(Reply::stream(&[]));
+}
+
 fn documents_loaded(state: &AppState) -> bool {
     state.plans().len() == 2
         && state.assessments().len() == 2
@@ -554,6 +661,10 @@ fn fleet_failure_does_not_break_plans_notices_or_dashboard(cx: &mut TestAppConte
     });
     state.read_with(cx, |state, _| {
         assert!(state.fleet().is_empty());
+        assert!(state.providers().is_empty());
+        assert!(state.projects().is_empty());
+        assert!(state.project_tooling().is_empty());
+        assert!(state.agent_tooling().is_empty());
         assert_eq!(state.summary().running, 7);
         assert_eq!(
             state.recent_dispatches()[0].result,
@@ -744,6 +855,9 @@ fn unchanged_and_failed_refetches_preserve_data_without_notifications(cx: &mut T
     serve_documents(&unchanged);
     serve_documents(&failing);
     serve_documents(&changing);
+    for server in [&unchanged, &failing, &changing] {
+        server.document_reply("/api/state", Some(Reply::value(full_state_value())));
+    }
     let state = connect(cx, &unchanged);
     unchanged.reply(Reply::stream(&[]));
     let retained = connect(cx, &failing);
@@ -754,6 +868,10 @@ fn unchanged_and_failed_refetches_preserve_data_without_notifications(cx: &mut T
         wait_state(cx, entity, |state| {
             documents_loaded(state)
                 && state.fleet().len() == 2
+                && state.providers().len() == 1
+                && state.projects().len() == 1
+                && state.project_tooling().len() == 1
+                && state.agent_tooling().len() == 1
                 && state.status() == ConnectionStatus::Live
         });
     }
@@ -805,6 +923,14 @@ fn unchanged_and_failed_refetches_preserve_data_without_notifications(cx: &mut T
         changing.document_reply(path, Some(Reply::value(value)));
     }
 
+    let mut changed_state = full_state_value();
+    changed_state["providers"]["providers"][0]["label"] = "Updated provider".into();
+    changed_state["scan"]["projects"][0]["fleet"]["policy"]["orchestrator"] = "updated-lead".into();
+    changed_state["scan"]["projects"][0]["tooling"]["rtk"] = true.into();
+    changed_state["scan"]["projects"][0]["tooling"]["tokeneconomizer"]["agents"]["pi"] =
+        false.into();
+    changing.document_reply("/api/state", Some(Reply::value(changed_state)));
+
     // Exercise the production 15-second cadence without a configurable public interval.
     let deadline = Instant::now() + Duration::from_secs(20);
     while [&unchanged, &failing, &changing]
@@ -820,6 +946,10 @@ fn unchanged_and_failed_refetches_preserve_data_without_notifications(cx: &mut T
             && state.assessments()[0].state == "rejected"
             && state.coordination()[0].summary == "Updated detail"
             && state.notices()[0].title == "Updated title"
+            && state.providers()[0].label == "Updated provider"
+            && state.projects()[0].orchestrator == "updated-lead"
+            && state.project_tooling()[0].rtk == state::ToolState::Installed
+            && !state.agent_tooling()[0].registered
     });
     // Drive delivery after every response was written, including unchanged/error responses
     // which deliberately provide no observable completion event on the entity.
@@ -833,6 +963,10 @@ fn unchanged_and_failed_refetches_preserve_data_without_notifications(cx: &mut T
             assert!(documents_loaded(state));
             assert_eq!(state.fleet().len(), 2);
             assert_eq!(state.fleet()[0].model, "server-model");
+            assert_eq!(state.providers()[0].label, "Live provider");
+            assert_eq!(state.projects()[0].orchestrator, "lead");
+            assert_eq!(state.project_tooling()[0].rtk, state::ToolState::Unknown);
+            assert!(state.agent_tooling()[0].registered);
             assert_eq!(state.status(), ConnectionStatus::Live);
             assert_eq!(
                 state.plan("z-plan").unwrap().objective.as_deref(),

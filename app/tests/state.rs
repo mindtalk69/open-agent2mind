@@ -500,3 +500,194 @@ fn recent_dispatches_join_lanes_choose_timestamp_sort_and_cap() {
     assert_eq!(rows[0].at, "2026-12-25T00:00:00Z");
     assert_eq!(rows[19].at, "2026-12-06T00:00:00Z");
 }
+
+#[test]
+fn providers_map_credentials_validation_models_and_bindings() {
+    use serde_json::json;
+    let response = json!({"providers": {
+        "providers": [
+            {"id": "primary", "label": "Primary", "kindLabel": "Ignored",
+             "validationStatus": "accepted", "validation": {"ok": true, "validatedAt": "now"},
+             "endpoint": "https://example.test", "credential": {"masked": "***", "source": "file", "fingerprint": "abc"},
+             "models": ["shared", {"id": "object-model"}, "unused"]},
+            {"id": "backup", "label": "", "kindLabel": "Backup", "endpoint": "",
+             "validationStatus": "accepted", "validation": {"ok": false}, "models": ["shared"]},
+            {"id": "unknown", "validationStatus": "registered"},
+            {"id": "odd", "label": 4, "models": [null, {}, {"id": 7}], "credential": [], "validation": "bad"}
+        ],
+        "bindings": [
+            {"agent": "other-provider", "provider": "elsewhere", "providerModels": {"elsewhere": "shared"}},
+            {"agent": "codex", "provider": "primary", "fallback": ["backup"],
+             "providerModels": {"primary": "shared", "backup": "shared"}},
+            {"agent": "pi", "provider": "primary", "providerModels": {"primary": "object-model"}},
+            {"agent": "later", "provider": "primary", "providerModels": {"primary": "shared"}},
+            null
+        ]
+    }});
+    let rows = state::provider_rows(&response);
+    assert_eq!(rows.len(), 4);
+    let primary = &rows[0];
+    assert_eq!(primary.id, "primary");
+    assert_eq!(primary.label, "Primary");
+    assert_eq!(primary.key_state, KeyState::Accepted);
+    assert_eq!(primary.endpoint.as_deref(), Some("https://example.test"));
+    assert_eq!(primary.masked_key.as_deref(), Some("***"));
+    assert_eq!(primary.key_source.as_deref(), Some("file"));
+    assert_eq!(primary.fingerprint.as_deref(), Some("abc"));
+    assert_eq!(primary.last_checked.as_deref(), Some("now"));
+    assert_eq!(primary.model_count, 3);
+    assert_eq!(
+        primary
+            .models
+            .iter()
+            .map(|model| (model.model.as_str(), model.used_by.as_deref()))
+            .collect::<Vec<_>>(),
+        vec![
+            ("shared", Some("codex · default")),
+            ("object-model", Some("pi · default")),
+            ("unused", None)
+        ]
+    );
+    assert_eq!(
+        primary.bound_agents,
+        vec![
+            ("codex".into(), "Default".into()),
+            ("pi".into(), "Default".into()),
+            ("later".into(), "Default".into())
+        ]
+    );
+    assert_eq!(rows[1].label, "Backup");
+    assert_eq!(rows[1].key_state, KeyState::Rejected);
+    assert_eq!(rows[1].endpoint, None);
+    assert_eq!(
+        rows[1].bound_agents,
+        vec![("codex".into(), "Fallback".into())]
+    );
+    assert_eq!(
+        rows[1].models[0].used_by.as_deref(),
+        Some("codex · default")
+    );
+    assert_eq!(rows[2].label, "unknown");
+    assert_eq!(rows[2].key_state, KeyState::Unknown);
+    assert_eq!(rows[2].model_count, 0);
+    assert!(rows[2].models.is_empty());
+    assert_eq!(rows[2].masked_key, None);
+    assert_eq!(rows[2].last_checked, None);
+    assert_eq!(rows[3].label, "odd");
+    assert_eq!(rows[3].key_state, KeyState::Unknown);
+    assert_eq!(rows[3].model_count, 3);
+    assert!(rows[3].models.is_empty());
+}
+
+#[test]
+fn projects_and_tooling_map_real_state_without_inventing_presence() {
+    use serde_json::json;
+    use state::{DocPresence::*, ToolState};
+    let response = json!({"ok": true,
+        "scan": {"agents": [], "projects": [
+            {"name": "full", "fleetAgents": ["codex", 42, "pi"], "hasFleet": true,
+             "fleet": {"policy": {"orchestrator": "direct"}, "lanes": [{"agent": "codex"}]},
+             "docs": {"fleet": true, "log": false, "index": true, "glossary": false},
+             "tooling": {"rtk": true, "codexHook": false, "agentsPolicy": false, "claudePolicy": true,
+                 "jcodemunch": true, "tokeneconomizer": {"agents": {"pi": false, "codex": true, "odd": "yes"}}}},
+            {"name": "legacy", "hasFleet": true, "docs": {"fleet": false, "log": true},
+             "tooling": {"rtk": false, "codexHook": true, "agentsPolicy": false,
+                 "tokeneconomizer": {"agents": {"ignored": true}}}},
+            {"name": "no-lanes", "hasFleet": true, "fleet": {"lanes": []},
+             "tooling": {"claudePolicy": false}},
+            {"name": "no-fleet", "hasFleet": false, "fleet": {"lanes": [1]},
+             "tooling": {"agentsPolicy": true}},
+            {"name": "odd", "fleetAgents": {}, "hasFleet": "yes", "docs": {"fleet": 42},
+             "fleet": null, "tooling": {"rtk": "yes", "agentsPolicy": "no", "claudePolicy": []}},
+            null
+        ]},
+        "strategy": {"projects": {"full": {"policy": {"orchestrator": "ignored"}, "apply": true},
+            "legacy": {"policy": {"orchestrator": "fallback"}}, "odd": {"apply": "true"}}}
+    });
+    let projects = state::project_rows(&response);
+    assert_eq!(projects.len(), 6);
+    assert_eq!(projects[0].name, "full");
+    assert_eq!(projects[0].orchestrator, "direct");
+    assert_eq!(projects[0].workers, vec!["codex", "pi"]);
+    assert_eq!(projects[0].docs, [Present, Unknown, Missing, Unknown]);
+    assert!(projects[0].has_lanes);
+    assert!(projects[0].in_apply);
+    assert_eq!(projects[1].orchestrator, "fallback");
+    assert!(projects[1].workers.is_empty());
+    assert_eq!(projects[1].docs, [Missing, Unknown, Present, Unknown]);
+    assert!(projects[1].has_lanes);
+    for project in &projects[2..] {
+        assert_eq!(project.orchestrator, "");
+        assert_eq!(project.docs, [Unknown, Unknown, Unknown, Unknown]);
+        assert!(!project.has_lanes);
+        assert!(!project.in_apply);
+    }
+    assert!(projects.iter().all(|project| project.stale_lanes == 0));
+    let tools = state::project_tooling_rows(&response);
+    assert_eq!(tools.len(), 6);
+    assert_eq!(
+        tools[0],
+        state::ProjectTooling {
+            project: "full".into(),
+            rtk: ToolState::Installed,
+            codex_hook: ToolState::Missing,
+            exploration_policy: ToolState::Installed,
+            jcodemunch: ToolState::Unknown
+        }
+    );
+    assert_eq!(tools[1].rtk, ToolState::Missing);
+    assert_eq!(tools[1].codex_hook, ToolState::Installed);
+    assert_eq!(tools[1].exploration_policy, ToolState::Missing);
+    assert_eq!(tools[2].exploration_policy, ToolState::Missing);
+    assert_eq!(tools[3].exploration_policy, ToolState::Installed);
+    for tool in &tools[4..] {
+        assert_eq!(tool.rtk, ToolState::Unknown);
+        assert_eq!(tool.codex_hook, ToolState::Unknown);
+        assert_eq!(tool.exploration_policy, ToolState::Unknown);
+    }
+    assert!(
+        tools
+            .iter()
+            .all(|tool| tool.jcodemunch == ToolState::Unknown)
+    );
+    assert_eq!(
+        state::agent_tooling_rows(&response),
+        vec![
+            state::AgentTooling {
+                agent: "codex".into(),
+                registered: true
+            },
+            state::AgentTooling {
+                agent: "pi".into(),
+                registered: false
+            }
+        ]
+    );
+}
+
+#[test]
+fn state_updates_ignore_failed_or_absent_scan_and_tolerate_odd_keys() {
+    use serde_json::json;
+    for response in [json!({"ok": false, "scan": {}}), json!({}), json!(null)] {
+        assert!(state::state_updates(&response).is_empty());
+    }
+    for response in [
+        json!({"scan": {}}),
+        json!({"scan": {"projects": false}, "providers": []}),
+        json!({"scan": {"projects": [{"tooling": {"tokeneconomizer": {"agents": []}}}]}}),
+    ] {
+        assert!(state::provider_rows(&response).is_empty());
+        assert!(state::agent_tooling_rows(&response).is_empty());
+        assert!(!state::state_updates(&response).is_empty());
+    }
+    let response = json!({"scan": {"agents": [], "projects": [{}, {"tooling": {"tokeneconomizer": {"agents": {"later": true}}}}]}});
+    assert!(state::agent_tooling_rows(&response).is_empty());
+    let updates = state::state_updates(&response);
+    assert_eq!(updates.len(), 4);
+    assert!(matches!(&updates[0], state::FeedUpdate::Fleet(rows) if rows.is_empty()));
+    assert!(matches!(&updates[1], state::FeedUpdate::Providers(rows) if rows.is_empty()));
+    assert!(matches!(&updates[2], state::FeedUpdate::Projects(rows) if rows.len() == 2));
+    assert!(
+        matches!(&updates[3], state::FeedUpdate::Tooling(projects, agents) if projects.len() == 2 && agents.is_empty())
+    );
+}
