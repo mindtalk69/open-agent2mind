@@ -154,15 +154,20 @@
       "agent": "copilot",
       "enabled": true,
       "lane": "core implementation",
-      "model": "fusion",
+      "model": "mai-code-2",
       "effort": null,
       "fallbackModels": [],
-      "flags": "--model fusion",
+      "flags": "--model mai-code-2",
       "ready": true,
-      "verified": "2026-12-05",
+      "verified": "2026-12-10",
       "dispatchable": true,
       "usedHere": false,
-      "caveats": []
+      "caveats": [],
+      "capabilities": [
+        "core"
+      ],
+      "verifiedAt": "2026-12-10T13:55:34Z",
+      "note": "2026-12-10: operator: fusion is copilot's task router; pin mai-code-2 for a specific model. Headless probe `copilot -s -p ... --yolo --model mai-code-2` answered ok; the fusion probe did not answer within 120 s, so fusion stays unverified."
     },
     {
       "agent": "omp",
