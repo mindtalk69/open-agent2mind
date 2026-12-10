@@ -10,7 +10,7 @@ mod theme;
 use gpui_kit::base::test_support::texts;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AnyWindowHandle, AppContext, Entity, SharedString, TestAppContext};
-use state::{AppState, StateEvent};
+use state::{AppState, ConnectionStatus, StateEvent};
 
 fn open_projects(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<AppState>) {
     cx.update(|cx| {
@@ -243,4 +243,45 @@ fn unknown_documents_render_dash_and_unknown_accessibility_label(cx: &mut TestAp
         }
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn empty_projects_load_with_a_skeleton_until_the_state_document(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    cx.update(theme::apply);
+    let state = cx.new(|cx| AppState::disconnected("mlk-server".into(), cx));
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(Default::default(), cx, |window, cx| {
+            cx.new(|cx| projects::ProjectsView::new(&state, window, cx))
+        })
+        .expect("open Projects")
+    });
+
+    // While the first /api/state is pending, the skeleton replaces the empty state.
+    state.update(cx, |state, _| state.test_status(ConnectionStatus::Live));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let loading = window.find("projects-loading");
+        assert!(loading.visible());
+        assert_eq!(loading.label(), Some("Loading projects"));
+        assert!(
+            !texts(window)
+                .iter()
+                .any(|text| text.visible() && text.text() == "No projects")
+        );
+    })
+    .expect("loading skeleton replaces the empty projects state");
+
+    // When not loading, the existing empty state is unchanged.
+    state.update(cx, |state, _| state.test_status(ConnectionStatus::Offline));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("projects-loading").is_none());
+        assert!(
+            texts(window)
+                .iter()
+                .any(|text| text.visible() && text.text() == "No projects")
+        );
+    })
+    .expect("empty projects state is unchanged when not loading");
 }

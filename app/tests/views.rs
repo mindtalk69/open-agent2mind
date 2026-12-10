@@ -263,3 +263,32 @@ fn window_sits_under_root(cx: &mut TestAppContext) {
     })
     .expect("verify bootstrap Root and Shell ownership");
 }
+
+#[gpui_kit::test]
+fn status_bar_shows_data_loading_only_while_the_state_document_is_pending(cx: &mut TestAppContext) {
+    let (handle, state, _) = open_shell(cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("data-loading").is_none());
+    })
+    .expect("sample state is not loading");
+
+    // The reported scenario: the status says Live but the first /api/state
+    // document has not been applied yet.
+    state.update(cx, |state, _| state.test_status(ConnectionStatus::Live));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let loading = window.find("data-loading");
+        assert!(loading.visible());
+        assert_eq!(loading.label(), Some("Loading data"));
+    })
+    .expect("loading indicator appears while the first state is pending");
+
+    // Offline ends the wait and hides the indicator again.
+    state.update(cx, |state, _| state.test_status(ConnectionStatus::Offline));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("data-loading").is_none());
+    })
+    .expect("loading indicator disappears when the feed stops");
+}

@@ -12,6 +12,7 @@ use gpui_kit::component::{
     empty::{Empty, EmptyHeader, EmptyTitle},
     h_flex,
     scroll::ScrollableElement,
+    skeleton::Skeleton,
     tab::{Tab, TabBar},
     table::{Column, DataTable, TableDelegate, TableState},
     v_flex,
@@ -258,6 +259,21 @@ impl DashboardView {
             .aria_label("Fleet timeline in dispatch list order")
             .gap_1();
         if state.fleet().is_empty() {
+            if state.is_loading() {
+                return timeline
+                    .child(
+                        v_flex()
+                            .id("dashboard-loading")
+                            .test_support()
+                            .role(Role::Status)
+                            .aria_label("Loading dashboard")
+                            .gap_3()
+                            .child(Skeleton::new())
+                            .child(Skeleton::new().secondary())
+                            .child(Skeleton::new().secondary()),
+                    )
+                    .into_any_element();
+            }
             return timeline.child(empty("No agents")).into_any_element();
         }
         timeline = timeline.child(

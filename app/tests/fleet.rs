@@ -13,7 +13,7 @@ use gpui_kit::{
     AnyWindowHandle, App, AppContext, Entity, Pixels, Role, ScrollDelta, TestAppContext, Window,
     point, rems,
 };
-use state::{AgentStatus, AppState, StateEvent};
+use state::{AgentStatus, AppState, ConnectionStatus, StateEvent};
 use views::fleet;
 
 fn open_fleet(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<AppState>) {
@@ -626,4 +626,45 @@ fn detail_follows_selection_and_keeps_agent_across_state_replacement(cx: &mut Te
         assert_eq!(agent_order(window).last().map(String::as_str), Some("agy"));
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn empty_fleet_loads_with_a_skeleton_until_the_state_document(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    cx.update(theme::apply);
+    let state = cx.new(|cx| AppState::disconnected("mlk-server".into(), cx));
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(Default::default(), cx, |window, cx| {
+            cx.new(|cx| fleet::FleetView::new(&state, window, cx))
+        })
+        .expect("open Fleet")
+    });
+
+    // While the first /api/state is pending, the skeleton replaces the empty state.
+    state.update(cx, |state, _| state.test_status(ConnectionStatus::Live));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let loading = window.find("fleet-loading");
+        assert!(loading.visible());
+        assert_eq!(loading.label(), Some("Loading fleet"));
+        assert!(
+            !texts(window)
+                .iter()
+                .any(|text| text.visible() && text.text() == "No agents")
+        );
+    })
+    .expect("loading skeleton replaces the empty fleet state");
+
+    // When not loading, the existing empty state is unchanged.
+    state.update(cx, |state, _| state.test_status(ConnectionStatus::Offline));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("fleet-loading").is_none());
+        assert!(
+            texts(window)
+                .iter()
+                .any(|text| text.visible() && text.text() == "No agents")
+        );
+    })
+    .expect("empty fleet state is unchanged when not loading");
 }

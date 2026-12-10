@@ -147,6 +147,8 @@ impl RunLogState {
 #[derive(Default)]
 pub struct AppState {
     status: ConnectionStatus,
+    /// False until the first successful `/api/state` document is applied.
+    state_loaded: bool,
     live: LiveStore,
     fleet: Vec<FleetRow>,
     providers: Vec<ProviderRow>,
@@ -812,6 +814,13 @@ impl AppState {
         }
     }
 
+    /// Stand-in for a feed status in integration view tests; connect() owns the
+    /// real transitions and only the feed may publish status changes.
+    #[cfg(test)]
+    pub fn test_status(&mut self, status: ConnectionStatus) {
+        self.status = status;
+    }
+
     /// Read-only network feed. Replaces any earlier feed; dropping the entity stops it.
     pub fn connect(&mut self, config: Config, cx: &mut Context<Self>) {
         // Derive only the authority's host and port; credentials, path and query never
@@ -843,7 +852,8 @@ impl AppState {
             || !self.assessments.is_empty()
             || !self.coordination.is_empty()
             || !self.notices.is_empty()
-            || !self.run_log.lines.is_empty();
+            || !self.run_log.lines.is_empty()
+            || self.state_loaded;
         // Dropping the previous task discards its queued updates. Each explicit connect
         // starts a new feed, clearing all previous domain data (including sample data).
         *self = Self {
@@ -964,7 +974,13 @@ impl AppState {
             return false;
         }
         *input = response;
-        self.refresh_document_views()
+        // The first applied state document ends the load wait; the notification
+        // must fire exactly once, on that false→true change.
+        let loaded = route == Route::State && !self.state_loaded;
+        if loaded {
+            self.state_loaded = true;
+        }
+        self.refresh_document_views() || loaded
     }
 
     fn refresh_document_views(&mut self) -> bool {
@@ -1071,6 +1087,7 @@ impl AppState {
         let dispatches = sample::dispatches()?;
         Ok(Self {
             status: ConnectionStatus::Offline,
+            state_loaded: false,
             live,
             fleet: sample::fleet()?,
             providers: sample::providers()?,
@@ -1120,6 +1137,16 @@ impl AppState {
 
     pub fn status(&self) -> ConnectionStatus {
         self.status
+    }
+
+    /// True while the first `/api/state` response has not arrived and the feed can
+    /// still succeed, so views show progress instead of "nothing there" empty states.
+    pub fn is_loading(&self) -> bool {
+        !self.state_loaded
+            && !matches!(
+                self.status,
+                ConnectionStatus::Offline | ConnectionStatus::AuthFailed
+            )
     }
 
     pub fn last_sync_at(&self) -> Option<&str> {
@@ -1319,5 +1346,52 @@ mod tests {
             assert_eq!(changes.get(), index + 1);
             assert_eq!(notifications.get(), index + 1);
         }
+    }
+
+    #[gpui_kit::test]
+    fn is_loading_until_the_first_state_document(cx: &mut TestAppContext) {
+        let state = cx.new(|cx| AppState::disconnected("mlk-server".into(), cx));
+        state.read_with(cx, |state, _| {
+            // Default and sample-constructed states are Offline, not loading.
+            assert_eq!(state.status(), ConnectionStatus::Offline);
+            assert!(!state.is_loading());
+        });
+
+        // While the feed can still deliver the first state, the wait is visible.
+        for status in [ConnectionStatus::Connecting, ConnectionStatus::Live] {
+            state.update(cx, |state, _| state.status = status);
+            state.read_with(cx, |state, _| assert!(state.is_loading()));
+        }
+
+        // Offline and auth failures end the wait even though data is still absent.
+        for status in [ConnectionStatus::AuthFailed, ConnectionStatus::Offline] {
+            state.update(cx, |state, _| state.status = status);
+            state.read_with(cx, |state, _| assert!(!state.is_loading()));
+        }
+
+        state.update(cx, |state, _| state.status = ConnectionStatus::Live);
+        // A failed state response keeps the wait: the feed retries every 15 s.
+        state.update(cx, |state, _| {
+            assert!(!state.apply_document(Route::State, serde_json::json!({"ok": false})));
+        });
+        state.read_with(cx, |state, _| assert!(state.is_loading()));
+
+        // The first applied state document ends the wait.
+        state.update(cx, |state, _| {
+            assert!(state.apply_document(
+                Route::State,
+                serde_json::json!({"ok": true, "scan": {"agents": []}})
+            ));
+        });
+        state.read_with(cx, |state, _| assert!(!state.is_loading()));
+        // Other documents never end the wait.
+        state.update(cx, |state, _| state.state_loaded = false);
+        state.update(cx, |state, _| {
+            state.apply_document(
+                Route::ProjectsAudit,
+                serde_json::json!({"ok": true, "projects": {}}),
+            );
+        });
+        state.read_with(cx, |state, _| assert!(state.is_loading()));
     }
 }
