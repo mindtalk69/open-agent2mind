@@ -37,7 +37,7 @@ use crate::theme::AppThemeExt;
     clippy::duplicate_mod,
     reason = "Standalone shell tests do not declare the root arch modules."
 )]
-mod arch_fx;
+pub(crate) mod arch_fx;
 #[cfg(test)]
 #[path = "../arch_layout.rs"]
 #[allow(
@@ -71,7 +71,7 @@ mod theme;
 use theme::AppThemeExt;
 
 use arch_layout::{CommandPanel, EdgeKind, ROUTE_RADIUS};
-use arch_model::{AgentCard, ArchInput, RoleCard, RouteSeg};
+use arch_model::{AgentCard, ArchInput, CardState, RoleCard, RouteSeg};
 pub(crate) use arch_model::{Freshness, Tone};
 
 /// What the inspector shows: a command panel, an agent card, or the review gate.
@@ -166,6 +166,19 @@ pub(crate) fn fx_tone_color(tone: arch_fx::FxTone, theme: &Theme) -> Hsla {
     }
 }
 
+/// App connection state as the fx field sees it.
+pub(crate) fn fx_connection(status: ConnectionStatus) -> arch_fx::FxConnection {
+    match status {
+        ConnectionStatus::Live => arch_fx::FxConnection::Connected,
+        ConnectionStatus::Polling
+        | ConnectionStatus::Connecting
+        | ConnectionStatus::Reconnecting { .. } => arch_fx::FxConnection::Polling,
+        ConnectionStatus::Stale => arch_fx::FxConnection::Stale,
+        ConnectionStatus::Offline => arch_fx::FxConnection::Disconnected,
+        ConnectionStatus::AuthFailed => arch_fx::FxConnection::Unavailable,
+    }
+}
+
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -201,6 +214,30 @@ struct PacketLabel {
     opacity: f32,
 }
 
+/// One ambient field link as paint data (S4b-2), resolved to map points and a
+/// theme token before the canvas closure takes over.
+struct FieldLinkPaint {
+    a: (f32, f32),
+    b: (f32, f32),
+    color: Hsla,
+    alpha: f32,
+}
+
+/// One ambient field particle as paint data (S4b-2).
+struct FieldParticlePaint {
+    center: (f32, f32),
+    radius: f32,
+    color: Hsla,
+}
+
+/// The ambient scan band as paint data (S4b-2).
+struct ScanPaint {
+    y: f32,
+    width: f32,
+    color: Hsla,
+    strength: f32,
+}
+
 /// A filled circle as a paint quad (packet heads and ghosts).
 fn circle(center: Point<Pixels>, radius: Pixels, color: Hsla) -> PaintQuad {
     fill(
@@ -217,10 +254,10 @@ fn circle(center: Point<Pixels>, radius: Pixels, color: Hsla) -> PaintQuad {
 /// theme token resolved before the canvas closure takes over.
 struct RipplePaint {
     center: (f32, f32),
-    /// Eased radius at this instant (`eased × ripple.reach`).
-    radius: f32,
-    /// Ripple progress `k`, for the fading opacity `(1 − k) × 0.5`.
+    reach: f32,
+    /// Ripple progress `k`, for the fading opacity.
     k: f32,
+    eased: f32,
     color: Hsla,
 }
 
@@ -426,6 +463,7 @@ impl ArchitectureView {
             self.fx.clear();
             self.fx_scope = self.project_name.as_ref().map(|name| name.to_string());
         }
+        self.fx.resize(self.layout.width, self.layout.height, false);
         self.fx.commit(self.fx_snapshot(), now_ms() as f64);
         self.selection = self.selection.take().filter(|selected| match selected {
             Selection::Card(id) => self.view.cards.iter().any(|card| &card.id == id),
@@ -593,14 +631,39 @@ impl ArchitectureView {
     /// Test hook (S4b): live fx right now as `(ripples, shifting, flashing)`.
     #[cfg(test)]
     #[allow(dead_code, reason = "Only the architecture_view tests call this hook.")]
-    pub(crate) fn fx_counts(&mut self) -> (usize, usize, usize) {
-        let frame = self
-            .fx
-            .frame(now_ms() as f64, 0, arch_fx::FxConnection::Connected);
+    pub(crate) fn fx_counts(&mut self, cx: &App) -> (usize, usize, usize) {
+        let working = self
+            .view
+            .cards
+            .iter()
+            .filter(|card| card.state == CardState::Running)
+            .count() as u32;
+        let connection = fx_connection(self.state.read(cx).status());
+        let frame = self.fx.frame(now_ms() as f64, working, connection);
         (
             frame.ripples.len(),
             frame.shifting.len(),
             frame.flashing.len(),
+        )
+    }
+
+    /// Test hook (S4b-2): live ambient field as `(particles, links, energy, frozen)`.
+    #[cfg(test)]
+    #[allow(dead_code, reason = "Only the architecture_view tests call this hook.")]
+    pub(crate) fn fx_field(&mut self, cx: &App) -> (usize, usize, f32, bool) {
+        let working = self
+            .view
+            .cards
+            .iter()
+            .filter(|card| card.state == CardState::Running)
+            .count() as u32;
+        let connection = fx_connection(self.state.read(cx).status());
+        let frame = self.fx.frame(now_ms() as f64, working, connection);
+        (
+            frame.particles.len(),
+            frame.links.len(),
+            frame.energy,
+            frame.frozen,
         )
     }
 
@@ -985,9 +1048,16 @@ impl Render for ArchitectureView {
             window.request_animation_frame();
         }
         // S4b: advance the fx model once per render and keep the frame loop alive
-        // while any ripple, ring or flash is live.
-        let fx = self.fx.frame(now, 0, arch_fx::FxConnection::Connected);
-        if self.fx.is_animating(now) {
+        // while any ripple, ring or flash is live, or while the ambient field is drifting.
+        let working = self
+            .view
+            .cards
+            .iter()
+            .filter(|card| card.state == CardState::Running)
+            .count() as u32;
+        let connection = fx_connection(self.state.read(cx).status());
+        let fx = self.fx.frame(now, working, connection);
+        if self.fx.is_animating(now) || (!fx.frozen && !cx.reduce_motion()) {
             window.request_animation_frame();
         }
         // Rounded orthogonal routes: Move -> move_to, Line -> line_to, Quad(ctrl, to) -> curve_to.
@@ -1056,8 +1126,56 @@ impl Render for ArchitectureView {
             }
         }
         // Fx paint data (S4b): resolved here so the canvas paint closure owns
-        // plain points and theme tokens instead of view borrows. Ripples are
-        // motion: skipped under reduced motion, like the packets.
+        // plain points and theme tokens instead of view borrows. Ripples and the
+        // ambient field are motion: skipped under reduced motion, like the packets.
+        let strength = if fx.frozen { 0.45 } else { 1.0 };
+        let particle_color = |particle: &arch_fx::Particle| {
+            if fx.frozen {
+                cx.theme().muted_foreground
+            } else if particle.primary {
+                cx.theme().cyan
+            } else {
+                cx.theme().primary
+            }
+        };
+        let (field_links, field_particles, scan): (
+            Vec<FieldLinkPaint>,
+            Vec<FieldParticlePaint>,
+            Option<ScanPaint>,
+        ) = if cx.reduce_motion() {
+            (Vec::new(), Vec::new(), None)
+        } else {
+            let links = fx
+                .links
+                .iter()
+                .filter_map(|(i, j, alpha)| {
+                    let a = fx.particles.get(*i)?;
+                    let b = fx.particles.get(*j)?;
+                    Some(FieldLinkPaint {
+                        a: (a.x, a.y),
+                        b: (b.x, b.y),
+                        color: particle_color(a),
+                        alpha: *alpha,
+                    })
+                })
+                .collect();
+            let particles = fx
+                .particles
+                .iter()
+                .map(|particle| FieldParticlePaint {
+                    center: (particle.x, particle.y),
+                    radius: particle.r,
+                    color: particle_color(particle),
+                })
+                .collect();
+            let scan = fx.scan_y.map(|y| ScanPaint {
+                y,
+                width: self.layout.width,
+                color: cx.theme().cyan,
+                strength,
+            });
+            (links, particles, scan)
+        };
         let ripples: Vec<RipplePaint> = if cx.reduce_motion() {
             Vec::new()
         } else {
@@ -1065,8 +1183,9 @@ impl Render for ArchitectureView {
                 .iter()
                 .map(|(ripple, k, eased)| RipplePaint {
                     center: ripple.center,
-                    radius: eased * ripple.reach,
+                    reach: ripple.reach,
                     k: *k,
+                    eased: *eased,
                     color: fx_tone_color(ripple.tone, cx.theme()),
                 })
                 .collect()
@@ -1101,6 +1220,35 @@ impl Render for ArchitectureView {
                         let at = |x: f32, y: f32| {
                             bounds.origin + point(Pixels::from(x), Pixels::from(y))
                         };
+                        if let Some(scan) = &scan {
+                            let band = Bounds::new(
+                                at(0.0, scan.y - 90.0),
+                                size(Pixels::from(scan.width), Pixels::from(96.0)),
+                            );
+                            window.paint_quad(fill(
+                                band,
+                                linear_gradient(
+                                    180.,
+                                    linear_color_stop(transparent_black(), 0.),
+                                    linear_color_stop(scan.color.opacity(0.05 * scan.strength), 1.),
+                                ),
+                            ));
+                        }
+                        for link in &field_links {
+                            let mut path = PathBuilder::stroke(Pixels::from(1.0));
+                            path.move_to(at(link.a.0, link.a.1));
+                            path.line_to(at(link.b.0, link.b.1));
+                            if let Ok(path) = path.build() {
+                                window.paint_path(path, link.color.opacity(link.alpha * strength));
+                            }
+                        }
+                        for particle in &field_particles {
+                            window.paint_quad(circle(
+                                at(particle.center.0, particle.center.1),
+                                Pixels::from(particle.radius),
+                                particle.color.opacity(0.5 * strength),
+                            ));
+                        }
                         for (segs, color, width) in &paints {
                             let mut path = PathBuilder::stroke(*width);
                             for seg in segs {
@@ -1159,27 +1307,33 @@ impl Render for ArchitectureView {
                         }
                         const RIPPLE_SEGMENTS: usize = 32;
                         for ripple in &ripples {
-                            if ripple.radius <= 0.0 {
-                                continue;
-                            }
                             let center = at(ripple.center.0, ripple.center.1);
-                            let mut path = PathBuilder::stroke(Pixels::from(2.0));
-                            for i in 0..=RIPPLE_SEGMENTS {
-                                let angle =
-                                    i as f32 / RIPPLE_SEGMENTS as f32 * std::f32::consts::TAU;
-                                let point = point(
-                                    center.x + Pixels::from(ripple.radius * angle.cos()),
-                                    center.y + Pixels::from(ripple.radius * angle.sin()),
-                                );
-                                if i == 0 {
-                                    path.move_to(point);
-                                } else {
-                                    path.line_to(point);
+                            for ring in 0..2 {
+                                let kk = (ripple.eased - ring as f32 * 0.18).max(0.0);
+                                if kk == 0.0 {
+                                    continue;
                                 }
-                            }
-                            if let Ok(path) = path.build() {
-                                window
-                                    .paint_path(path, ripple.color.opacity((1.0 - ripple.k) * 0.5));
+                                let radius = 14.0 + ripple.reach * kk;
+                                let opacity =
+                                    (1.0 - ripple.k) * if ring == 0 { 0.36 } else { 0.14 };
+                                let width = if ring == 0 { 1.6 } else { 1.0 };
+                                let mut path = PathBuilder::stroke(Pixels::from(width));
+                                for i in 0..=RIPPLE_SEGMENTS {
+                                    let angle =
+                                        i as f32 / RIPPLE_SEGMENTS as f32 * std::f32::consts::TAU;
+                                    let point = point(
+                                        center.x + Pixels::from(radius * angle.cos()),
+                                        center.y + Pixels::from(radius * angle.sin()),
+                                    );
+                                    if i == 0 {
+                                        path.move_to(point);
+                                    } else {
+                                        path.line_to(point);
+                                    }
+                                }
+                                if let Ok(path) = path.build() {
+                                    window.paint_path(path, ripple.color.opacity(opacity));
+                                }
                             }
                         }
                     },

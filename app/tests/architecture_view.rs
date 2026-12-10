@@ -7,7 +7,7 @@ mod state;
 #[path = "../src/theme.rs"]
 mod theme;
 
-use architecture_view::{Freshness, Tone, freshness_for, tone_color};
+use architecture_view::{Freshness, Tone, freshness_for, fx_connection, tone_color};
 use gpui_kit::base::test_support::texts;
 use gpui_kit::component::Theme;
 use gpui_kit::test::TestWindowExt;
@@ -66,6 +66,24 @@ fn tone_color_reads_theme_tokens() {
         (Tone::Idle, theme.muted_foreground),
     ] {
         assert_hsla_eq(tone_color(tone, &theme), expected, tone);
+    }
+}
+
+#[test]
+fn connection_status_maps_to_fx_connection() {
+    use ConnectionStatus as Status;
+    use architecture_view::arch_fx::FxConnection;
+
+    for (status, expected) in [
+        (Status::Live, FxConnection::Connected),
+        (Status::Polling, FxConnection::Polling),
+        (Status::Connecting, FxConnection::Polling),
+        (Status::Reconnecting { attempt: 1 }, FxConnection::Polling),
+        (Status::Stale, FxConnection::Stale),
+        (Status::Offline, FxConnection::Disconnected),
+        (Status::AuthFailed, FxConnection::Unavailable),
+    ] {
+        assert_eq!(fx_connection(status), expected, "{status:?}");
     }
 }
 
@@ -624,22 +642,22 @@ fn a_project_switch_drops_packets_and_its_first_look_sends_nothing(cx: &mut Test
 #[gpui_kit::test]
 fn an_idle_map_has_no_fx_effects(cx: &mut TestAppContext) {
     let (_, _, view) = open_map(cx);
-    view.update(cx, |view, _| {
-        assert_eq!(view.fx_counts(), (0, 0, 0));
+    view.update(cx, |view, cx| {
+        assert_eq!(view.fx_counts(cx), (0, 0, 0));
     });
 }
 
 #[gpui_kit::test]
 fn codex_running_to_completed_gives_one_ripple_and_codex_shifting(cx: &mut TestAppContext) {
     let (_, _, view) = open_map(cx);
-    view.update(cx, |view, _| {
+    view.update(cx, |view, cx| {
         // Settle the running baseline; its own idle → running shift is the
         // baseline's news and is counted only to take the difference below.
         view.fx_commit_states(vec![("codex".to_string(), "running".to_string())]);
-        let before = view.fx_counts();
+        let before = view.fx_counts(cx);
         assert_eq!(before.2, 0, "unchanged values do not flash");
         view.fx_commit_states(vec![("codex".to_string(), "completed".to_string())]);
-        let (ripples, shifting, flashing) = view.fx_counts();
+        let (ripples, shifting, flashing) = view.fx_counts(cx);
         assert_eq!(ripples - before.0, 1, "running → completed adds one ripple");
         assert_eq!(shifting, 1, "codex carries the shift ring");
         assert_eq!(flashing, 0, "a state shift alone does not flash");
@@ -647,11 +665,37 @@ fn codex_running_to_completed_gives_one_ripple_and_codex_shifting(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+fn the_field_is_seeded_from_the_map_size(cx: &mut TestAppContext) {
+    let (_, _, view) = open_map(cx);
+    view.update(cx, |view, cx| {
+        assert!(view.fx_field(cx).0 >= 12);
+    });
+}
+
+#[gpui_kit::test]
+fn an_offline_source_freezes_the_field(cx: &mut TestAppContext) {
+    let (_, state, view) = open_map(cx);
+    // The sample state never connected: the field is there but still and muted.
+    state.read_with(cx, |state, _| {
+        assert_eq!(state.status(), ConnectionStatus::Offline)
+    });
+    view.update(cx, |view, cx| {
+        let (particles, _, energy, frozen) = view.fx_field(cx);
+        assert!(particles >= 12, "the field is seeded even when frozen");
+        assert_eq!(energy, 0.0, "an offline source gives the field no energy");
+        assert!(frozen, "zero energy freezes the field");
+    });
+}
+
+#[gpui_kit::test]
 fn a_project_switch_resets_fx_to_a_clean_picture(cx: &mut TestAppContext) {
     let (handle, _, view) = open_map(cx);
-    view.update(cx, |view, _| {
+    view.update(cx, |view, cx| {
         view.fx_commit_states(vec![("codex".to_string(), "running".to_string())]);
-        assert!(view.fx_counts().0 > 0, "the shift fired before the switch");
+        assert!(
+            view.fx_counts(cx).0 > 0,
+            "the shift fired before the switch"
+        );
     });
     // sapa-bnn carries only pi; the switch is a new picture, not news: the live
     // effects go, and codex — not on this map — commits nothing.
@@ -660,8 +704,21 @@ fn a_project_switch_resets_fx_to_a_clean_picture(cx: &mut TestAppContext) {
         assert!(window.find("arch-card-pi").visible())
     })
     .unwrap();
-    view.update(cx, |view, _| {
+    view.update(cx, |view, cx| {
         view.fx_commit_states(vec![("codex".to_string(), "completed".to_string())]);
-        assert_eq!(view.fx_counts(), (0, 0, 0), "a new scope starts clean");
+        assert_eq!(view.fx_counts(cx), (0, 0, 0), "a new scope starts clean");
+    });
+}
+
+#[gpui_kit::test]
+fn a_project_switch_keeps_a_seeded_field(cx: &mut TestAppContext) {
+    let (handle, _, view) = open_map(cx);
+    choose_second_project(cx, handle);
+    cx.update_window(handle, |_, window, _| {
+        assert!(window.find("arch-card-pi").visible())
+    })
+    .unwrap();
+    view.update(cx, |view, cx| {
+        assert!(view.fx_field(cx).0 >= 12);
     });
 }
