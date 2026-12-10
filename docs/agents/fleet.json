@@ -281,6 +281,27 @@
         "core"
       ],
       "note": "2026-12-10: added by operator request (core lane for oa2m-arch S1); not yet verified, run lane --reverify after first use."
+    },
+    {
+      "agent": "muse",
+      "enabled": true,
+      "lane": "UI & frontend",
+      "model": "muse-spark-1.3",
+      "effort": null,
+      "fallbackModels": [],
+      "flags": "--disable-approval --trust-workspace --disable-sandbox --model muse-spark-1.3",
+      "ready": true,
+      "verified": "2026-12-10",
+      "verifiedAt": "2026-12-10T14:19:21Z",
+      "dispatchable": true,
+      "usedHere": false,
+      "caveats": [
+        "slow start: ~90 s before the first token (119 skills load)"
+      ],
+      "capabilities": [
+        "ui"
+      ],
+      "note": "2026-12-10: added by operator request for UI work (oa2m-arch S2). Headless probe `muse exec ... --model muse-spark-1.3` answered ok in 88 s."
     }
   ],
   "stack": "other"
