@@ -7,7 +7,7 @@
 //! Pixel numbers are world coordinates; the S2b view converts them to GPUI units and scrolls/scales.
 #![allow(dead_code)] // S2b removes `dead_code`.
 
-use crate::arch_model::{MAP_CARD, MAP_GAP, MAP_PAD, map_world_width};
+use super::arch_model::{MAP_CARD, MAP_GAP, MAP_PAD, map_world_width};
 
 /// Fixed heights of the native map (the web measures the DOM; we fix them so layout is pure).
 pub const COMMAND_H: f32 = 208.0;
