@@ -174,9 +174,13 @@
       "flags": "-p --auto-approve --model openrouter/tencent/hy4-flash",
       "ready": true,
       "verified": "2026-12-05",
-      "dispatchable": false,
+      "dispatchable": true,
       "usedHere": false,
-      "caveats": []
+      "caveats": [],
+      "capabilities": [
+        "core"
+      ],
+      "note": "2026-12-10: operator asked to use omp (hy4-flash). agent-dispatch runs it via env.sh A2M_RUN_OMP + OMP_FLAGS (template, no built-in branch); headless probe answered."
     },
     {
       "agent": "kilocode",
