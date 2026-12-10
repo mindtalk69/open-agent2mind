@@ -506,3 +506,114 @@ fn no_projects_loads_with_a_skeleton_until_the_state_document(cx: &mut TestAppCo
     })
     .expect("empty architecture state is unchanged when not loading");
 }
+
+// S3b packet motion. Tasks are fed through the view's `observe_runs` hook (the same diff a
+// state change runs); assertions read the motion model before the next frame re-reads the feed.
+
+fn arch_view(
+    cx: &mut TestAppContext,
+    handle: AnyWindowHandle,
+) -> Entity<architecture_view::ArchitectureView> {
+    cx.update_window(handle, |root, _, cx| {
+        root.downcast::<gpui_kit::component::Root>()
+            .expect("gpui-kit Root")
+            .read(cx)
+            .view()
+            .clone()
+            .downcast::<architecture_view::ArchitectureView>()
+            .expect("Architecture is the window content")
+    })
+    .unwrap()
+}
+
+/// A task for `agent` in `lifecycle`, cloned from the sample feed so every field is valid.
+fn task(
+    state: &Entity<AppState>,
+    cx: &mut TestAppContext,
+    agent: &str,
+    lifecycle: a2m_api::Lifecycle,
+) -> a2m_api::Task {
+    let mut task = state.read_with(cx, |state, _| state.runs()[0].clone());
+    task.id = format!("s3b/{agent}");
+    task.agent = Some(agent.into());
+    task.source_kind = "dispatch".into();
+    task.lifecycle = lifecycle;
+    task
+}
+
+fn open_map(
+    cx: &mut TestAppContext,
+) -> (
+    AnyWindowHandle,
+    Entity<AppState>,
+    Entity<architecture_view::ArchitectureView>,
+) {
+    let (handle, state) = open_architecture(cx);
+    apply_arch_fixture(&state, cx);
+    settle(cx, handle);
+    let view = arch_view(cx, handle);
+    (handle, state, view)
+}
+
+#[gpui_kit::test]
+fn an_idle_map_has_no_packets_and_requests_no_frames(cx: &mut TestAppContext) {
+    let (_, _, view) = open_map(cx);
+    view.update(cx, |view, _| {
+        assert_eq!(view.live_packets(), 0);
+        assert!(view.live_packet_edges().is_empty());
+    });
+}
+
+#[gpui_kit::test]
+fn a_task_starting_sends_a_packet_on_its_dispatch_route(cx: &mut TestAppContext) {
+    let (_, state, view) = open_map(cx);
+    let queued = task(&state, cx, "codex", a2m_api::Lifecycle::Queued);
+    let running = task(&state, cx, "codex", a2m_api::Lifecycle::Running);
+    view.update(cx, |view, _| {
+        view.observe_runs(vec![queued]);
+        assert_eq!(view.live_packets(), 0, "a queued task sends nothing");
+        view.observe_runs(vec![running]);
+        assert_eq!(view.live_packets(), 1);
+        assert_eq!(view.live_packet_edges(), vec!["dispatch:codex".to_string()]);
+    });
+}
+
+#[gpui_kit::test]
+fn a_task_completing_sends_a_packet_on_its_result_route(cx: &mut TestAppContext) {
+    let (_, state, view) = open_map(cx);
+    let running = task(&state, cx, "codex", a2m_api::Lifecycle::Running);
+    let completed = task(&state, cx, "codex", a2m_api::Lifecycle::Completed);
+    view.update(cx, |view, _| {
+        view.observe_runs(vec![running]);
+        view.observe_runs(vec![completed]);
+        assert!(
+            view.live_packet_edges()
+                .contains(&"result:codex".to_string()),
+            "{:?}",
+            view.live_packet_edges()
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn a_project_switch_drops_packets_and_its_first_look_sends_nothing(cx: &mut TestAppContext) {
+    let (handle, state, view) = open_map(cx);
+    let queued = task(&state, cx, "codex", a2m_api::Lifecycle::Queued);
+    let running = task(&state, cx, "codex", a2m_api::Lifecycle::Running);
+    view.update(cx, |view, _| {
+        view.observe_runs(vec![queued]);
+        view.observe_runs(vec![running]);
+        assert_eq!(view.live_packets(), 1);
+    });
+    // sapa-bnn carries pi; the switch is a new picture, not news: the packets go, and pi's
+    // tasks already in the feed when it is first shown send nothing.
+    choose_second_project(cx, handle);
+    cx.update_window(handle, |_, window, _| {
+        assert!(window.find("arch-card-pi").visible())
+    })
+    .unwrap();
+    view.update(cx, |view, _| {
+        assert_eq!(view.live_packets(), 0, "packets do not survive a switch");
+        assert!(view.live_packet_edges().is_empty());
+    });
+}

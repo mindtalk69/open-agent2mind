@@ -13,6 +13,7 @@ mod arch_model;
 #[path = "../src/arch_motion.rs"]
 mod arch_motion;
 
+use a2m_api::{Lifecycle, Task, TaskReview};
 use arch_model::RouteSeg;
 use arch_motion::*;
 
@@ -21,6 +22,208 @@ fn fx(kind: &str) -> Fx {
         kind: kind.to_owned(),
         ..Fx::default()
     }
+}
+
+/// One live-feed task (`taskBase`) with the fields `effects_for` reads.
+fn task(id: &str, agent: &str, lifecycle: Lifecycle) -> Task {
+    Task {
+        id: id.to_owned(),
+        source_kind: "dispatch".to_owned(),
+        project: Some("proj".to_owned()),
+        project_scope: None,
+        run_id: None,
+        worktree: None,
+        agent: Some(agent.to_owned()),
+        label: String::new(),
+        task_type: None,
+        category: None,
+        lifecycle,
+        state: String::new(),
+        stage_label: String::new(),
+        stage_tone: String::new(),
+        active: false,
+        terminal: false,
+        accepted: false,
+        verification: "none".to_owned(),
+        review: TaskReview {
+            state: "none".to_owned(),
+            required: false,
+            extra: Default::default(),
+        },
+        attempt: 1,
+        attempt_id: format!("{id}#1"),
+        attempts: Vec::new(),
+        assigned_at: None,
+        started_at: None,
+        ended_at: None,
+        exit: None,
+        commits: None,
+        reason: String::new(),
+        depends_on: Vec::new(),
+        uncertain: false,
+        updated_at: None,
+        stale: false,
+        extra: Default::default(),
+    }
+}
+
+fn carried_fx(kind: &str, task: &Task) -> Fx {
+    Fx {
+        kind: kind.to_owned(),
+        agent: task.agent.clone(),
+        task_id: Some(task.id.clone()),
+        ..Fx::default()
+    }
+}
+
+#[test]
+fn effects_for_assigns_when_a_task_confirms_running() {
+    let running = task("t-1", "codex", Lifecycle::Running);
+    let expected = vec![carried_fx("assign", &running)];
+    // old = None (a task may appear already running) and every pre-running
+    // lifecycle confirm running; only a confirmed run sends a packet.
+    assert_eq!(effects_for(None, &running), expected);
+    for before in [
+        Lifecycle::Queued,
+        Lifecycle::VerifyingAssignment,
+        Lifecycle::Dispatching,
+    ] {
+        assert_eq!(
+            effects_for(Some(&task("t-1", "codex", before)), &running),
+            expected,
+            "before={before:?}"
+        );
+    }
+}
+
+#[test]
+fn effects_for_sends_nothing_for_dispatch_requests_and_other_quiets() {
+    let before = task("t-1", "codex", Lifecycle::Running);
+    for after in [
+        Lifecycle::Dispatching,
+        Lifecycle::Cancelling,
+        Lifecycle::Cancelled,
+        Lifecycle::VerifyingAssignment,
+        Lifecycle::Blocked,
+    ] {
+        assert!(
+            effects_for(Some(&before), &task("t-1", "codex", after)).is_empty(),
+            "Running → {after:?}"
+        );
+    }
+    assert!(
+        effects_for(
+            Some(&task("t-1", "codex", Lifecycle::Queued)),
+            &task("t-1", "codex", Lifecycle::Dispatching)
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn effects_for_returns_the_turn_only_for_interactive_sessions() {
+    let running = task("t-1", "codex", Lifecycle::Running);
+    let mut session_waiting = task("t-1", "codex", Lifecycle::Waiting);
+    session_waiting.source_kind = "session".to_owned();
+    assert_eq!(
+        effects_for(Some(&running), &session_waiting),
+        vec![carried_fx("return", &session_waiting)]
+    );
+    // Non-session (dispatch) work back at its prompt is not a return, and a
+    // waiting task only returns from Running.
+    assert!(effects_for(Some(&running), &task("t-1", "codex", Lifecycle::Waiting)).is_empty());
+    assert!(
+        effects_for(
+            Some(&task("t-1", "codex", Lifecycle::Dispatching)),
+            &session_waiting
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn effects_for_reports_terminal_transitions() {
+    let running = task("t-1", "codex", Lifecycle::Running);
+    let completed = task("t-1", "codex", Lifecycle::Completed);
+    assert_eq!(
+        effects_for(Some(&running), &completed),
+        vec![
+            carried_fx("return", &completed),
+            carried_fx("complete", &completed)
+        ]
+    );
+    let failed = task("t-1", "codex", Lifecycle::Failed);
+    assert_eq!(
+        effects_for(Some(&running), &failed),
+        vec![carried_fx("return", &failed), carried_fx("fail", &failed)]
+    );
+}
+
+#[test]
+fn effects_for_reports_gate_transitions() {
+    let running = task("t-1", "codex", Lifecycle::Running);
+    for after in [
+        Lifecycle::Verifying,
+        Lifecycle::AwaitingReview,
+        Lifecycle::AwaitingOrchestrator,
+        Lifecycle::AwaitingHuman,
+    ] {
+        let next = task("t-1", "codex", after);
+        assert_eq!(
+            effects_for(Some(&running), &next),
+            vec![carried_fx("gate", &next)],
+            "Running → {after:?}"
+        );
+    }
+}
+
+#[test]
+fn effects_for_same_lifecycle_is_news_only_for_a_verification_change() {
+    let verifying = task("t-1", "codex", Lifecycle::Verifying);
+    let mut verifying_pending = verifying.clone();
+    verifying_pending.verification = "pending".to_owned();
+    assert_eq!(
+        effects_for(Some(&verifying), &verifying_pending),
+        vec![carried_fx("verify", &verifying_pending)]
+    );
+    // Same lifecycle without a verification change, and a verification change
+    // outside Verifying, are never news.
+    assert!(effects_for(Some(&verifying), &verifying).is_empty());
+    let mut queued_pending = task("t-1", "codex", Lifecycle::Queued);
+    queued_pending.verification = "pending".to_owned();
+    assert!(
+        effects_for(
+            Some(&task("t-1", "codex", Lifecycle::Queued)),
+            &queued_pending
+        )
+        .is_empty()
+    );
+    let running = task("t-1", "codex", Lifecycle::Running);
+    assert!(effects_for(Some(&running), &running).is_empty());
+}
+
+#[test]
+fn effects_for_carries_agent_and_task_id_from_next() {
+    let next = task("t-2", "agy", Lifecycle::Running);
+    assert_eq!(
+        effects_for(None, &next),
+        vec![Fx {
+            agent: Some("agy".to_owned()),
+            task_id: Some("t-2".to_owned()),
+            ..fx("assign")
+        }]
+    );
+    // No agent on the task → the effect carries no agent either.
+    let mut unowned = task("t-3", "codex", Lifecycle::Running);
+    unowned.agent = None;
+    assert_eq!(
+        effects_for(None, &unowned),
+        vec![Fx {
+            agent: None,
+            task_id: Some("t-3".to_owned()),
+            ..fx("assign")
+        }]
+    );
 }
 
 fn req(edge_key: &str, label: &str) -> SendRequest {
