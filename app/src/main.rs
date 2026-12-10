@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod arch_fx;
 mod arch_layout;
 mod arch_model;
 mod arch_motion;
