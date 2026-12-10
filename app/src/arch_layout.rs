@@ -5,9 +5,9 @@
 //! on top (Orchestrator, Hermes, JEV, Reviewer side by side), the agent card grid below it, the review
 //! gate under the grid, and two rounded routes per card (dispatch from Hermes, result to the gate).
 //! Pixel numbers are world coordinates; the S2b view converts them to GPUI units and scrolls/scales.
-#![allow(dead_code, unused_variables, unused_imports)] // S2a removes `unused_variables` and `unused_imports`; S2b removes `dead_code`.
+#![allow(dead_code)] // S2b removes `dead_code`.
 
-use crate::arch_model::{MAP_CARD, MAP_GAP, MAP_PAD};
+use crate::arch_model::{MAP_CARD, MAP_GAP, MAP_PAD, map_world_width};
 
 /// Fixed heights of the native map (the web measures the DOM; we fix them so layout is pure).
 pub const COMMAND_H: f32 = 208.0;
@@ -33,14 +33,18 @@ pub struct Rect {
 
 impl Rect {
     pub fn center_x(&self) -> f32 {
-        todo!()
+        self.x + self.w / 2.0
     }
     pub fn bottom(&self) -> f32 {
-        todo!()
+        self.y + self.h
     }
     pub fn right(&self) -> f32 {
-        todo!()
+        self.x + self.w
     }
+}
+
+fn contains(rect: &Rect, x: f32, y: f32) -> bool {
+    x >= rect.x && x <= rect.right() && y >= rect.y && y <= rect.bottom()
 }
 
 /// The four command panels, left to right.
@@ -94,7 +98,23 @@ pub struct MapLayout {
 /// `MAP_PAD + cols × MAP_CARD + (cols − 1) × MAP_GAP + MAP_PAD ≤ available_width`, capped at
 /// `card_count` (min 1). Non-finite width → 1.
 pub fn fit_cols(available_width: f32, card_count: usize) -> u32 {
-    todo!()
+    if !available_width.is_finite() {
+        return 1;
+    }
+    let cap = card_count.max(1) as u32;
+    let mut cols = 1;
+    for candidate in 1..=cap {
+        let need = MAP_PAD
+            + candidate as f32 * MAP_CARD
+            + candidate.saturating_sub(1) as f32 * MAP_GAP
+            + MAP_PAD;
+        if need <= available_width {
+            cols = candidate;
+        } else {
+            break;
+        }
+    }
+    cols
 }
 
 /// Lay out the map for `agents` (card order = input order) at `cols` columns.
@@ -115,7 +135,116 @@ pub fn fit_cols(available_width: f32, card_count: usize) -> u32 {
 ///   result `[(cx, bottom), (cx, bottom + 12), (rc, bottom + 12), (rc, gateBusY), (gateX, gateBusY),
 ///   (gateX, gate.y)]` with `rc = min(width − 13, card.right() + 13 + column×2)`.
 pub fn layout_map(agents: &[&str], cols: u32) -> MapLayout {
-    todo!()
+    let cols = cols.max(1);
+    let width = map_world_width(cols) + MAP_PAD;
+    let shell = Rect {
+        x: MAP_PAD,
+        y: MAP_PAD,
+        w: width - 2.0 * MAP_PAD,
+        h: COMMAND_H,
+    };
+    let panel_w = (shell.w - 3.0 * MAP_GAP) / 4.0;
+    let kinds = [
+        CommandPanel::Orchestrator,
+        CommandPanel::Hermes,
+        CommandPanel::Jev,
+        CommandPanel::Reviewer,
+    ];
+    let panels: [(CommandPanel, Rect); 4] = std::array::from_fn(|i| {
+        (
+            kinds[i],
+            Rect {
+                x: shell.x + i as f32 * (panel_w + MAP_GAP),
+                y: shell.y,
+                w: panel_w,
+                h: shell.h,
+            },
+        )
+    });
+
+    let mut cards: Vec<(String, Rect)> = Vec::with_capacity(agents.len());
+    for (i, id) in agents.iter().enumerate() {
+        let col = (i as u32 % cols) as f32;
+        let row = (i as u32 / cols) as f32;
+        cards.push((
+            (*id).to_string(),
+            Rect {
+                x: MAP_PAD + col * (MAP_CARD + MAP_GAP),
+                y: shell.bottom() + SHELL_GAP + row * (CARD_H + MAP_GAP),
+                w: MAP_CARD,
+                h: CARD_H,
+            },
+        ));
+    }
+
+    let content_bottom = cards
+        .iter()
+        .map(|(_, rect)| rect.bottom())
+        .fold(shell.bottom(), f32::max);
+    let gate = Rect {
+        x: (width - GATE_W) / 2.0,
+        y: content_bottom + GATE_GAP,
+        w: GATE_W,
+        h: GATE_H,
+    };
+
+    let or_x = panels[1].1.center_x();
+    let shell_bottom = shell.bottom();
+    let bus_y = shell_bottom + BUS_DROP;
+    let gate_x = gate.center_x();
+    let gate_bus_y = gate.y - GATE_BUS_RISE;
+    let mut edges: Vec<MapEdge> = Vec::with_capacity(2 * cards.len());
+    for (i, (id, card)) in cards.iter().enumerate() {
+        let column = (i as u32 % cols) as f32;
+        let cx = card.center_x();
+        let channel = (card.x - 13.0 - column * 2.0).max(13.0);
+        let row_top = card.y - 16.0;
+        edges.push(MapEdge {
+            kind: EdgeKind::Dispatch,
+            agent: id.clone(),
+            key: format!("dispatch:{id}"),
+            points: vec![
+                (or_x, shell_bottom),
+                (or_x, bus_y),
+                (channel, bus_y),
+                (channel, row_top),
+                (cx, row_top),
+                (cx, card.y),
+            ],
+        });
+        let bottom = card.bottom();
+        let rc = (card.right() + 13.0 + column * 2.0).min(width - 13.0);
+        edges.push(MapEdge {
+            kind: EdgeKind::Result,
+            agent: id.clone(),
+            key: format!("result:{id}"),
+            points: vec![
+                (cx, bottom),
+                (cx, bottom + 12.0),
+                (rc, bottom + 12.0),
+                (rc, gate_bus_y),
+                (gate_x, gate_bus_y),
+                (gate_x, gate.y),
+            ],
+        });
+    }
+    let labels = if cards.is_empty() {
+        None
+    } else {
+        Some(((or_x + 9.0, bus_y - 7.0), (gate_x + 9.0, gate_bus_y - 7.0)))
+    };
+
+    MapLayout {
+        width,
+        height: gate.bottom() + MAP_PAD,
+        cols,
+        shell,
+        panels,
+        cards,
+        gate,
+        edges,
+        labels,
+    }
 }
 
 /// The card or panel under a world point, for hit-testing clicks on the painted map.
@@ -127,5 +256,18 @@ pub enum MapHit {
 }
 
 pub fn hit_test(layout: &MapLayout, x: f32, y: f32) -> Option<MapHit> {
-    todo!()
+    for (kind, rect) in &layout.panels {
+        if contains(rect, x, y) {
+            return Some(MapHit::Panel(*kind));
+        }
+    }
+    for (id, rect) in &layout.cards {
+        if contains(rect, x, y) {
+            return Some(MapHit::Card(id.clone()));
+        }
+    }
+    if contains(&layout.gate, x, y) {
+        return Some(MapHit::Gate);
+    }
+    None
 }
