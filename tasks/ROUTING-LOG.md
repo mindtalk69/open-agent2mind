@@ -84,3 +84,9 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-10 | codex->agy | ui | app/src/arch_fx.rs app/tests/arch_fx.rs | auto-reassigned | rate_limit: rate limited with no reset time; use another lane (hermes, pre-authorized by claude)
 2026-12-10 | muse | ui | app/src/views/architecture.rs, app/tests/architecture_view.rs, app/src/main.rs, -app/src/architecture.rs, -app/tests/architecture.rs | merged | 18 min; gate escalate tests=0.27 overridden (intended deletion of replaced A1 graph + tests); 388 tests
 2026-12-10 | opencode | ui | app/src/arch_fx.rs, app/tests/arch_fx.rs | merged | codex first (usage limit to 2026-12-13, 0 commits) -> Hermes reassigned to opencode, 21 min; gate test_skipped false positive (.skip iterator) overridden
+2026-12-10 | muse->codex | ui | app/src/arch_motion.rs app/tests/arch_motion.rs app/src/views/architecture.rs app/tests/architecture_view.rs | auto-reassigned | timeout: timed out with no commits; try a different lane (hermes, pre-authorized by claude)
+2026-12-11 | muse | ui | (none) | dropped | oa2m-arch-s3b-packets: hung after loading skills, 30m timeout, 0 commits
+2026-12-11 | opencode | ui | app/src/arch_motion.rs, app/src/views/architecture.rs, app/tests/arch_motion.rs | merged (partial) | oa2m-arch-s3b-packets: 30m timeout with 1 commit; core work reviewed OK, view tests + clippy left
+2026-12-11 | codex | ui | (none) | dropped | oa2m-arch-s3b-packets retry: usage limit until 2026-12-13 21:25, failed in 8s
+2026-12-11 | opencode | ui | app/src/arch_motion.rs | dropped | oa2m-arch-s3b-packets run-2 restarted from base, not the branch; stopped by orchestrator at 20m (duplicate work)
+2026-12-11 | claude | ui | app/src/arch_motion.rs, app/src/views/architecture.rs, app/tests/architecture_view.rs | merged | oa2m-arch-s3b-packets orchestrator exception: finished last items, fixed card-arrival packet replay; gate accept 0.79; main 420 tests
