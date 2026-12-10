@@ -7,9 +7,10 @@
 //!
 //! Timing (visual only, never delays execution): sender ack 320 ms → packet travel 1000–1500 ms by
 //! route length (ease `power1.inOut`) → recipient ack 650 ms; completion settle 1100 ms.
-#![allow(dead_code)] // S3b removes this once the paint layer uses the model.
+#![allow(dead_code, unused_variables, unused_imports)] // S3b removes all three once `effects_for` exists and the paint layer uses the model.
 
-use crate::arch_model::RouteSeg;
+use super::arch_model::RouteSeg;
+use a2m_api::{Lifecycle, Task};
 use std::collections::HashMap;
 
 pub const PACKET_MIN_MS: f64 = 1000.0;
@@ -243,6 +244,16 @@ pub struct Fx {
     pub agent: Option<String>,
     pub task_id: Option<String>,
     pub retry: bool,
+}
+
+/// `effectsFor` (agent2mind `public/live-store.js` L314): the effects one task change produces.
+/// No `next` change in lifecycle → only `verify` (lifecycle stays Verifying and `verification`
+/// changed), else none. Otherwise: → Running: `assign`; Running → Waiting with
+/// `source_kind == "session"`: `return`; → Completed: `return` + `complete`; → Failed: `return` +
+/// `fail`; → Verifying | AwaitingReview | AwaitingOrchestrator | AwaitingHuman: `gate`. Every
+/// effect carries `agent` and `task_id` from `next`. A dispatch request (Dispatching) sends nothing.
+pub fn effects_for(old: Option<&Task>, next: &Task) -> Vec<Fx> {
+    todo!()
 }
 
 /// `labelForFx`; `None` (JS `null`) → "".

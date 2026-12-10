@@ -110,7 +110,7 @@ keyframes, stagger and reduced motion).
 | S2a | map geometry: shell/panels/cards/gate world layout, `drawArchEdges` routes, label anchors, hit testing | `app/src/arch_layout.rs`, `app/tests/arch_layout.rs` | core | S1 |
 | S2b | map look on `arch_model::derive` + `arch_layout`: command panels, agent cards, rounded routes, pipeline strip, conditions, gate, inspector, tone→theme map (Cyan→cyan, Violet→magenta, Mint→success, Amber→warning, Coral→danger, Idle→muted_foreground) | `app/src/views/architecture.rs` (+ submodules), view tests | ui (muse / agy) | S2a |
 | S3a | `arch-motion.js` pure model: timing, activity/labels/burst keys, DOM-free packet controller (budgets ≤12 total, ≤2 per edge, 5 ghosts), route geometry | `app/src/arch_motion.rs`, `app/tests/arch_motion.rs` | core (operator: omp) | S0 |
-| S3b | packet paint layer driven by `MotionController::frame` (320/1000–1500/650/1100 ms) | `app/src/views/` paint layer | ui | S2b, S3a |
+| S3b | `effects_for` (live-store `effectsFor`) + packet paint layer driven by `MotionController::frame`, frame loop via `request_animation_frame` | `app/src/arch_motion.rs`, `app/src/views/architecture.rs`, their tests | ui (agy) | S2b, S3a |
 | S4a | `arch-fx.js` pure model: state shifts, throttled flashes, ripples, ambient field, frame description | `app/src/arch_fx.rs`, `app/tests/arch_fx.rs` | ui (agy) | S0 |
 | S4b | fx paint layer driven by `FxController::frame` | `app/src/views/architecture.rs` (+ submodule) | ui | S2b, S4a |
 | S5 | independent review of S1–S4 + operator Windows check | `tasks/reviews/` | review | S3b, S4 |
