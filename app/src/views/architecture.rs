@@ -407,21 +407,17 @@ impl ArchitectureView {
     /// that edge is not in the layout; `complete`/`fail` settle through the fx layer
     /// and `gate`/`verify` never travel (the web view sends nothing for them either).
     fn observe_motion(&mut self, cx: &mut Context<Self>) {
+        let tasks: Vec<Task> = self.state.read(cx).runs().into_iter().cloned().collect();
+        self.observe_tasks(tasks, !cx.reduce_motion());
+    }
+
+    /// The pure half of [`Self::observe_motion`]: diff `tasks` (the feed's tasks) against
+    /// what was seen and send packets. `motion` is false under reduced motion. Every task is
+    /// remembered, carded or not: a card that appears later (the state document arriving after
+    /// the live snapshot) must not turn its agent's existing tasks into news. Only agents with
+    /// a route in the layout send.
+    fn observe_tasks(&mut self, tasks: Vec<Task>, motion: bool) {
         let now = now_ms() as f64;
-        let cards: HashSet<&str> = self
-            .view
-            .cards
-            .iter()
-            .map(|card| card.id.as_str())
-            .collect();
-        let tasks: Vec<Task> = self
-            .state
-            .read(cx)
-            .runs()
-            .into_iter()
-            .filter(|task| task.agent.as_deref().is_some_and(|agent| cards.contains(agent)))
-            .cloned()
-            .collect();
         if self.seen_scope.as_deref() != self.project_name.as_deref() {
             // A new scope is a new picture, not news (same rule as the web fx layer).
             self.seen = tasks
@@ -441,12 +437,7 @@ impl ArchitectureView {
                     "return" => format!("result:{agent}"),
                     _ => continue,
                 };
-                let Some(edge) = self
-                    .layout
-                    .edges
-                    .iter()
-                    .find(|edge| edge.key == edge_key)
-                else {
+                let Some(edge) = self.layout.edges.iter().find(|edge| edge.key == edge_key) else {
                     continue;
                 };
                 let request = arch_motion::SendRequest {
@@ -457,7 +448,7 @@ impl ArchitectureView {
                         ROUTE_RADIUS,
                     )),
                     reverse: false,
-                    motion: !cx.reduce_motion(),
+                    motion,
                 };
                 // A static outcome keeps the edge highlighted until the ack lands.
                 if let arch_motion::SendOutcome::Static { ack_after_ms } =
@@ -474,14 +465,24 @@ impl ArchitectureView {
         self.acks.retain(|_, until| *until > now);
     }
 
+    /// Test hook (S3b): feed tasks as the live feed would, without a feed. Same rules as a
+    /// state change, motion allowed.
+    #[cfg(test)]
+    #[allow(dead_code, reason = "Only the architecture_view tests call this hook.")]
+    pub(crate) fn observe_runs(&mut self, tasks: Vec<Task>) {
+        self.observe_tasks(tasks, true);
+    }
+
     /// Test hook (S3b): how many packets are live right now, across all phases.
     #[cfg(test)]
+    #[allow(dead_code, reason = "Only the architecture_view tests call this hook.")]
     pub(crate) fn live_packets(&self) -> usize {
         self.motion.live_count()
     }
 
     /// Test hook (S3b): edge keys of the live packets, in send order.
     #[cfg(test)]
+    #[allow(dead_code, reason = "Only the architecture_view tests call this hook.")]
     pub(crate) fn live_packet_edges(&mut self) -> Vec<String> {
         self.motion
             .frame(now_ms() as f64)
@@ -902,8 +903,7 @@ impl Render for ArchitectureView {
                 EdgeKind::Dispatch => (primary, border),
                 EdgeKind::Result => (success, result),
             };
-            let point =
-                |q: f32| arch_motion::point_at(&route, q).unwrap_or_default();
+            let point = |q: f32| arch_motion::point_at(&route, q).unwrap_or_default();
             packets.push(PacketPaint {
                 head: point(frame.head),
                 trail: point(frame.trail),
@@ -959,8 +959,7 @@ impl Render for ArchitectureView {
                             trail.move_to(at(packet.trail.0, packet.trail.1));
                             trail.line_to(at(packet.head.0, packet.head.1));
                             if let Ok(path) = trail.build() {
-                                window
-                                    .paint_path(path, packet.trail_color.opacity(packet.opacity));
+                                window.paint_path(path, packet.trail_color.opacity(packet.opacity));
                             }
                             for (i, ghost) in packet.ghosts.iter().enumerate() {
                                 let radius = (2.5 - 0.375 * i as f32).max(1.0);

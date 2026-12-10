@@ -7,6 +7,7 @@
 //!
 //! Timing (visual only, never delays execution): sender ack 320 ms → packet travel 1000–1500 ms by
 //! route length (ease `power1.inOut`) → recipient ack 650 ms; completion settle 1100 ms.
+#![allow(dead_code)] // `Activity`, `Connection`, `SETTLE_MS`, `coalesce_key`: S4b (fx paint layer).
 
 use super::arch_model::RouteSeg;
 use a2m_api::{Lifecycle, Task};

@@ -83,7 +83,11 @@ fn effects_for_assigns_when_a_task_confirms_running() {
     // old = None (a task may appear already running) and every pre-running
     // lifecycle confirm running; only a confirmed run sends a packet.
     assert_eq!(effects_for(None, &running), expected);
-    for before in [Lifecycle::Queued, Lifecycle::VerifyingAssignment, Lifecycle::Dispatching] {
+    for before in [
+        Lifecycle::Queued,
+        Lifecycle::VerifyingAssignment,
+        Lifecycle::Dispatching,
+    ] {
         assert_eq!(
             effects_for(Some(&task("t-1", "codex", before)), &running),
             expected,
@@ -128,11 +132,13 @@ fn effects_for_returns_the_turn_only_for_interactive_sessions() {
     // Non-session (dispatch) work back at its prompt is not a return, and a
     // waiting task only returns from Running.
     assert!(effects_for(Some(&running), &task("t-1", "codex", Lifecycle::Waiting)).is_empty());
-    assert!(effects_for(
-        Some(&task("t-1", "codex", Lifecycle::Dispatching)),
-        &session_waiting
-    )
-    .is_empty());
+    assert!(
+        effects_for(
+            Some(&task("t-1", "codex", Lifecycle::Dispatching)),
+            &session_waiting
+        )
+        .is_empty()
+    );
 }
 
 #[test]
@@ -141,7 +147,10 @@ fn effects_for_reports_terminal_transitions() {
     let completed = task("t-1", "codex", Lifecycle::Completed);
     assert_eq!(
         effects_for(Some(&running), &completed),
-        vec![carried_fx("return", &completed), carried_fx("complete", &completed)]
+        vec![
+            carried_fx("return", &completed),
+            carried_fx("complete", &completed)
+        ]
     );
     let failed = task("t-1", "codex", Lifecycle::Failed);
     assert_eq!(
@@ -183,7 +192,11 @@ fn effects_for_same_lifecycle_is_news_only_for_a_verification_change() {
     let mut queued_pending = task("t-1", "codex", Lifecycle::Queued);
     queued_pending.verification = "pending".to_owned();
     assert!(
-        effects_for(Some(&task("t-1", "codex", Lifecycle::Queued)), &queued_pending).is_empty()
+        effects_for(
+            Some(&task("t-1", "codex", Lifecycle::Queued)),
+            &queued_pending
+        )
+        .is_empty()
     );
     let running = task("t-1", "codex", Lifecycle::Running);
     assert!(effects_for(Some(&running), &running).is_empty());
@@ -212,7 +225,6 @@ fn effects_for_carries_agent_and_task_id_from_next() {
         }]
     );
 }
-
 
 fn req(edge_key: &str, label: &str) -> SendRequest {
     SendRequest {
