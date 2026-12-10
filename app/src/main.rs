@@ -4,7 +4,6 @@ mod arch_fx;
 mod arch_layout;
 mod arch_model;
 mod arch_motion;
-mod architecture;
 mod config;
 mod sample;
 mod state;
