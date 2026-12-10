@@ -554,6 +554,8 @@ fn task(
     let mut task = state.read_with(cx, |state, _| state.runs()[0].clone());
     task.id = format!("s3b/{agent}");
     task.agent = Some(agent.into());
+    // The map opens on agent2mind; packets are scoped to the shown project.
+    task.project = Some("agent2mind".into());
     task.source_kind = "dispatch".into();
     task.lifecycle = lifecycle;
     task
