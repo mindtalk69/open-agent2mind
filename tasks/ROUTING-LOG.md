@@ -96,3 +96,4 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-10 | codebuddy | review | reports/oa2m-arch-s5-review.md | auto-retried | timeout: timed out with 1 commit(s); continue from the worker's branch (hermes, pre-authorized by claude)
 2026-12-11 | codebuddy | review & second opinion | reports/oa2m-arch-s5-review.md | merged | oa2m-arch-s5-review: verdict reject, 2 blocking (cross-project packets; fx frames under reduced motion) + 5 non-blocking; timed out before its verify step
 2026-12-11 | aider | UI & frontend | app/src/views/architecture.rs, app/tests/architecture_view.rs | merged | oa2m-arch-s5-fix: both blockers + sender-phase paint; orchestrator fixed task() helper project; 429 tests; gate accept 0.83
+2026-12-11 | muse | UI & frontend | reports/oa2m-arch-s5-review.md | dropped | oa2m-arch-s5-review: Hermes auto-retry after codebuddy timeout; not needed (report complete, blockers fixed 87fd6b0); stopped by orchestrator
