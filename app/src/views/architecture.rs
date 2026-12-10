@@ -649,10 +649,7 @@ impl ArchitectureView {
 
     /// Test hook (S4b-2): live ambient field as `(particles, links, energy, frozen)`.
     #[cfg(test)]
-    #[allow(
-        dead_code,
-        reason = "Only the architecture_view tests call this hook."
-    )]
+    #[allow(dead_code, reason = "Only the architecture_view tests call this hook.")]
     pub(crate) fn fx_field(&mut self, cx: &App) -> (usize, usize, f32, bool) {
         let working = self
             .view
@@ -1238,7 +1235,7 @@ impl Render for ArchitectureView {
                             ));
                         }
                         for link in &field_links {
-                            let mut path = PathBuilder::stroke(px(1.));
+                            let mut path = PathBuilder::stroke(Pixels::from(1.0));
                             path.move_to(at(link.a.0, link.a.1));
                             path.line_to(at(link.b.0, link.b.1));
                             if let Ok(path) = path.build() {

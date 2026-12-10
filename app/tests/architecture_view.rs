@@ -71,8 +71,8 @@ fn tone_color_reads_theme_tokens() {
 
 #[test]
 fn connection_status_maps_to_fx_connection() {
-    use architecture_view::arch_fx::FxConnection;
     use ConnectionStatus as Status;
+    use architecture_view::arch_fx::FxConnection;
 
     for (status, expected) in [
         (Status::Live, FxConnection::Connected),
@@ -677,7 +677,10 @@ fn a_project_switch_resets_fx_to_a_clean_picture(cx: &mut TestAppContext) {
     let (handle, _, view) = open_map(cx);
     view.update(cx, |view, cx| {
         view.fx_commit_states(vec![("codex".to_string(), "running".to_string())]);
-        assert!(view.fx_counts(cx).0 > 0, "the shift fired before the switch");
+        assert!(
+            view.fx_counts(cx).0 > 0,
+            "the shift fired before the switch"
+        );
     });
     // sapa-bnn carries only pi; the switch is a new picture, not news: the live
     // effects go, and codex — not on this map — commits nothing.
