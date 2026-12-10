@@ -1089,9 +1089,12 @@ pub fn derive_hermes(
     // the honest answer is "Not observed", not Ready/Idle.
     let observed = coordination.is_some_and(|c| c.get("observed").is_some_and(truthy));
     if let Some(coordination) = coordination {
-        let record = get_truthy(coordination, "hermes");
-        if observed && record.is_some() {
-            let record = record.expect("checked above");
+        let record = if observed {
+            get_truthy(coordination, "hermes")
+        } else {
+            None
+        };
+        if let Some(record) = record {
             state = record
                 .get("state")
                 .and_then(Value::as_str)

@@ -8,12 +8,12 @@ mod arch_model;
 
 use a2m_api::{Lifecycle, Task, TaskReview};
 use arch_model::{
-    AgentCard, AgentInput, ArchInput, CardState, Freshness, ProgressKind, Tone, derive, derive_agent,
-    derive_availability, derive_blockers, derive_cards, derive_collaboration, derive_exception,
-    derive_handoffs, derive_hermes, derive_jev, derive_objective, derive_overall, derive_reviewer,
-    derive_stage, derive_task_index, edge_scale, exec_counts, is_active_lifecycle,
-    map_world_width, result_tone, route_path_svg, short, summarize_run, tone_from_str,
-    coordination_for, MAP_CARD, MAP_GAP, MAP_PAD,
+    AgentCard, AgentInput, ArchInput, CardState, Freshness, MAP_CARD, MAP_GAP, MAP_PAD,
+    ProgressKind, Tone, coordination_for, derive, derive_agent, derive_availability,
+    derive_blockers, derive_cards, derive_collaboration, derive_exception, derive_handoffs,
+    derive_hermes, derive_jev, derive_objective, derive_overall, derive_reviewer, derive_stage,
+    derive_task_index, edge_scale, exec_counts, is_active_lifecycle, map_world_width, result_tone,
+    route_path_svg, short, summarize_run, tone_from_str,
 };
 use serde_json::{Value, json};
 
@@ -141,8 +141,15 @@ fn enabled_ready_agent_with_no_evidence_is_idle() {
     assert_eq!(view.progress, None);
     assert_eq!(view.provider, "openai");
     assert_eq!(view.model.as_deref(), Some("gpt-5.6-sol"));
-    assert_eq!(view.latest.as_ref().map(|l| l.text.as_str()), Some("merged a lane"));
-    assert!(view.metrics.iter().any(|m| m.label == "health" && m.value == "91"));
+    assert_eq!(
+        view.latest.as_ref().map(|l| l.text.as_str()),
+        Some("merged a lane")
+    );
+    assert!(
+        view.metrics
+            .iter()
+            .any(|m| m.label == "health" && m.value == "91")
+    );
 }
 
 // JS: 'an unavailable agent is failed with a readable reason and no progress'
@@ -171,8 +178,15 @@ fn dispatch_unsupported_agent_waits() {
 fn active_capacity_is_running_indeterminate() {
     let agent = agent();
     let cfg = strategy_agent();
-    let capability = json!({ "capacity": { "status": "busy", "activeRuns": 2, "tokenHeadroom": "unknown" } });
-    let view = derive_agent(agent_input(Some(&agent), Some(&cfg), Some(&capability), None, None));
+    let capability =
+        json!({ "capacity": { "status": "busy", "activeRuns": 2, "tokenHeadroom": "unknown" } });
+    let view = derive_agent(agent_input(
+        Some(&agent),
+        Some(&cfg),
+        Some(&capability),
+        None,
+        None,
+    ));
     assert_eq!(view.state, CardState::Running);
     let progress = view.progress.expect("indeterminate progress");
     assert_eq!(progress.kind, ProgressKind::Indeterminate);
@@ -188,7 +202,13 @@ fn task_vocabulary_is_retained() {
         "capacity": { "status": "idle", "activeRuns": 0, "tokenHeadroom": "ok" },
         "tasks": ["core", "tests"],
     });
-    let view = derive_agent(agent_input(Some(&agent), Some(&cfg), Some(&capability), None, None));
+    let view = derive_agent(agent_input(
+        Some(&agent),
+        Some(&cfg),
+        Some(&capability),
+        None,
+        None,
+    ));
     assert_eq!(view.task_ids, vec!["core", "tests"]);
 }
 
@@ -218,7 +238,8 @@ fn missing_agent_fails_with_the_scan_reason() {
 fn fleet_wide_capacity_labels() {
     let agent = agent();
     let cfg = strategy_agent();
-    let busy = json!({ "capacity": { "status": "busy", "activeRuns": 2, "tokenHeadroom": "unknown" } });
+    let busy =
+        json!({ "capacity": { "status": "busy", "activeRuns": 2, "tokenHeadroom": "unknown" } });
 
     let mut scoped = agent_input(Some(&agent), Some(&cfg), Some(&busy), None, None);
     scoped.project = Some("demo");
@@ -226,19 +247,40 @@ fn fleet_wide_capacity_labels() {
     assert_eq!(view.state, CardState::Running);
     assert!(view.capacity_guess);
     assert!(view.task.contains("2 runs · fleet-wide"));
-    assert!(view.progress.as_ref().expect("progress").label.contains("Fleet-wide activity"));
-    let metric = view.metrics.iter().find(|m| m.label == "active").expect("active metric");
+    assert!(
+        view.progress
+            .as_ref()
+            .expect("progress")
+            .label
+            .contains("Fleet-wide activity")
+    );
+    let metric = view
+        .metrics
+        .iter()
+        .find(|m| m.label == "active")
+        .expect("active metric");
     assert_eq!(metric.value, "2");
     assert!(metric.hint.contains("fleet-wide"));
 
-    let fleet = derive_agent(agent_input(Some(&agent), Some(&cfg), Some(&busy), None, None));
+    let fleet = derive_agent(agent_input(
+        Some(&agent),
+        Some(&cfg),
+        Some(&busy),
+        None,
+        None,
+    ));
     assert_eq!(fleet.task, "Active capacity · 2 runs");
     assert_eq!(
         fleet.progress.as_ref().expect("progress").label,
         "Active; task detail not exposed"
     );
     assert_eq!(
-        fleet.metrics.iter().find(|m| m.label == "active").expect("active metric").hint,
+        fleet
+            .metrics
+            .iter()
+            .find(|m| m.label == "active")
+            .expect("active metric")
+            .hint,
         ""
     );
 }
@@ -268,7 +310,11 @@ fn blockers_name_real_conditions() {
         None,
     ));
     let blockers = derive_blockers(&[codex, broke, held], Some("demo"), false, 0, &[]);
-    let text = blockers.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join(" | ");
+    let text = blockers
+        .iter()
+        .map(|b| b.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" | ");
     assert!(text.contains("broke"));
     assert!(text.contains("held"));
     assert!(text.contains("not checked in Projects"));
@@ -306,7 +352,16 @@ fn availability_counts_rendered_states() {
     ];
     let out = derive_availability(&cards);
     assert_eq!(
-        (out.total, out.idle, out.queued, out.running, out.waiting, out.completed, out.failed, out.ready),
+        (
+            out.total,
+            out.idle,
+            out.queued,
+            out.running,
+            out.waiting,
+            out.completed,
+            out.failed,
+            out.ready
+        ),
         (4, 1, 0, 1, 1, 0, 1, 2)
     );
 }
@@ -363,9 +418,15 @@ fn stages_follow_recorded_plan_activity() {
     assert_eq!(accepted.key, "plan");
     assert!(!accepted.active);
     // Unknown states fall back to the record's own label; unobserved plans are ignored.
-    assert_eq!(derive_stage(Some(&plan("mystery", "Mystery state", "cyan"))).label, "Mystery state");
     assert_eq!(
-        derive_stage(Some(&json!({ "observed": false, "state": "executing", "stateLabel": "Executing" }))).key,
+        derive_stage(Some(&plan("mystery", "Mystery state", "cyan"))).label,
+        "Mystery state"
+    );
+    assert_eq!(
+        derive_stage(Some(
+            &json!({ "observed": false, "state": "executing", "stateLabel": "Executing" })
+        ))
+        .key,
         "observe"
     );
     // A stale record (older than 10 minutes) is not active.
@@ -407,7 +468,9 @@ fn exception_banner_follows_gate_decision() {
     assert!(stale.stale);
 
     let plain = derive_exception(
-        Some(&json!([{ "type": "assignment", "decision": "delegate", "at": "2026-11-08T09:59:00.000Z" }])),
+        Some(
+            &json!([{ "type": "assignment", "decision": "delegate", "at": "2026-11-08T09:59:00.000Z" }]),
+        ),
         now,
     );
     assert!(!plain.active);
@@ -429,7 +492,13 @@ fn overall_distinguishes_states() {
     let observe = derive_stage(None);
     let summary = json!({ "ready": 1, "agents": 2 });
 
-    let waiting = derive_overall(&observe, &derive_availability(&[card(CardState::Waiting, true, false, true)]), Some(&summary), None, None);
+    let waiting = derive_overall(
+        &observe,
+        &derive_availability(&[card(CardState::Waiting, true, false, true)]),
+        Some(&summary),
+        None,
+        None,
+    );
     assert_eq!(waiting.label, "Attention");
     assert_eq!(waiting.detail, "1 waiting");
 
@@ -457,7 +526,13 @@ fn overall_distinguishes_states() {
     assert_eq!(map_ready.detail, "2/2 dispatchable");
 
     // No data at all falls back to the summary counts.
-    let summary_only = derive_overall(&observe, &derive_availability(&[]), Some(&json!({ "ready": 3, "agents": 4 })), None, None);
+    let summary_only = derive_overall(
+        &observe,
+        &derive_availability(&[]),
+        Some(&json!({ "ready": 3, "agents": 4 })),
+        None,
+        None,
+    );
     assert_eq!(summary_only.detail, "3/4 agents ready");
 
     // Execution counts outrank availability.
@@ -466,7 +541,12 @@ fn overall_distinguishes_states() {
         &derive_availability(&[]),
         Some(&summary),
         Some(&arch_model::Execution {
-            scope: arch_model::ExecScope { total: 2, running: 1, failed: 1, ..Default::default() },
+            scope: arch_model::ExecScope {
+                total: 2,
+                running: 1,
+                failed: 1,
+                ..Default::default()
+            },
             fleet: arch_model::ExecScope::default(),
             freshness: Freshness::Live,
             synced: true,
@@ -482,7 +562,11 @@ fn overall_distinguishes_states() {
         &derive_availability(&[]),
         Some(&summary),
         Some(&arch_model::Execution {
-            scope: arch_model::ExecScope { total: 2, running: 1, ..Default::default() },
+            scope: arch_model::ExecScope {
+                total: 2,
+                running: 1,
+                ..Default::default()
+            },
             fleet: arch_model::ExecScope::default(),
             freshness: Freshness::Stale,
             synced: true,
@@ -517,25 +601,87 @@ fn overall_execution_buckets() {
         freshness: Freshness::Live,
         synced: true,
     };
-    let awaiting = exec(arch_model::ExecScope { total: 3, awaiting_review: 2, awaiting_human: 1, ..Default::default() });
-    assert_eq!(derive_overall(&observe, &derive_availability(&[]), None, Some(&awaiting), None).label, "Awaiting decision");
-    let waiting = exec(arch_model::ExecScope { total: 2, waiting: 1, verifying: 1, ..Default::default() });
-    let row = derive_overall(&observe, &derive_availability(&[]), None, Some(&waiting), None);
+    let awaiting = exec(arch_model::ExecScope {
+        total: 3,
+        awaiting_review: 2,
+        awaiting_human: 1,
+        ..Default::default()
+    });
+    assert_eq!(
+        derive_overall(
+            &observe,
+            &derive_availability(&[]),
+            None,
+            Some(&awaiting),
+            None
+        )
+        .label,
+        "Awaiting decision"
+    );
+    let waiting = exec(arch_model::ExecScope {
+        total: 2,
+        waiting: 1,
+        verifying: 1,
+        ..Default::default()
+    });
+    let row = derive_overall(
+        &observe,
+        &derive_availability(&[]),
+        None,
+        Some(&waiting),
+        None,
+    );
     assert_eq!(row.label, "Attention");
     assert_eq!(row.detail, "2 waiting or verifying");
-    let running = exec(arch_model::ExecScope { total: 2, running: 1, active: 2, ..Default::default() });
-    let row = derive_overall(&observe, &derive_availability(&[]), None, Some(&running), None);
+    let running = exec(arch_model::ExecScope {
+        total: 2,
+        running: 1,
+        active: 2,
+        ..Default::default()
+    });
+    let row = derive_overall(
+        &observe,
+        &derive_availability(&[]),
+        None,
+        Some(&running),
+        None,
+    );
     assert_eq!(row.label, "Executing");
     assert_eq!(row.detail, "1 running · 2 active");
-    let unknown = exec(arch_model::ExecScope { total: 1, unknown: 1, ..Default::default() });
-    let row = derive_overall(&observe, &derive_availability(&[]), None, Some(&unknown), None);
+    let unknown = exec(arch_model::ExecScope {
+        total: 1,
+        unknown: 1,
+        ..Default::default()
+    });
+    let row = derive_overall(
+        &observe,
+        &derive_availability(&[]),
+        None,
+        Some(&unknown),
+        None,
+    );
     assert_eq!(row.label, "State unknown");
     assert_eq!(row.detail, "1 task in an unrecognised state");
-    let active_only = exec(arch_model::ExecScope { total: 1, active: 1, ..Default::default() });
-    let row = derive_overall(&observe, &derive_availability(&[]), None, Some(&active_only), None);
+    let active_only = exec(arch_model::ExecScope {
+        total: 1,
+        active: 1,
+        ..Default::default()
+    });
+    let row = derive_overall(
+        &observe,
+        &derive_availability(&[]),
+        None,
+        Some(&active_only),
+        None,
+    );
     assert_eq!(row.label, "Executing");
     assert_eq!(row.detail, "1 active · none running yet");
-    let idle = exec(arch_model::ExecScope { total: 4, completed: 3, cancelled: 1, ..Default::default() });
+    let idle = exec(arch_model::ExecScope {
+        total: 4,
+        completed: 3,
+        cancelled: 1,
+        ..Default::default()
+    });
     let row = derive_overall(&observe, &derive_availability(&[]), None, Some(&idle), None);
     assert_eq!(row.label, "Idle");
     assert_eq!(row.detail, "3 completed · 1 cancelled");
@@ -549,8 +695,11 @@ fn jev_is_on_demand() {
     assert_eq!(jev.state, "unknown");
     assert_eq!(jev.state_label, "Not observed");
     assert!(!jev.active);
-    assert_eq!(jev.observed, false);
-    assert!(jev.role_detail.contains("does not dispatch, supervise or approve every task"));
+    assert!(!jev.observed);
+    assert!(
+        jev.role_detail
+            .contains("does not dispatch, supervise or approve every task")
+    );
     assert!(jev.detail.contains("JEV status is unknown"));
 }
 
@@ -568,9 +717,98 @@ fn jev_active_only_with_recorded_check() {
     let unobserved = derive_jev(None, None, &derive_availability(&[]), &running);
     assert!(!unobserved.active);
     // A coordination object without an observed JEV check also stays honest.
-    let connected = derive_jev(Some(&json!({ "observed": true })), None, &derive_availability(&[]), &running);
+    let connected = derive_jev(
+        Some(&json!({ "observed": true })),
+        None,
+        &derive_availability(&[]),
+        &running,
+    );
     assert!(!connected.active);
     assert!(connected.detail.contains("No JEV check is recorded"));
+}
+
+// Native: deriveReviewer — results awaiting review mean the reviewer has work; anything
+// else is an honest idle (arch-model.js:647-685; no JS case covers it).
+#[test]
+fn reviewer_is_active_while_results_await_review() {
+    let exec = |scope: arch_model::ExecScope| arch_model::Execution {
+        scope,
+        fleet: arch_model::ExecScope::default(),
+        freshness: Freshness::Live,
+        synced: true,
+    };
+    let awaiting = exec(arch_model::ExecScope {
+        total: 3,
+        awaiting_review: 2,
+        ..Default::default()
+    });
+    let card = derive_reviewer(Some(&awaiting));
+    assert_eq!(card.role, "Independent verification");
+    assert_eq!(
+        card.role_detail,
+        "Reviews worker results before they count as done. Never dispatches."
+    );
+    assert_eq!(card.state, "checking");
+    assert_eq!(card.state_label, "Reviewing");
+    assert_eq!(card.tone, Tone::Amber);
+    assert!(card.active);
+    assert_eq!(card.detail, "2 results awaiting review");
+    assert!(card.observed);
+
+    let single = exec(arch_model::ExecScope {
+        total: 1,
+        awaiting_review: 1,
+        ..Default::default()
+    });
+    assert_eq!(
+        derive_reviewer(Some(&single)).detail,
+        "1 result awaiting review"
+    );
+}
+
+#[test]
+fn reviewer_is_idle_with_nothing_awaiting_review() {
+    let exec = |scope: arch_model::ExecScope| arch_model::Execution {
+        scope,
+        fleet: arch_model::ExecScope::default(),
+        freshness: Freshness::Live,
+        synced: true,
+    };
+    // Nothing running, nothing failed: standing by.
+    let idle = exec(arch_model::ExecScope {
+        total: 4,
+        completed: 3,
+        cancelled: 1,
+        ..Default::default()
+    });
+    let card = derive_reviewer(Some(&idle));
+    assert_eq!(card.state, "idle");
+    assert_eq!(card.state_label, "Standing by");
+    assert_eq!(card.tone, Tone::Idle);
+    assert!(!card.active);
+    assert_eq!(card.detail, "No results awaiting review");
+    assert!(card.observed);
+
+    // Failed results draw attention before re-review.
+    let failed = exec(arch_model::ExecScope {
+        total: 2,
+        failed: 1,
+        ..Default::default()
+    });
+    let card = derive_reviewer(Some(&failed));
+    assert_eq!(card.state, "idle");
+    assert_eq!(card.state_label, "Attention");
+    assert_eq!(card.tone, Tone::Coral);
+    assert!(!card.active);
+    assert_eq!(card.detail, "1 failed — see failures before re-review");
+
+    // No execution counts at all is still an honest idle, not invented work.
+    let card = derive_reviewer(None);
+    assert_eq!(card.state, "idle");
+    assert_eq!(card.state_label, "Standing by");
+    assert!(!card.active);
+    assert_eq!(card.detail, "No results awaiting review");
+    assert!(card.observed);
 }
 
 // JS: 'the shared Orchestrator exposes its two cooperating roles and a static collaboration link'
@@ -578,12 +816,23 @@ fn jev_active_only_with_recorded_check() {
 fn collaboration_summary_names_both_roles() {
     let cards = [card(CardState::Idle, true, true, true)];
     let stage = derive_stage(None);
-    let hermes = derive_hermes(&cards, &stage, &[], None, None, &derive_availability(&cards));
+    let hermes = derive_hermes(
+        &cards,
+        &stage,
+        &[],
+        None,
+        None,
+        &derive_availability(&cards),
+    );
     assert_eq!(hermes.card.role, "Agent Coordinator");
     let jev = derive_jev(None, None, &derive_availability(&cards), &cards);
     let collaboration = derive_collaboration(None, &hermes, &jev);
     assert!(!collaboration.live);
-    assert!(collaboration.summary.contains("Hermes ready · JEV not observed"));
+    assert!(
+        collaboration
+            .summary
+            .contains("Hermes ready · JEV not observed")
+    );
     assert_eq!(
         collaboration.detail,
         "No live Hermes–JEV exchange is recorded in this view. Sent is not the same as received."
@@ -614,15 +863,38 @@ fn hermes_map_order_returns_and_tasks() {
         available: 1,
         busy: 1,
         agents: vec![
-            arch_model::TaskAgent { id: "codex".into(), ready: true, dispatchable: true, enabled: true, busy: true },
-            arch_model::TaskAgent { id: "agy".into(), ready: true, dispatchable: true, enabled: true, busy: false },
+            arch_model::TaskAgent {
+                id: "codex".into(),
+                ready: true,
+                dispatchable: true,
+                enabled: true,
+                busy: true,
+            },
+            arch_model::TaskAgent {
+                id: "agy".into(),
+                ready: true,
+                dispatchable: true,
+                enabled: true,
+                busy: false,
+            },
         ],
     }];
-    let hermes = derive_hermes(&[codex, agy], &derive_stage(None), &task_index, None, None, &derive_availability(&[]));
+    let hermes = derive_hermes(
+        &[codex, agy],
+        &derive_stage(None),
+        &task_index,
+        None,
+        None,
+        &derive_availability(&[]),
+    );
     assert_eq!(hermes.card.role, "Agent Coordinator");
     assert_eq!(hermes.assigned_count, 2);
     assert_eq!(
-        hermes.order.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
+        hermes
+            .order
+            .iter()
+            .map(|row| row.id.as_str())
+            .collect::<Vec<_>>(),
         vec!["codex", "agy"]
     );
     assert!(!hermes.order[0].planned);
@@ -648,7 +920,14 @@ fn hermes_tasks_are_capped_at_six() {
             busy: 0,
         })
         .collect();
-    let hermes = derive_hermes(&[], &derive_stage(None), &task_index, None, None, &derive_availability(&[]));
+    let hermes = derive_hermes(
+        &[],
+        &derive_stage(None),
+        &task_index,
+        None,
+        None,
+        &derive_availability(&[]),
+    );
     assert_eq!(hermes.tasks.len(), 6);
     assert_eq!(hermes.card.detail, "No assignments in this map");
 }
@@ -661,7 +940,14 @@ fn hermes_coordination_override() {
         "hermes": { "state": "running", "stateLabel": "Coordinating", "tone": "cyan", "active": true, "detail": "exchange recorded" },
     });
     let stage = derive_stage(None);
-    let hermes = derive_hermes(&[], &stage, &[], Some(&coordination), None, &derive_availability(&[]));
+    let hermes = derive_hermes(
+        &[],
+        &stage,
+        &[],
+        Some(&coordination),
+        None,
+        &derive_availability(&[]),
+    );
     assert_eq!(hermes.card.state, "running");
     assert_eq!(hermes.card.state_label, "Coordinating");
     assert_eq!(hermes.card.tone, Tone::Cyan);
@@ -674,16 +960,40 @@ fn hermes_coordination_override() {
         "observed": false,
         "hermes": { "state": "running", "stateLabel": "Coordinating" },
     });
-    let hermes = derive_hermes(&[], &stage, &[], Some(&unobserved), None, &derive_availability(&[]));
+    let hermes = derive_hermes(
+        &[],
+        &stage,
+        &[],
+        Some(&unobserved),
+        None,
+        &derive_availability(&[]),
+    );
     assert_eq!(hermes.card.state, "unknown");
     assert_eq!(hermes.card.state_label, "Not observed");
     assert_eq!(hermes.card.tone, Tone::Idle);
-    assert!(hermes.card.detail.contains("No Hermes coordination exchange is recorded"));
+    assert!(
+        hermes
+            .card
+            .detail
+            .contains("No Hermes coordination exchange is recorded")
+    );
 
     // A coordination stream without stage activity and without a hermes record.
-    let hermes = derive_hermes(&[], &stage, &[], Some(&json!({ "observed": true })), None, &derive_availability(&[]));
+    let hermes = derive_hermes(
+        &[],
+        &stage,
+        &[],
+        Some(&json!({ "observed": true })),
+        None,
+        &derive_availability(&[]),
+    );
     assert_eq!(hermes.card.state, "unknown");
-    assert!(hermes.card.detail.contains("record one with coordination_record"));
+    assert!(
+        hermes
+            .card
+            .detail
+            .contains("record one with coordination_record")
+    );
 }
 
 // JS: 'Hermes states follow real coordination activity and never invent progress' — the stage
@@ -730,7 +1040,10 @@ fn routes_start_and_end_at_anchors() {
     assert_eq!(partial, "M 5 5");
     // Radius clamps to half of the shorter leg.
     let clamped = route_path_svg(&[(0.0, 0.0), (0.0, 4.0), (10.0, 4.0)], 100.0);
-    assert!(clamped.contains("Q 0 4 5 4") || clamped.contains("Q 0 4 "), "{clamped}");
+    assert!(
+        clamped.contains("Q 0 4 5 4") || clamped.contains("Q 0 4 "),
+        "{clamped}"
+    );
 }
 
 // JS: 'edgeScale keeps strokes legible when zoomed out, capped at 2x'
@@ -806,7 +1119,13 @@ fn latest_falls_back_to_health_history() {
     let agent = agent();
     let cfg = strategy_agent();
     let health = json!({ "lastDate": "2026-10-01", "lastNote": "global result" });
-    let view = derive_agent(agent_input(Some(&agent), Some(&cfg), None, Some(&health), None));
+    let view = derive_agent(agent_input(
+        Some(&agent),
+        Some(&cfg),
+        None,
+        Some(&health),
+        None,
+    ));
     let latest = view.latest.expect("health latest");
     assert_eq!(latest.source, "history");
     assert_eq!(latest.text, "global result");
@@ -815,9 +1134,20 @@ fn latest_falls_back_to_health_history() {
     assert_eq!(latest.date.as_deref(), Some("2026-10-01"));
 
     // No health note/date: no latest row at all.
-    let empty = derive_agent(agent_input(Some(&agent), Some(&cfg), None, Some(&json!({ "score": 50 })), None));
+    let empty = derive_agent(agent_input(
+        Some(&agent),
+        Some(&cfg),
+        None,
+        Some(&json!({ "score": 50 })),
+        None,
+    ));
     assert_eq!(empty.latest, None);
-    assert!(empty.metrics.iter().any(|m| m.label == "health" && m.value == "50" && m.tone == Some(Tone::Coral)));
+    assert!(
+        empty
+            .metrics
+            .iter()
+            .any(|m| m.label == "health" && m.value == "50" && m.tone == Some(Tone::Coral))
+    );
 }
 
 // Native: metrics cap at 4.
@@ -855,8 +1185,15 @@ fn metrics_are_capped_at_four() {
 fn exhausted_headroom_waits() {
     let agent = agent();
     let cfg = strategy_agent();
-    let capability = json!({ "capacity": { "status": "busy", "activeRuns": 2, "tokenHeadroom": "exhausted" } });
-    let view = derive_agent(agent_input(Some(&agent), Some(&cfg), Some(&capability), None, None));
+    let capability =
+        json!({ "capacity": { "status": "busy", "activeRuns": 2, "tokenHeadroom": "exhausted" } });
+    let view = derive_agent(agent_input(
+        Some(&agent),
+        Some(&cfg),
+        Some(&capability),
+        None,
+        None,
+    ));
     assert_eq!(view.state, CardState::Waiting);
     assert_eq!(view.reason, "Token headroom is exhausted");
 }
@@ -864,7 +1201,7 @@ fn exhausted_headroom_waits() {
 // Native: exec_counts buckets live-store lifecycles per project and fleet-wide.
 #[test]
 fn exec_counts_buckets_lifecycles() {
-    let tasks = vec![
+    let tasks = [
         task("t1", Some("alpha"), Lifecycle::Running),
         task("t2", Some("alpha"), Lifecycle::AwaitingReview),
         task("t3", Some("beta"), Lifecycle::Completed),
@@ -935,7 +1272,10 @@ fn coordination_for_scopes_by_project() {
         },
     });
     let scoped = coordination_for(Some(&with_projects), Some("alpha")).expect("scoped");
-    assert_eq!(scoped["handoffs"], json!([{ "objective": "ship the slice" }]));
+    assert_eq!(
+        scoped["handoffs"],
+        json!([{ "objective": "ship the slice" }])
+    );
     assert_eq!(scoped["hermes"]["stateLabel"], "Coordinating");
     assert_eq!(
         scoped["recent"],
@@ -1134,7 +1474,11 @@ fn derive_cards_unchecked_project_blockers() {
     assert_eq!(cards.len(), 1);
     assert_eq!(cards[0].task, "Ready · observed in this project");
     let blockers = derive_blockers(&cards, Some("demo"), false, 0, &[]);
-    let text = blockers.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join(" | ");
+    let text = blockers
+        .iter()
+        .map(|b| b.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" | ");
     assert!(text.contains("not checked in Projects"));
     assert!(text.contains("No lane map saved for demo"));
 }
@@ -1161,7 +1505,7 @@ fn derive_builds_the_full_view() {
         "health": { "agents": { "codex": { "lastDate": "2026-12-01", "lastNote": "merged core" } } },
         "assignments": [],
     });
-    let tasks = vec![
+    let tasks = [
         task("t1", Some("demo"), Lifecycle::Running),
         task("t2", Some("demo"), Lifecycle::AwaitingReview),
     ];
@@ -1232,7 +1576,10 @@ fn derive_builds_the_full_view() {
     // Collaboration is live.
     assert!(view.collaboration.live);
     assert_eq!(view.collaboration.label, "live exchange");
-    assert_eq!(view.collaboration.detail, "A real coordination exchange is recorded.");
+    assert_eq!(
+        view.collaboration.detail,
+        "A real coordination exchange is recorded."
+    );
     assert_eq!(
         view.collaboration.summary,
         "Hermes coordinating · JEV accepted · 1 assignment · plan Executing"
