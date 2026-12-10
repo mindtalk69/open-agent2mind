@@ -1,6 +1,6 @@
 # Architecture graph plan (Phase 1b, PRD R23) — DRAFT for operator decision
 
-Status: **revision 1, authorized for A1+A2 (operator, 2026-12-10): one project selector, providers row included.** Plan id `oa2m-arch`. T2 (AppState selector) dropped: the view calls `build_graph` with existing selectors. Interface: `app/src/architecture.rs`. Written by the orchestrator on 2026-12-10.
+Status: **revision 2 (2026-12-10), authorized by the operator: port the agent2mind web Architecture to Rust, slices S0–S5 (section 9).** Revision 1, authorized for A1+A2 (operator, 2026-12-10): one project selector, providers row included.** Plan id `oa2m-arch`. T2 (AppState selector) dropped: the view calls `build_graph` with existing selectors. Interface: `app/src/architecture.rs`. Written by the orchestrator on 2026-12-10.
 The `Architecture` destination is a placeholder today (`app/src/views/mod.rs:360`, `placeholder::Placeholder`).
 
 ## 1. What the agent2mind web version does (reference: `agent2mind/public/arch-model.js`, `arch-fx.js`, `arch-motion.js`, `app.js` ~L2340+)
@@ -81,3 +81,37 @@ Interfaces (T1 signatures) are mine to write first; workers must not change them
 - GPUI `canvas` has no built-in hit testing or text layout helpers for arbitrary shapes: T3 does its own hit regions; keep nodes as simple rounded rectangles.
 - No headless renderer on Windows: UI integration tests run on Linux (lavapipe in CI), Windows covered by the operator smoke test.
 - Node count growth: layered layout wraps rows; no zoom/pan in A1 (scroll only).
+
+
+## 9. Revision 2 — port the web Architecture (operator decision 2026-12-10)
+
+The operator wants the native Architecture to match the web version's look and motion. Decision: **port** agent2mind
+`public/arch-model.js`, `arch-motion.js` and `arch-fx.js` to Rust on the existing gpui-kit stack. Rejected: BUI/`blenderui`
+(separate C toolkit, GPL-3.0, no node graph), embedding the web page in a WebView (a browser inside the native client), and
+gpui-shell (QuickJS without a DOM, so GSAP/anime.js cannot run). The web code uses GSAP for one timeline and anime.js for one
+stagger; everything else is our own pure logic and constants, which port verbatim. gpui 0.12 provides the drawing pieces
+(`linear_gradient`, `BoxShadow`, `PathBuilder::cubic_bezier_to`, the animation element; gpui-base motion for springs,
+keyframes, stagger and reduced motion).
+
+### Inputs (all already held by the client, no new routes)
+| Web input | Native source |
+|---|---|
+| `S.scan`, `S.strategy`, `S.health`, `S.summary`, `S.gate`, `S.assignments`, `S.capabilities` | raw `/api/state` document (`AppState` documents) |
+| `LIVE.coordinationFor(store, project)` | live snapshot `coordination` (server-derived hermes/jev/plan/handoffs) |
+| `LIVE.orchestratorSummary` scope/fleet counts, freshness | live task list (`AppState::runs`) + `ConnectionStatus` |
+| `planState` (browser-local generate/apply/deploy) | **always absent**: the native client is read-only |
+| `ARCH_UI.activity` (project activity) | not fetched; `latest` falls back to health history |
+
+### Slices
+| Slice | Ports | Files | Lane | Depends |
+|---|---|---|---|---|
+| S0 | interfaces + this revision | `app/src/arch_model.rs` (signatures, `todo!()` bodies) | orchestrator | — |
+| S1 | `arch-model.js` derivations, `routePath`, map constants; live-store `countsFor`/`bucket`/`coordinationFor`; app.js `archCards`/`providerOf` | `app/src/arch_model.rs`, `app/tests/arch_model.rs` | core | S0 |
+| S2 | map look: world layout (`MAP_CARD` 304, gap 24, pad 40, readable layout), orchestrator/Hermes/JEV/reviewer panels, agent cards, rounded routes, pipeline strip, tone→theme token map | `app/src/views/architecture.rs` (+ new view submodules), tests | ui | S1 |
+| S3 | `arch-motion.js` packets (320/1000–1500/650/1100 ms, ≤12 total, ≤2 per edge, 5 ghosts) | new `app/src/arch_motion.rs` + its paint layer | ui | S2 |
+| S4 | `arch-fx.js` flashes (900 ms), ripples (≤14), ambient field (30 fps cap), stale freeze, reduced motion | new `app/src/arch_fx.rs` + its paint layer | ui | S2 |
+| S5 | independent review of S1–S4 + operator Windows check | `tasks/reviews/` | review | S3, S4 |
+
+S3 and S4 run in parallel: separate modules and separate paint layers, interfaces fixed by the orchestrator before dispatch.
+The existing `app/src/architecture.rs` graph (A1/A1.1) stays until S2 replaces its use in the view; S2 removes it if unused.
+Acceptance for every slice: the ported JS tests (agent2mind `test/*arch*`) pass as Rust tests with the same expectations.
