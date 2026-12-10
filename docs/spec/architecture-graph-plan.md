@@ -112,7 +112,8 @@ keyframes, stagger and reduced motion).
 | S3a | `arch-motion.js` pure model: timing, activity/labels/burst keys, DOM-free packet controller (budgets ≤12 total, ≤2 per edge, 5 ghosts), route geometry | `app/src/arch_motion.rs`, `app/tests/arch_motion.rs` | core (operator: omp) | S0 |
 | S3b | `effects_for` (live-store `effectsFor`) + packet paint layer driven by `MotionController::frame`, frame loop via `request_animation_frame` | `app/src/arch_motion.rs`, `app/src/views/architecture.rs`, their tests | ui (agy) | S2b, S3a |
 | S4a | `arch-fx.js` pure model: state shifts, throttled flashes, ripples, ambient field, frame description | `app/src/arch_fx.rs`, `app/tests/arch_fx.rs` | ui (agy) | S0 |
-| S4b | fx paint layer driven by `FxController::frame` | `app/src/views/architecture.rs` (+ submodule) | ui | S2b, S4a |
+| S4b-1 | fx rings, ripples, value flashes from `FxController` | `app/src/views/architecture.rs` + view tests | ui | S3b, S4a |
+| S4b-2 | fx particles + links, energy from working count and freshness | `app/src/views/architecture.rs` + view tests | ui | S4b-1 |
 | S5 | independent review of S1–S4 + operator Windows check | `tasks/reviews/` | review | S3b, S4 |
 
 S3 is split (2026-12-10): S3a is GPUI-free and needs only S0's `RouteSeg`, so it runs now in parallel with S1; S3b paints it after S2.
