@@ -90,3 +90,5 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-11 | codex | ui | (none) | dropped | oa2m-arch-s3b-packets retry: usage limit until 2026-12-13 21:25, failed in 8s
 2026-12-11 | opencode | ui | app/src/arch_motion.rs | dropped | oa2m-arch-s3b-packets run-2 restarted from base, not the branch; stopped by orchestrator at 20m (duplicate work)
 2026-12-11 | claude | ui | app/src/arch_motion.rs, app/src/views/architecture.rs, app/tests/architecture_view.rs | merged | oa2m-arch-s3b-packets orchestrator exception: finished last items, fixed card-arrival packet replay; gate accept 0.79; main 420 tests
+2026-12-11 | agy | UI & frontend | app/src/views/architecture.rs, app/tests/architecture_view.rs | dropped | oa2m-arch-s4b1-rings: stalled, no output or diff at 8 min, stopped
+2026-12-11 | opencode | UI & frontend | app/src/views/architecture.rs, app/tests/architecture_view.rs | merged | oa2m-arch-s4b1-rings: 15m limit hit before commit; orchestrator committed verified worktree; 423 tests, gate 0.79
