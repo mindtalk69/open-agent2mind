@@ -108,10 +108,12 @@ keyframes, stagger and reduced motion).
 | S0 | interfaces + this revision | `app/src/arch_model.rs` (signatures, `todo!()` bodies) | orchestrator | — |
 | S1 | `arch-model.js` derivations, `routePath`, map constants; live-store `countsFor`/`bucket`/`coordinationFor`; app.js `archCards`/`providerOf` | `app/src/arch_model.rs`, `app/tests/arch_model.rs` | core | S0 |
 | S2 | map look: world layout (`MAP_CARD` 304, gap 24, pad 40, readable layout), orchestrator/Hermes/JEV/reviewer panels, agent cards, rounded routes, pipeline strip, tone→theme token map | `app/src/views/architecture.rs` (+ new view submodules), tests | ui | S1 |
-| S3 | `arch-motion.js` packets (320/1000–1500/650/1100 ms, ≤12 total, ≤2 per edge, 5 ghosts) | new `app/src/arch_motion.rs` + its paint layer | ui | S2 |
+| S3a | `arch-motion.js` pure model: timing, activity/labels/burst keys, DOM-free packet controller (budgets ≤12 total, ≤2 per edge, 5 ghosts), route geometry | `app/src/arch_motion.rs`, `app/tests/arch_motion.rs` | core (operator: omp) | S0 |
+| S3b | packet paint layer driven by `MotionController::frame` (320/1000–1500/650/1100 ms) | `app/src/views/` paint layer | ui | S2, S3a |
 | S4 | `arch-fx.js` flashes (900 ms), ripples (≤14), ambient field (30 fps cap), stale freeze, reduced motion | new `app/src/arch_fx.rs` + its paint layer | ui | S2 |
-| S5 | independent review of S1–S4 + operator Windows check | `tasks/reviews/` | review | S3, S4 |
+| S5 | independent review of S1–S4 + operator Windows check | `tasks/reviews/` | review | S3b, S4 |
 
-S3 and S4 run in parallel: separate modules and separate paint layers, interfaces fixed by the orchestrator before dispatch.
+S3 is split (2026-12-10): S3a is GPUI-free and needs only S0's `RouteSeg`, so it runs now in parallel with S1; S3b paints it after S2.
+S3b and S4 run in parallel: separate modules and separate paint layers, interfaces fixed by the orchestrator before dispatch.
 The existing `app/src/architecture.rs` graph (A1/A1.1) stays until S2 replaces its use in the view; S2 removes it if unused.
 Acceptance for every slice: the ported JS tests (agent2mind `test/*arch*`) pass as Rust tests with the same expectations.

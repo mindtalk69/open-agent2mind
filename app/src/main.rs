@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod arch_model;
+mod arch_motion;
 mod architecture;
 mod config;
 mod sample;
