@@ -37,7 +37,34 @@ mod theme;
 #[cfg(test)]
 use theme::AppThemeExt;
 
+pub(crate) use graph::{ArchEdge, Placed};
 use graph::{ArchGraph, ArchNode, ArchTone, NODE_W, layout};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EdgeEmphasis {
+    Normal,
+    Highlighted,
+    Dimmed,
+}
+
+/// Attach to the facing vertical boundaries, preserving edge direction.
+/// On the same row, use the source bottom and target top.
+pub(crate) fn edge_points(from: &Placed, to: &Placed) -> ((f32, f32), (f32, f32)) {
+    let (from_y, to_y) = if from.y <= to.y {
+        (from.y + from.h, to.y)
+    } else {
+        (from.y, to.y + to.h)
+    };
+    ((from.x + from.w / 2., from_y), (to.x + to.w / 2., to_y))
+}
+
+pub(crate) fn edge_emphasis(edge: &ArchEdge, selected: Option<&str>) -> EdgeEmphasis {
+    match selected {
+        None => EdgeEmphasis::Normal,
+        Some(id) if id == edge.from || id == edge.to => EdgeEmphasis::Highlighted,
+        Some(_) => EdgeEmphasis::Dimmed,
+    }
+}
 
 pub struct ArchitectureView {
     state: Entity<AppState>,
@@ -277,20 +304,19 @@ impl Render for ArchitectureView {
             .filter_map(|edge| {
                 let from = placed.placed.iter().find(|node| node.id == edge.from)?;
                 let to = placed.placed.iter().find(|node| node.id == edge.to)?;
+                let (from, to) = edge_points(from, to);
                 Some((
-                    point(
-                        Pixels::from(from.x + from.w / 2.),
-                        Pixels::from(from.y + from.h / 2.),
-                    ),
-                    point(
-                        Pixels::from(to.x + to.w / 2.),
-                        Pixels::from(to.y + to.h / 2.),
-                    ),
+                    point(Pixels::from(from.0), Pixels::from(from.1)),
+                    point(Pixels::from(to.0), Pixels::from(to.1)),
+                    edge_emphasis(edge, self.selected_id.as_deref()),
                 ))
             })
             .collect();
         let color = cx.theme().border;
-        let stroke = rems(0.0625).to_pixels(window.rem_size());
+        let highlighted_color = cx.theme().primary;
+        let dimmed_color = color.opacity(0.25);
+        let stroke = rems(0.09375).to_pixels(window.rem_size());
+        let highlighted_stroke = rems(0.125).to_pixels(window.rem_size());
         let canvas = div()
             .relative()
             .flex_shrink_0()
@@ -300,7 +326,14 @@ impl Render for ArchitectureView {
                 canvas(
                     |bounds, _, _| bounds,
                     move |_, bounds, window, _| {
-                        for (from, to) in &edges {
+                        for (from, to, emphasis) in &edges {
+                            let (color, stroke) = match emphasis {
+                                EdgeEmphasis::Normal => (color, stroke),
+                                EdgeEmphasis::Highlighted => {
+                                    (highlighted_color, highlighted_stroke)
+                                }
+                                EdgeEmphasis::Dimmed => (dimmed_color, stroke),
+                            };
                             let mut path = PathBuilder::stroke(stroke);
                             path.move_to(bounds.origin + *from);
                             path.line_to(bounds.origin + *to);

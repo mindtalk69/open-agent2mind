@@ -83,6 +83,115 @@ fn details(rows: &[(&str, Option<&str>)]) -> Vec<(String, Option<String>)> {
 }
 
 #[test]
+fn agents_follow_lanes_then_worker_order_with_missing_workers_last() {
+    let fleet = [
+        agent("alpha", "z", "p", true, false),
+        agent("beta", "a", "p", true, false),
+        agent("zeta", "a", "p", true, false),
+        agent("empty-lane", "", "p", true, false),
+    ];
+    let graph = build_graph(
+        &project(&[
+            "missing-z",
+            "alpha",
+            "zeta",
+            "missing-a",
+            "beta",
+            "empty-lane",
+            "zeta",
+        ]),
+        &fleet,
+        &[],
+        &[],
+    );
+    assert_eq!(
+        graph
+            .nodes
+            .iter()
+            .filter(|node| node.kind == ArchNodeKind::Agent)
+            .map(|node| node.id.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "agent:empty-lane",
+            "agent:zeta",
+            "agent:beta",
+            "agent:alpha",
+            "agent:missing-z",
+            "agent:missing-a"
+        ]
+    );
+}
+
+#[test]
+fn providers_follow_first_user_in_lane_sorted_agent_order() {
+    let fleet = [
+        agent("first-worker", "z", "a", true, false),
+        agent("second-worker", "a", "z", true, false),
+        agent("third-worker", "a", "b", true, false),
+        agent("shared", "b", "z", true, false),
+    ];
+    let graph = build_graph(
+        &project(&["first-worker", "second-worker", "third-worker", "shared"]),
+        &fleet,
+        &[
+            provider("a", KeyState::Accepted),
+            provider("z", KeyState::Accepted),
+        ],
+        &[],
+    );
+    assert_eq!(
+        graph
+            .nodes
+            .iter()
+            .filter(|node| node.kind == ArchNodeKind::Provider)
+            .map(|node| node.id.as_str())
+            .collect::<Vec<_>>(),
+        ["provider:z", "provider:b", "provider:a"]
+    );
+}
+
+#[test]
+fn blank_provider_has_no_node_or_edge_and_no_detail_value() {
+    for id in ["", " ", "\t\n", "\u{2003}"] {
+        let graph = build_graph(
+            &project(&["worker"]),
+            &[agent("worker", "core", id, true, false)],
+            &[provider(id, KeyState::Accepted)],
+            &[],
+        );
+        assert!(
+            !graph
+                .nodes
+                .iter()
+                .any(|node| node.kind == ArchNodeKind::Provider)
+        );
+        assert!(!graph.edges.iter().any(|edge| edge.from == "agent:worker"));
+        assert_eq!(
+            node(&graph, "agent:worker").detail[2],
+            ("Provider".into(), None)
+        );
+        assert!(graph.edges.iter().any(|edge| edge.to == "agent:worker"));
+    }
+}
+
+#[test]
+fn lanes_show_singular_and_plural_distinct_project_agent_counts() {
+    let graph = build_graph(
+        &project(&["one", "two", "three", "two"]),
+        &[
+            agent("one", "a", "p", true, false),
+            agent("two", "b", "p", true, false),
+            agent("three", "b", "p", true, false),
+            agent("outsider", "a", "p", true, false),
+        ],
+        &[],
+        &[],
+    );
+    assert_eq!(node(&graph, "lane:a").sub.as_deref(), Some("1 agent"));
+    assert_eq!(node(&graph, "lane:b").sub.as_deref(), Some("2 agents"));
+}
+
+#[test]
 fn sample_topology_has_exact_ids_counts_and_project_connections() {
     let projects = sample::projects().unwrap();
     let fleet = sample::fleet().unwrap();
@@ -109,19 +218,35 @@ fn sample_topology_has_exact_ids_counts_and_project_connections() {
         ]
         .map(|name| format!("lane:{name}")),
     );
-    ids.extend(project.workers.iter().map(|name| format!("agent:{name}")));
     ids.extend(
         [
-            "Azure",
-            "GitHub",
-            "Google",
-            "Moonshot",
-            "anthropic",
-            "azure-openai",
-            "deepseek",
-            "moonshot",
-            "native",
+            "opencode",
+            "agy",
+            "codex",
+            "copilot",
+            "goose",
+            "kimi",
+            "amp",
+            "muse",
+            "dsh",
+            "grok",
+            "codebuddy",
+            "pi",
+        ]
+        .map(|name| format!("agent:{name}")),
+    );
+    ids.extend(
+        [
             "opencode-go",
+            "Google",
+            "native",
+            "GitHub",
+            "azure-openai",
+            "moonshot",
+            "anthropic",
+            "deepseek",
+            "Moonshot",
+            "Azure",
         ]
         .map(|name| format!("provider:{name}")),
     );

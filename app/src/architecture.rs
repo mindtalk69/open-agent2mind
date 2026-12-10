@@ -75,8 +75,12 @@ pub struct ArchLayout {
 ///
 /// Nodes: coordinators `coord:<project.orchestrator>`, `coord:hermes`, `coord:jev`; one lane per distinct
 /// `FleetRow.lane` among the project's workers; one agent per name in `project.workers` (an agent missing
-/// from `fleet` still gets a node with `sub: None`, tone `Idle`); one provider per distinct
+/// from `fleet` still gets a node with `sub: None`, tone `Idle`); one provider per distinct nonblank
 /// `FleetRow.provider` of those agents (matched to `providers` by `id`; missing provider row gives tone `Idle`).
+/// Agents are ordered by lane name ascending, then by `project.workers` order within a lane;
+/// workers missing from `fleet` come last in worker order. Providers follow their first user in that
+/// agent order. Lanes are ordered by name and show `1 agent` or `N agents` as their subtitle.
+/// Empty or whitespace-only provider ids create no node or edge and yield a `None` Provider detail.
 ///
 /// Edges (deduplicated, deterministic order): orchestrator -> hermes, orchestrator -> jev,
 /// hermes -> each lane, lane -> each agent in it, agent -> its provider.
@@ -97,18 +101,22 @@ pub fn build_graph(
     use crate::state::{AgentStatus, KeyState};
 
     let mut seen_workers = BTreeSet::new();
-    let workers: Vec<_> = project
+    let mut workers: Vec<_> = project
         .workers
         .iter()
         .filter(|name| seen_workers.insert(name.as_str()))
         .map(|name| (name, fleet.iter().find(|row| &row.agent == name)))
         .collect();
+    workers.sort_by_key(|(_, row)| (row.is_none(), row.map(|row| row.lane.as_str())));
     let mut lanes = BTreeMap::<&str, Vec<&FleetRow>>::new();
-    let mut provider_ids = BTreeSet::new();
+    let mut seen_providers = BTreeSet::new();
+    let mut provider_ids = Vec::new();
     for (_, row) in &workers {
         if let Some(row) = row {
             lanes.entry(&row.lane).or_default().push(row);
-            provider_ids.insert(row.provider.as_str());
+            if !row.provider.trim().is_empty() && seen_providers.insert(row.provider.as_str()) {
+                provider_ids.push(row.provider.as_str());
+            }
         }
     }
 
@@ -143,7 +151,11 @@ pub fn build_graph(
             id,
             kind: ArchNodeKind::Lane,
             label: name.to_owned(),
-            sub: None,
+            sub: Some(format!(
+                "{} {}",
+                agents.len(),
+                if agents.len() == 1 { "agent" } else { "agents" }
+            )),
             tone: if agents.iter().any(|row| row.busy) {
                 ArchTone::Running
             } else if agents.iter().all(|row| !row.ready) {
@@ -158,9 +170,14 @@ pub fn build_graph(
 
     for (name, row) in workers {
         let id = format!("agent:{name}");
+        let provider = row
+            .map(|row| row.provider.as_str())
+            .filter(|id| !id.trim().is_empty());
         if let Some(row) = row {
             edges.insert((format!("lane:{}", row.lane), id.clone()));
-            edges.insert((id.clone(), format!("provider:{}", row.provider)));
+        }
+        if let Some(provider) = provider {
+            edges.insert((id.clone(), format!("provider:{provider}")));
         }
         graph.nodes.push(ArchNode {
             id,
@@ -184,7 +201,7 @@ pub fn build_graph(
             detail: vec![
                 ("Model".into(), row.map(|row| row.model.clone())),
                 ("Lane".into(), row.map(|row| row.lane.clone())),
-                ("Provider".into(), row.map(|row| row.provider.clone())),
+                ("Provider".into(), provider.map(str::to_owned)),
                 (
                     "Status".into(),
                     row.map(|row| {
