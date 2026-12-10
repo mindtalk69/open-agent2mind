@@ -107,9 +107,10 @@ keyframes, stagger and reduced motion).
 |---|---|---|---|---|
 | S0 | interfaces + this revision | `app/src/arch_model.rs` (signatures, `todo!()` bodies) | orchestrator | — |
 | S1 | `arch-model.js` derivations, `routePath`, map constants; live-store `countsFor`/`bucket`/`coordinationFor`; app.js `archCards`/`providerOf` | `app/src/arch_model.rs`, `app/tests/arch_model.rs` | core | S0 |
-| S2 | map look: world layout (`MAP_CARD` 304, gap 24, pad 40, readable layout), orchestrator/Hermes/JEV/reviewer panels, agent cards, rounded routes, pipeline strip, tone→theme token map | `app/src/views/architecture.rs` (+ new view submodules), tests | ui | S1 |
+| S2a | map geometry: shell/panels/cards/gate world layout, `drawArchEdges` routes, label anchors, hit testing | `app/src/arch_layout.rs`, `app/tests/arch_layout.rs` | core | S1 |
+| S2b | map look on `arch_model::derive` + `arch_layout`: command panels, agent cards, rounded routes, pipeline strip, conditions, gate, inspector, tone→theme map (Cyan→cyan, Violet→magenta, Mint→success, Amber→warning, Coral→danger, Idle→muted_foreground) | `app/src/views/architecture.rs` (+ submodules), view tests | ui (muse / agy) | S2a |
 | S3a | `arch-motion.js` pure model: timing, activity/labels/burst keys, DOM-free packet controller (budgets ≤12 total, ≤2 per edge, 5 ghosts), route geometry | `app/src/arch_motion.rs`, `app/tests/arch_motion.rs` | core (operator: omp) | S0 |
-| S3b | packet paint layer driven by `MotionController::frame` (320/1000–1500/650/1100 ms) | `app/src/views/` paint layer | ui | S2, S3a |
+| S3b | packet paint layer driven by `MotionController::frame` (320/1000–1500/650/1100 ms) | `app/src/views/` paint layer | ui | S2b, S3a |
 | S4 | `arch-fx.js` flashes (900 ms), ripples (≤14), ambient field (30 fps cap), stale freeze, reduced motion | new `app/src/arch_fx.rs` + its paint layer | ui | S2 |
 | S5 | independent review of S1–S4 + operator Windows check | `tasks/reviews/` | review | S3b, S4 |
 

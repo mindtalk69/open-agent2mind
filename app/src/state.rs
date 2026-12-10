@@ -1153,6 +1153,23 @@ impl AppState {
         self.live.snapshot()?.last_sync_at.as_deref()
     }
 
+    /// The raw `/api/state` document (`arch_model::ArchInput::state`); `None` until the first one.
+    pub fn raw_state(&self) -> Option<&Value> {
+        self.state_loaded.then_some(&self.documents.state)
+    }
+
+    /// The live snapshot's server-derived `coordination` (`arch_model::ArchInput::coordination`).
+    pub fn live_coordination(&self) -> Option<&Value> {
+        self.live
+            .snapshot()
+            .and_then(|snapshot| snapshot.coordination.as_ref())
+    }
+
+    /// True once a live snapshot exists (`arch_model::ArchInput::freshness` is `None` before).
+    pub fn has_live_snapshot(&self) -> bool {
+        self.live.snapshot().is_some()
+    }
+
     pub fn runs(&self) -> Vec<&Task> {
         live_rows(&self.live)
     }
