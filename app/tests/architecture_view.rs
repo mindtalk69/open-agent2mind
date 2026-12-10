@@ -18,6 +18,55 @@ use gpui_kit::{
 };
 use state::{AppState, StateEvent};
 
+#[test]
+fn edge_points_attach_to_facing_vertical_boundaries() {
+    use architecture_view::{Placed, edge_points};
+
+    let upper = Placed {
+        id: "upper".into(),
+        x: 10.,
+        y: 20.,
+        w: 100.,
+        h: 40.,
+    };
+    let lower = Placed {
+        id: "lower".into(),
+        x: 210.,
+        y: 200.,
+        w: 160.,
+        h: 60.,
+    };
+    assert_eq!(edge_points(&upper, &lower), ((60., 60.), (290., 200.)));
+    assert_eq!(edge_points(&lower, &upper), ((290., 200.), (60., 60.)));
+    let same_row = Placed { y: 20., ..lower };
+    assert_eq!(edge_points(&upper, &same_row), ((60., 60.), (290., 20.)));
+    assert_eq!(edge_points(&same_row, &upper), ((290., 80.), (60., 20.)));
+}
+
+#[test]
+fn edge_emphasis_tracks_selection_at_either_endpoint() {
+    use architecture_view::{ArchEdge, EdgeEmphasis, edge_emphasis};
+
+    let edge = ArchEdge {
+        from: "lane:core".into(),
+        to: "agent:worker".into(),
+    };
+    assert_eq!(edge_emphasis(&edge, None), EdgeEmphasis::Normal);
+    assert_eq!(
+        edge_emphasis(&edge, Some("lane:core")),
+        EdgeEmphasis::Highlighted
+    );
+    assert_eq!(
+        edge_emphasis(&edge, Some("agent:worker")),
+        EdgeEmphasis::Highlighted
+    );
+    assert_eq!(
+        edge_emphasis(&edge, Some("agent:other")),
+        EdgeEmphasis::Dimmed
+    );
+    assert_eq!(edge_emphasis(&edge, Some("worker")), EdgeEmphasis::Dimmed);
+}
+
 fn open_architecture(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<AppState>) {
     cx.update(gpui_kit::init);
     cx.update(theme::apply);
