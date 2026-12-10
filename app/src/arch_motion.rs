@@ -7,7 +7,6 @@
 //!
 //! Timing (visual only, never delays execution): sender ack 320 ms → packet travel 1000–1500 ms by
 //! route length (ease `power1.inOut`) → recipient ack 650 ms; completion settle 1100 ms.
-#![allow(dead_code, unused_variables, unused_imports)] // S3b removes all three once `effects_for` exists and the paint layer uses the model.
 
 use super::arch_model::RouteSeg;
 use a2m_api::{Lifecycle, Task};
@@ -253,7 +252,52 @@ pub struct Fx {
 /// `fail`; → Verifying | AwaitingReview | AwaitingOrchestrator | AwaitingHuman: `gate`. Every
 /// effect carries `agent` and `task_id` from `next`. A dispatch request (Dispatching) sends nothing.
 pub fn effects_for(old: Option<&Task>, next: &Task) -> Vec<Fx> {
-    todo!()
+    let mut effects = Vec::new();
+    let before = old.map(|task| task.lifecycle);
+    let after = next.lifecycle;
+    if before == Some(after) {
+        if after == Lifecycle::Verifying
+            && old.is_some_and(|task| task.verification != next.verification)
+        {
+            effects.push(Fx {
+                kind: "verify".to_owned(),
+                agent: next.agent.clone(),
+                task_id: Some(next.id.clone()),
+                ..Fx::default()
+            });
+        }
+        return effects;
+    }
+    let fx = |kind: &str| Fx {
+        kind: kind.to_owned(),
+        agent: next.agent.clone(),
+        task_id: Some(next.id.clone()),
+        ..Fx::default()
+    };
+    match after {
+        Lifecycle::Running => effects.push(fx("assign")),
+        // An interactive session back at its prompt: its turn returned.
+        Lifecycle::Waiting
+            if before == Some(Lifecycle::Running) && next.source_kind == "session" =>
+        {
+            effects.push(fx("return"))
+        }
+        Lifecycle::Completed => {
+            effects.push(fx("return"));
+            effects.push(fx("complete"));
+        }
+        Lifecycle::Failed => {
+            effects.push(fx("return"));
+            effects.push(fx("fail"));
+        }
+        Lifecycle::Verifying
+        | Lifecycle::AwaitingReview
+        | Lifecycle::AwaitingOrchestrator
+        | Lifecycle::AwaitingHuman => effects.push(fx("gate")),
+        // Dispatching (a mere dispatch request), Queued, Cancelling, … send nothing.
+        _ => {}
+    }
+    effects
 }
 
 /// `labelForFx`; `None` (JS `null`) → "".

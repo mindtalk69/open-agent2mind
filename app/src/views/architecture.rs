@@ -3,9 +3,10 @@
 //!
 //! Domain logic stays in `arch_model`/`arch_layout`; the view only maps data to elements.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use a2m_api::Task;
 use gpui_kit::base::{ElementExt, TestSupportExt, TestTextExt};
 use gpui_kit::component::{
     ActiveTheme, Selectable, StyledExt, Theme,
@@ -21,6 +22,8 @@ use gpui_kit::{prelude::*, *};
 use crate::arch_layout;
 #[cfg(not(test))]
 use crate::arch_model;
+#[cfg(not(test))]
+use crate::arch_motion;
 use crate::state::{AppState, ConnectionStatus, StateEvent};
 #[cfg(not(test))]
 use crate::theme::AppThemeExt;
@@ -40,6 +43,13 @@ mod arch_layout;
     reason = "Standalone shell tests do not declare the root arch modules."
 )]
 mod arch_model;
+#[cfg(test)]
+#[path = "../arch_motion.rs"]
+#[allow(
+    clippy::duplicate_mod,
+    reason = "Standalone shell tests do not declare the root arch modules."
+)]
+mod arch_motion;
 #[cfg(test)]
 #[path = "../theme.rs"]
 #[allow(
@@ -149,6 +159,38 @@ struct PanelData {
     detail: String,
 }
 
+/// What the canvas paint closure draws for one live packet (S3b). Points are map
+/// coordinates; colors are theme tokens resolved before the closure takes over.
+struct PacketPaint {
+    head: (f32, f32),
+    trail: (f32, f32),
+    ghosts: Vec<(f32, f32)>,
+    head_color: Hsla,
+    trail_color: Hsla,
+    opacity: f32,
+}
+
+/// A packet label drawn as an absolutely positioned element beside the head
+/// (only in the Travel phase; never on the canvas).
+struct PacketLabel {
+    x: f32,
+    y: f32,
+    label: String,
+    opacity: f32,
+}
+
+/// A filled circle as a paint quad (packet heads and ghosts).
+fn circle(center: Point<Pixels>, radius: Pixels, color: Hsla) -> PaintQuad {
+    fill(
+        Bounds::new(
+            point(center.x - radius, center.y - radius),
+            size(radius * 2.0, radius * 2.0),
+        ),
+        color,
+    )
+    .corner_radii(radius)
+}
+
 pub struct ArchitectureView {
     state: Entity<AppState>,
     project: Entity<SelectState<Vec<SharedString>>>,
@@ -159,6 +201,13 @@ pub struct ArchitectureView {
     focus: BTreeMap<String, FocusHandle>,
     canvas_width: f32,
     narrow: bool,
+    /// S3b packet motion: the packet controller, the last task state seen per id
+    /// and the project they were seen in, plus static-ack highlights (edge key →
+    /// the wall-clock time they end).
+    motion: arch_motion::MotionController,
+    seen: HashMap<String, Task>,
+    seen_scope: Option<String>,
+    acks: HashMap<String, f64>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -261,6 +310,10 @@ impl ArchitectureView {
             focus: BTreeMap::new(),
             canvas_width: 1200.,
             narrow: true,
+            motion: arch_motion::MotionController::new(),
+            seen: HashMap::new(),
+            seen_scope: None,
+            acks: HashMap::new(),
             _subscriptions: subscriptions,
         };
         this.refresh(window, cx);
@@ -319,6 +372,7 @@ impl ArchitectureView {
         let (view, layout) = self.derive_map(cx);
         self.view = view;
         self.layout = layout;
+        self.observe_motion(cx);
         self.selection = self.selection.take().filter(|selected| match selected {
             Selection::Card(id) => self.view.cards.iter().any(|card| &card.id == id),
             Selection::Panel(_) | Selection::Gate => true,
@@ -343,6 +397,97 @@ impl ArchitectureView {
                 .or_insert_with(|| cx.focus_handle().tab_stop(true));
         }
         cx.notify();
+    }
+
+    /// S3b: feed task changes into the motion controller (web `execAnimate`/`execPulse`).
+    /// Only lifecycle changes are news. The first look at a project — the initial
+    /// snapshot or a project switch — is snapshot history: it just records tasks and
+    /// `motion.clear()`s, so no stray packets survive a switch. `assign` travels the
+    /// `dispatch:<agent>` edge and `return` the `result:<agent>` edge, skipped when
+    /// that edge is not in the layout; `complete`/`fail` settle through the fx layer
+    /// and `gate`/`verify` never travel (the web view sends nothing for them either).
+    fn observe_motion(&mut self, cx: &mut Context<Self>) {
+        let now = now_ms() as f64;
+        let cards: HashSet<&str> = self
+            .view
+            .cards
+            .iter()
+            .map(|card| card.id.as_str())
+            .collect();
+        let tasks: Vec<Task> = self
+            .state
+            .read(cx)
+            .runs()
+            .into_iter()
+            .filter(|task| task.agent.as_deref().is_some_and(|agent| cards.contains(agent)))
+            .cloned()
+            .collect();
+        if self.seen_scope.as_deref() != self.project_name.as_deref() {
+            // A new scope is a new picture, not news (same rule as the web fx layer).
+            self.seen = tasks
+                .into_iter()
+                .map(|task| (task.id.clone(), task))
+                .collect();
+            self.motion.clear();
+            self.acks.clear();
+            self.seen_scope = self.project_name.as_ref().map(|name| name.to_string());
+            return;
+        }
+        for task in &tasks {
+            let agent = task.agent.as_deref().unwrap_or_default();
+            for fx in arch_motion::effects_for(self.seen.get(&task.id), task) {
+                let edge_key = match fx.kind.as_str() {
+                    "assign" => format!("dispatch:{agent}"),
+                    "return" => format!("result:{agent}"),
+                    _ => continue,
+                };
+                let Some(edge) = self
+                    .layout
+                    .edges
+                    .iter()
+                    .find(|edge| edge.key == edge_key)
+                else {
+                    continue;
+                };
+                let request = arch_motion::SendRequest {
+                    edge_key: edge_key.clone(),
+                    label: arch_motion::label_for_fx(Some(&fx)).to_owned(),
+                    route_len: arch_motion::route_length(&arch_model::route_path(
+                        &edge.points,
+                        ROUTE_RADIUS,
+                    )),
+                    reverse: false,
+                    motion: !cx.reduce_motion(),
+                };
+                // A static outcome keeps the edge highlighted until the ack lands.
+                if let arch_motion::SendOutcome::Static { ack_after_ms } =
+                    self.motion.send(request, now)
+                {
+                    self.acks.insert(edge_key, now + ack_after_ms);
+                }
+            }
+            self.seen.insert(task.id.clone(), task.clone());
+        }
+        // Tasks that left the feed are history.
+        let present: HashSet<&str> = tasks.iter().map(|task| task.id.as_str()).collect();
+        self.seen.retain(|id, _| present.contains(id.as_str()));
+        self.acks.retain(|_, until| *until > now);
+    }
+
+    /// Test hook (S3b): how many packets are live right now, across all phases.
+    #[cfg(test)]
+    pub(crate) fn live_packets(&self) -> usize {
+        self.motion.live_count()
+    }
+
+    /// Test hook (S3b): edge keys of the live packets, in send order.
+    #[cfg(test)]
+    pub(crate) fn live_packet_edges(&mut self) -> Vec<String> {
+        self.motion
+            .frame(now_ms() as f64)
+            .into_iter()
+            .map(|frame| frame.edge_key)
+            .collect()
     }
 
     fn panel_data(&self, kind: CommandPanel) -> PanelData {
@@ -702,9 +847,17 @@ impl Render for ArchitectureView {
         let border = cx.theme().border;
         let result = border.opacity(0.6);
         let primary = cx.theme().primary;
+        let success = cx.theme().success;
         let dimmed = border.opacity(0.25);
         let stroke = rems(0.09375).to_pixels(window.rem_size());
         let wide = rems(0.125).to_pixels(window.rem_size());
+        // S3b: advance the packet model once per render, then keep the frame loop
+        // alive only while packets are travelling (nothing animates when idle).
+        let now = now_ms() as f64;
+        let frames = self.motion.frame(now);
+        if self.motion.is_animating() && !cx.reduce_motion() {
+            window.request_animation_frame();
+        }
         // Rounded orthogonal routes: Move -> move_to, Line -> line_to, Quad(ctrl, to) -> curve_to.
         let paints: Vec<(Vec<RouteSeg>, Hsla, Pixels)> = self
             .layout
@@ -713,8 +866,13 @@ impl Render for ArchitectureView {
             .map(|edge| {
                 let segs = arch_model::route_path(&edge.points, ROUTE_RADIUS);
                 let mine = selected_card.as_deref() == Some(edge.agent.as_str());
+                // A static send keeps its edge highlighted in the primary tone
+                // until its ack lands (`acks` edge key → end time).
+                let acked = self.acks.get(&edge.key).is_some_and(|until| *until > now);
                 let (color, width) = if mine {
                     (primary, wide)
+                } else if acked {
+                    (primary, stroke)
                 } else if has_selection {
                     (dimmed, stroke)
                 } else {
@@ -726,6 +884,46 @@ impl Render for ArchitectureView {
                 (segs, color, width)
             })
             .collect();
+        // Packet paint data (S3b): resolved here so the canvas paint closure owns
+        // plain points and theme tokens instead of view borrows.
+        let mut packets: Vec<PacketPaint> = Vec::new();
+        let mut packet_labels: Vec<PacketLabel> = Vec::new();
+        for frame in &frames {
+            let Some(edge) = self
+                .layout
+                .edges
+                .iter()
+                .find(|edge| edge.key == frame.edge_key)
+            else {
+                continue;
+            };
+            let route = arch_model::route_path(&edge.points, ROUTE_RADIUS);
+            let (head_color, trail_color) = match edge.kind {
+                EdgeKind::Dispatch => (primary, border),
+                EdgeKind::Result => (success, result),
+            };
+            let point =
+                |q: f32| arch_motion::point_at(&route, q).unwrap_or_default();
+            packets.push(PacketPaint {
+                head: point(frame.head),
+                trail: point(frame.trail),
+                ghosts: frame.ghosts.iter().map(|ghost| point(*ghost)).collect(),
+                head_color,
+                trail_color,
+                opacity: frame.opacity,
+            });
+            // The label rides beside the head only while travelling, as a real
+            // element — never painted onto the canvas.
+            if frame.phase == arch_motion::PacketPhase::Travel && !frame.label.is_empty() {
+                let head = point(frame.head);
+                packet_labels.push(PacketLabel {
+                    x: head.0,
+                    y: head.1,
+                    label: frame.label.clone(),
+                    opacity: frame.opacity,
+                });
+            }
+        }
         let map = div()
             .relative()
             .flex_shrink_0()
@@ -735,11 +933,11 @@ impl Render for ArchitectureView {
                 canvas(
                     |bounds, _, _| bounds,
                     move |_, bounds, window, _| {
+                        let at = |x: f32, y: f32| {
+                            bounds.origin + point(Pixels::from(x), Pixels::from(y))
+                        };
                         for (segs, color, width) in &paints {
                             let mut path = PathBuilder::stroke(*width);
-                            let at = |x: f32, y: f32| {
-                                bounds.origin + point(Pixels::from(x), Pixels::from(y))
-                            };
                             for seg in segs {
                                 match seg {
                                     RouteSeg::Move(x, y) => path.move_to(at(*x, *y)),
@@ -752,6 +950,32 @@ impl Render for ArchitectureView {
                             if let Ok(path) = path.build() {
                                 window.paint_path(path, *color);
                             }
+                        }
+                        // S3b packets ride above the routes: a short trail stroke,
+                        // fading ghosts behind the head, then the head dot — all
+                        // faded by the frame opacity.
+                        for packet in &packets {
+                            let mut trail = PathBuilder::stroke(Pixels::from(2.0));
+                            trail.move_to(at(packet.trail.0, packet.trail.1));
+                            trail.line_to(at(packet.head.0, packet.head.1));
+                            if let Ok(path) = trail.build() {
+                                window
+                                    .paint_path(path, packet.trail_color.opacity(packet.opacity));
+                            }
+                            for (i, ghost) in packet.ghosts.iter().enumerate() {
+                                let radius = (2.5 - 0.375 * i as f32).max(1.0);
+                                let alpha = packet.opacity * (0.5 - 0.1 * i as f32).max(0.06);
+                                window.paint_quad(circle(
+                                    at(ghost.0, ghost.1),
+                                    Pixels::from(radius),
+                                    packet.head_color.opacity(alpha),
+                                ));
+                            }
+                            window.paint_quad(circle(
+                                at(packet.head.0, packet.head.1),
+                                Pixels::from(4.0),
+                                packet.head_color.opacity(packet.opacity),
+                            ));
                         }
                     },
                 )
@@ -807,7 +1031,19 @@ impl Render for ArchitectureView {
                             .test_text("result · review"),
                     ]
                 },
-            ));
+            ))
+            .children(packet_labels.iter().map(|packet| {
+                div()
+                    .absolute()
+                    .left(Pixels::from(packet.x + 9.0))
+                    .top(Pixels::from(packet.y - 9.0))
+                    .text_xs()
+                    .font_medium()
+                    .opacity(packet.opacity)
+                    .text_color(cx.theme().muted_foreground)
+                    .child(packet.label.clone())
+                    .test_text(packet.label.clone())
+            }));
         let world = div()
             .id("arch-canvas")
             .test_support()
