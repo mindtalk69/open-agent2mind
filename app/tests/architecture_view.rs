@@ -617,3 +617,51 @@ fn a_project_switch_drops_packets_and_its_first_look_sends_nothing(cx: &mut Test
         assert!(view.live_packet_edges().is_empty());
     });
 }
+
+// S4b fx. State is fed through the view's `fx_commit_states` hook (the same commit a
+// rebuild runs); assertions read the fx model before the next frame re-commits.
+
+#[gpui_kit::test]
+fn an_idle_map_has_no_fx_effects(cx: &mut TestAppContext) {
+    let (_, _, view) = open_map(cx);
+    view.update(cx, |view, _| {
+        assert_eq!(view.fx_counts(), (0, 0, 0));
+    });
+}
+
+#[gpui_kit::test]
+fn codex_running_to_completed_gives_one_ripple_and_codex_shifting(cx: &mut TestAppContext) {
+    let (_, _, view) = open_map(cx);
+    view.update(cx, |view, _| {
+        // Settle the running baseline; its own idle → running shift is the
+        // baseline's news and is counted only to take the difference below.
+        view.fx_commit_states(vec![("codex".to_string(), "running".to_string())]);
+        let before = view.fx_counts();
+        assert_eq!(before.2, 0, "unchanged values do not flash");
+        view.fx_commit_states(vec![("codex".to_string(), "completed".to_string())]);
+        let (ripples, shifting, flashing) = view.fx_counts();
+        assert_eq!(ripples - before.0, 1, "running → completed adds one ripple");
+        assert_eq!(shifting, 1, "codex carries the shift ring");
+        assert_eq!(flashing, 0, "a state shift alone does not flash");
+    });
+}
+
+#[gpui_kit::test]
+fn a_project_switch_resets_fx_to_a_clean_picture(cx: &mut TestAppContext) {
+    let (handle, _, view) = open_map(cx);
+    view.update(cx, |view, _| {
+        view.fx_commit_states(vec![("codex".to_string(), "running".to_string())]);
+        assert!(view.fx_counts().0 > 0, "the shift fired before the switch");
+    });
+    // sapa-bnn carries only pi; the switch is a new picture, not news: the live
+    // effects go, and codex — not on this map — commits nothing.
+    choose_second_project(cx, handle);
+    cx.update_window(handle, |_, window, _| {
+        assert!(window.find("arch-card-pi").visible())
+    })
+    .unwrap();
+    view.update(cx, |view, _| {
+        view.fx_commit_states(vec![("codex".to_string(), "completed".to_string())]);
+        assert_eq!(view.fx_counts(), (0, 0, 0), "a new scope starts clean");
+    });
+}
