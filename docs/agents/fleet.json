@@ -57,15 +57,20 @@
       "agent": "agy",
       "enabled": true,
       "lane": "UI & frontend",
-      "model": "gemini-4-hydrogen-medium",
+      "model": "gemini-4-hydrogen",
       "effort": null,
       "fallbackModels": [],
-      "flags": "--dangerously-skip-permissions --model gemini-4-hydrogen-medium",
+      "flags": "--dangerously-skip-permissions --model gemini-4-hydrogen",
       "ready": true,
-      "verified": "2026-12-05",
+      "verified": "2026-12-10",
       "dispatchable": true,
       "usedHere": false,
-      "caveats": []
+      "caveats": [],
+      "capabilities": [
+        "ui"
+      ],
+      "verifiedAt": "2026-12-10T14:22:04Z",
+      "note": "2026-12-10: operator: use gemini-4-hydrogen (gemini-4-hydrogen-medium reported not available). Headless probe answered ok in 10 s."
     },
     {
       "agent": "dsh",
