@@ -597,6 +597,21 @@ fn a_task_starting_sends_a_packet_on_its_dispatch_route(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
+fn another_projects_task_sends_no_packet(cx: &mut TestAppContext) {
+    let (_, state, view) = open_map(cx);
+    let mut queued = task(&state, cx, "codex", a2m_api::Lifecycle::Queued);
+    let mut running = task(&state, cx, "codex", a2m_api::Lifecycle::Running);
+    queued.project = Some("sapa-bnn".into());
+    running.project = Some("sapa-bnn".into());
+    view.update(cx, |view, _| {
+        view.observe_runs(vec![queued]);
+        view.observe_runs(vec![running]);
+        assert_eq!(view.live_packets(), 0);
+        assert!(view.live_packet_edges().is_empty());
+    });
+}
+
+#[gpui_kit::test]
 fn a_task_completing_sends_a_packet_on_its_result_route(cx: &mut TestAppContext) {
     let (_, state, view) = open_map(cx);
     let running = task(&state, cx, "codex", a2m_api::Lifecycle::Running);
@@ -684,6 +699,26 @@ fn an_offline_source_freezes_the_field(cx: &mut TestAppContext) {
         assert!(particles >= 12, "the field is seeded even when frozen");
         assert_eq!(energy, 0.0, "an offline source gives the field no energy");
         assert!(frozen, "zero energy freezes the field");
+    });
+}
+
+#[gpui_kit::test]
+fn a_live_source_with_one_running_agent_gives_the_field_energy(cx: &mut TestAppContext) {
+    let (handle, state, view) = open_map(cx);
+    state.update(cx, |state, _| state.test_status(ConnectionStatus::Live));
+    state.update(cx, |state, cx| {
+        let mut doc = arch_doc();
+        doc["capabilities"] = serde_json::json!({
+            "agents": [{"id": "codex", "capacity": {"activeRuns": 1}}],
+        });
+        let _ = state.apply_document(a2m_api::Route::State, doc);
+        cx.emit(StateEvent::Changed);
+    });
+    settle(cx, handle);
+    view.update(cx, |view, cx| {
+        let (_, _, energy, frozen) = view.fx_field(cx);
+        assert_eq!(energy, 0.35);
+        assert!(!frozen, "live energy keeps the field moving");
     });
 }
 
