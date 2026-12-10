@@ -90,10 +90,10 @@
       "agent": "pi",
       "enabled": true,
       "lane": "tests & CI",
-      "model": "azure/gpt-6-astra",
+      "model": "azure/gpt-6.1-sol",
       "effort": null,
       "fallbackModels": [],
-      "flags": "--model azure/gpt-6-astra",
+      "flags": "--model azure/gpt-6.1-sol",
       "ready": true,
       "verified": null,
       "dispatchable": true,
@@ -107,8 +107,12 @@
         "azure-foundry": "grok-4.7",
         "openrouter": "upstage/solar-mini-4-5"
       },
-      "note": "2026-12-07: pi moved to azure gpt-6-astra (operator); gpt-6.1-sol and gpt-6-luna also configured.",
-      "verifiedAt": "2026-12-06T19:55:27.158Z"
+      "note": "2026-12-10: pi switched to azure gpt-6.1-sol (operator); one-line probe answered. Earlier: azure gpt-6-astra.",
+      "verifiedAt": "2026-12-10T12:22:42Z",
+      "capabilities": [
+        "core",
+        "tests"
+      ]
     },
     {
       "agent": "opencode",
@@ -188,6 +192,7 @@
       "usedHere": false,
       "caveats": [],
       "capabilities": [
+        "core",
         "review",
         "tests"
       ],
@@ -212,6 +217,60 @@
         "core"
       ],
       "note": "2026-12-08: added by operator request; one-line probe answered on azure_openai gpt-6-luna."
+    },
+    {
+      "agent": "qwen",
+      "enabled": true,
+      "lane": "core implementation",
+      "model": "qwen3.8-flash",
+      "effort": null,
+      "fallbackModels": [],
+      "flags": "--model qwen3.8-flash",
+      "ready": true,
+      "verified": null,
+      "dispatchable": true,
+      "usedHere": false,
+      "caveats": [],
+      "capabilities": [
+        "core"
+      ],
+      "note": "2026-12-10: added by operator request (core lane for oa2m-arch S1); not yet verified, run lane --reverify after first use."
+    },
+    {
+      "agent": "kimi",
+      "enabled": true,
+      "lane": "core implementation",
+      "model": "kimi-code/k3.1-pro",
+      "effort": null,
+      "fallbackModels": [],
+      "flags": "--model kimi-code/k3.1-pro",
+      "ready": true,
+      "verified": null,
+      "dispatchable": true,
+      "usedHere": false,
+      "caveats": [],
+      "capabilities": [
+        "core"
+      ],
+      "note": "2026-12-10: added by operator request (core lane for oa2m-arch S1); not yet verified, run lane --reverify after first use."
+    },
+    {
+      "agent": "cline",
+      "enabled": true,
+      "lane": "core implementation",
+      "model": "deepseek-v4.1-flash-1017",
+      "effort": null,
+      "fallbackModels": [],
+      "flags": "--model deepseek-v4.1-flash-1017",
+      "ready": true,
+      "verified": null,
+      "dispatchable": true,
+      "usedHere": false,
+      "caveats": [],
+      "capabilities": [
+        "core"
+      ],
+      "note": "2026-12-10: added by operator request (core lane for oa2m-arch S1); not yet verified, run lane --reverify after first use."
     }
   ],
   "stack": "other"
