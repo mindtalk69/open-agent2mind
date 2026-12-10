@@ -7,9 +7,10 @@
 //!
 //! Timing (visual only, never delays execution): sender ack 320 ms → packet travel 1000–1500 ms by
 //! route length (ease `power1.inOut`) → recipient ack 650 ms; completion settle 1100 ms.
-#![allow(dead_code, unused_variables)] // S3a removes `unused_variables`; S3b removes `dead_code`.
+#![allow(dead_code)] // S3b removes this once the paint layer uses the model.
 
 use crate::arch_model::RouteSeg;
+use std::collections::HashMap;
 
 pub const PACKET_MIN_MS: f64 = 1000.0;
 pub const PACKET_MAX_MS: f64 = 1500.0;
@@ -26,10 +27,143 @@ pub const TRAIL_STEP: f32 = 0.07;
 /// Fade-out at the end of travel (`0.16` s in JS), overlapping the last part of the travel.
 pub const FADE_MS: f64 = 160.0;
 
+// Quadratic corners are sampled with straight chords, matching SVG `getTotalLength`
+// closely enough for the 1% tolerance in the plan; both length and pick use the same
+// samples so a packet never jumps at a segment boundary.
+const QUAD_SAMPLES: usize = 24;
+/// The JS timeline releases its budget at `duration + 0.2 s` after the sender ack.
+const BUDGET_RELEASE_MS: f64 = 200.0;
+
+fn point_mix(a: (f32, f32), b: (f32, f32), t: f32) -> (f32, f32) {
+    (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
+}
+
+fn chord(a: (f32, f32), b: (f32, f32)) -> f32 {
+    let dx = b.0 - a.0;
+    let dy = b.1 - a.1;
+    (dx * dx + dy * dy).sqrt()
+}
+
+fn quad_point(start: (f32, f32), control: (f32, f32), end: (f32, f32), t: f32) -> (f32, f32) {
+    let u = 1.0 - t;
+    (
+        u * u * start.0 + 2.0 * u * t * control.0 + t * t * end.0,
+        u * u * start.1 + 2.0 * u * t * control.1 + t * t * end.1,
+    )
+}
+
+fn quad_length(start: (f32, f32), control: (f32, f32), end: (f32, f32)) -> f32 {
+    let mut previous = start;
+    let mut length = 0.0;
+    for i in 1..=QUAD_SAMPLES {
+        let point = quad_point(start, control, end, i as f32 / QUAD_SAMPLES as f32);
+        length += chord(previous, point);
+        previous = point;
+    }
+    length
+}
+
+// One live send: the sender pulse starts at `send_at`, the packet travels from
+// `send_at + SENDER_MS`, and the budget frees at `land_at + BUDGET_RELEASE_MS`.
+#[derive(Clone, Debug)]
+struct Packet {
+    id: PacketId,
+    edge_key: String,
+    label: String,
+    send_at: f64,
+    duration: f64,
+    reverse: bool,
+}
+
+impl Packet {
+    fn travel_at(&self) -> f64 {
+        self.send_at + SENDER_MS
+    }
+
+    fn land_at(&self) -> f64 {
+        self.travel_at() + self.duration
+    }
+
+    fn end_at(&self) -> f64 {
+        self.land_at() + RECIPIENT_MS
+    }
+
+    fn release_at(&self) -> f64 {
+        self.land_at() + BUDGET_RELEASE_MS
+    }
+}
+
+fn frame_for(packet: &Packet, now_ms: f64) -> PacketFrame {
+    let travel_at = packet.travel_at();
+    let land_at = packet.land_at();
+    let phase = if now_ms < travel_at {
+        PacketPhase::Sender
+    } else if now_ms < land_at {
+        PacketPhase::Travel
+    } else {
+        PacketPhase::Recipient
+    };
+
+    let progress = if now_ms <= travel_at {
+        0.0
+    } else if now_ms >= land_at {
+        1.0
+    } else {
+        ease_power1_in_out(((now_ms - travel_at) / packet.duration) as f32)
+    };
+    let head = if packet.reverse {
+        1.0 - progress
+    } else {
+        progress
+    };
+    let behind = |offset: f32| {
+        if packet.reverse {
+            (head + offset).min(1.0)
+        } else {
+            (head - offset).max(0.0)
+        }
+    };
+    let trail = behind(TRAIL_STEP);
+    let mut ghosts = [0.0; GHOSTS];
+    for (i, ghost) in ghosts.iter_mut().enumerate() {
+        *ghost = behind((i + 1) as f32 * GHOST_STEP);
+    }
+
+    // JS fades the group over the last 160 ms with power1.out on opacity.
+    let opacity = if now_ms < travel_at {
+        1.0
+    } else if now_ms >= land_at {
+        0.0
+    } else {
+        let fade_start = land_at - FADE_MS;
+        if now_ms <= fade_start {
+            1.0
+        } else {
+            let t = ((now_ms - fade_start) / FADE_MS) as f32;
+            (1.0 - t) * (1.0 - t)
+        }
+    };
+
+    PacketFrame {
+        id: packet.id,
+        edge_key: packet.edge_key.clone(),
+        phase,
+        label: packet.label.clone(),
+        head,
+        trail,
+        ghosts,
+        opacity,
+    }
+}
+
 /// `packetDuration`: 1000 + max(0, (len − 120) × 0.6), clamped to [1000, 1500], rounded.
 /// Non-finite or non-positive length → 1000.
 pub fn packet_duration(length_px: f32) -> f64 {
-    todo!()
+    if !length_px.is_finite() || length_px <= 0.0 {
+        return PACKET_MIN_MS;
+    }
+    let grown = PACKET_MIN_MS + ((length_px as f64 - 120.0) * 0.6).max(0.0);
+    grown.clamp(PACKET_MIN_MS, PACKET_MAX_MS).round()
 }
 
 /// `ACTIVITY_LABELS` keys.
@@ -49,7 +183,17 @@ pub enum Activity {
 impl Activity {
     /// `ACTIVITY_LABELS[...]`, e.g. `Unknown` → "State unknown".
     pub fn label(self) -> &'static str {
-        todo!()
+        match self {
+            Self::Idle => "Idle",
+            Self::Queued => "Queued",
+            Self::Working => "Working",
+            Self::Waiting => "Waiting",
+            Self::Cancelling => "Cancelling",
+            Self::Completed => "Completed",
+            Self::Failed => "Failed",
+            Self::Cancelled => "Cancelled",
+            Self::Unknown => "State unknown",
+        }
     }
 }
 
@@ -64,7 +208,28 @@ pub enum Connection {
 /// `activityForTask(taskState, connection)`. `task_state` is the JS string (`"running"`, …);
 /// `None` or an unknown string → `Idle`; an active state while disconnected/unavailable → `Unknown`.
 pub fn activity_for_task(task_state: Option<&str>, connection: Connection) -> Activity {
-    todo!()
+    let Some(state) = task_state else {
+        return Activity::Idle;
+    };
+    let active = matches!(state, "assigned" | "running" | "waiting" | "cancelling");
+    if active
+        && matches!(
+            connection,
+            Connection::Disconnected | Connection::Unavailable
+        )
+    {
+        return Activity::Unknown;
+    }
+    match state {
+        "queued" | "assigned" => Activity::Queued,
+        "running" => Activity::Working,
+        "waiting" => Activity::Waiting,
+        "cancelling" => Activity::Cancelling,
+        "completed" => Activity::Completed,
+        "failed" => Activity::Failed,
+        "cancelled" => Activity::Cancelled,
+        _ => Activity::Idle,
+    }
 }
 
 /// The `fx` object the web code passes to `labelForFx` / `coalesceKey`.
@@ -82,34 +247,177 @@ pub struct Fx {
 
 /// `labelForFx`; `None` (JS `null`) → "".
 pub fn label_for_fx(fx: Option<&Fx>) -> &'static str {
-    todo!()
+    let Some(fx) = fx.filter(|fx| !fx.kind.is_empty()) else {
+        return "";
+    };
+    match fx.kind.as_str() {
+        "objective" => "Objective",
+        "orchestrator-dispatch" => {
+            if fx.to.as_deref() == Some("jev") {
+                "Context"
+            } else {
+                "Objective"
+            }
+        }
+        "collab" => {
+            if fx.from.as_deref() == Some("jev") {
+                "Decision"
+            } else {
+                "Routing check"
+            }
+        }
+        "assign" => {
+            if fx.retry {
+                "Reassigning"
+            } else {
+                "Assigning task"
+            }
+        }
+        "return" => "Result",
+        "handoff" => "Handoff",
+        "tool" => "Tool",
+        _ => "",
+    }
 }
 
 /// `coalesceKey`; `None` → "".
 pub fn coalesce_key(fx: Option<&Fx>) -> String {
-    todo!()
+    let Some(fx) = fx.filter(|fx| !fx.kind.is_empty()) else {
+        return String::new();
+    };
+    match fx.kind.as_str() {
+        "orchestrator-dispatch" => format!("orch:{}", fx.to.as_deref().unwrap_or("")),
+        "collab" => format!(
+            "collab:{}>{}",
+            fx.from.as_deref().unwrap_or(""),
+            fx.to.as_deref().unwrap_or("")
+        ),
+        "assign" | "return" | "complete" | "fail" | "tool" | "handoff" => format!(
+            "{}:{}",
+            fx.kind,
+            fx.agent.as_deref().or(fx.task_id.as_deref()).unwrap_or("")
+        ),
+        kind => kind.to_owned(),
+    }
 }
 
 /// `packetLabel(text, count)`: "" for empty text, `"text ×N"` for N > 1.
 pub fn packet_label(text: &str, count: u32) -> String {
-    todo!()
+    if text.is_empty() {
+        return String::new();
+    }
+    if count > 1 {
+        format!("{text} ×{count}")
+    } else {
+        text.to_owned()
+    }
 }
 
 /// GSAP `power1.inOut` on t ∈ [0, 1] (quadratic in-out), clamped.
 pub fn ease_power1_in_out(t: f32) -> f32 {
-    todo!()
+    let t = if t.is_finite() {
+        t.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    if t < 0.5 {
+        2.0 * t * t
+    } else {
+        1.0 - (-2.0 * t + 2.0).powi(2) / 2.0
+    }
 }
 
 /// Total length of a route built by `arch_model::route_path` (lines + quadratic corners; a
 /// quadratic's length may be approximated by ≥ 16 line samples).
 pub fn route_length(route: &[RouteSeg]) -> f32 {
-    todo!()
+    let mut current = (0.0, 0.0);
+    let mut total = 0.0;
+    for segment in route {
+        match *segment {
+            RouteSeg::Move(x, y) => current = (x, y),
+            RouteSeg::Line(x, y) => {
+                let end = (x, y);
+                total += chord(current, end);
+                current = end;
+            }
+            RouteSeg::Quad(control, end) => {
+                total += quad_length(current, control, end);
+                current = end;
+            }
+        }
+    }
+    total
 }
 
 /// Point at fraction `q` ∈ [0, 1] of the route length (clamped), like SVG `getPointAtLength`.
 /// Empty route → `None`.
 pub fn point_at(route: &[RouteSeg], q: f32) -> Option<(f32, f32)> {
-    todo!()
+    if route.is_empty() {
+        return None;
+    }
+    let total = route_length(route);
+    if !total.is_finite() || total <= 0.0 {
+        let mut current = (0.0, 0.0);
+        for segment in route {
+            match *segment {
+                RouteSeg::Move(x, y) | RouteSeg::Line(x, y) => current = (x, y),
+                RouteSeg::Quad(_, end) => current = end,
+            }
+        }
+        return Some(current);
+    }
+    let q = if q.is_finite() {
+        q.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let mut remaining = q * total;
+    let mut current = (0.0, 0.0);
+    for segment in route {
+        match *segment {
+            RouteSeg::Move(x, y) => current = (x, y),
+            RouteSeg::Line(x, y) => {
+                let end = (x, y);
+                let length = chord(current, end);
+                if remaining <= length {
+                    let t = if length > 0.0 {
+                        (remaining / length).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    return Some(point_mix(current, end, t));
+                }
+                remaining -= length;
+                current = end;
+            }
+            RouteSeg::Quad(control, end) => {
+                let length = quad_length(current, control, end);
+                if remaining <= length {
+                    let mut previous = current;
+                    let mut walked = 0.0;
+                    for i in 1..=QUAD_SAMPLES {
+                        let sampled =
+                            quad_point(current, control, end, i as f32 / QUAD_SAMPLES as f32);
+                        let step = chord(previous, sampled);
+                        if walked + step >= remaining {
+                            let t = if step > 0.0 {
+                                ((remaining - walked) / step).clamp(0.0, 1.0)
+                            } else {
+                                0.0
+                            };
+                            return Some(point_mix(previous, sampled, t));
+                        }
+                        walked += step;
+                        previous = sampled;
+                    }
+                    return Some(previous);
+                }
+                remaining -= length;
+                current = end;
+            }
+        }
+    }
+    Some(current)
 }
 
 /// Opaque packet id, unique per controller.
@@ -173,43 +481,120 @@ pub struct PacketFrame {
 /// Port of `createController()` without a DOM: budgets, bursts, lifecycle, cancellation.
 #[derive(Debug, Default)]
 pub struct MotionController {
-    // Worker-defined private state (per-edge counts, total, burst windows, live packets, next id).
+    packets: Vec<Packet>,
+    next_id: u64,
+    last_at: HashMap<String, f64>,
+    burst_count: HashMap<String, u32>,
 }
 
 impl MotionController {
     pub fn new() -> Self {
-        todo!()
+        Self {
+            packets: Vec::new(),
+            next_id: 0,
+            last_at: HashMap::new(),
+            burst_count: HashMap::new(),
+        }
     }
 
     /// `send(...)`: burst-count by `edge_key` within `BURST_WINDOW_MS`, enforce
     /// `MAX_PACKETS_TOTAL` / `MAX_PACKETS_PER_EDGE`, and schedule Sender → Travel → Recipient.
     pub fn send(&mut self, request: SendRequest, now_ms: f64) -> SendOutcome {
-        todo!()
+        let count = self.burst(&request.edge_key, now_ms);
+        let text = packet_label(&request.label, count);
+        if !request.motion {
+            return SendOutcome::Static {
+                ack_after_ms: 120.0,
+            };
+        }
+        if !request.route_len.is_finite() || request.route_len <= 0.0 {
+            return SendOutcome::Static {
+                ack_after_ms: SENDER_MS,
+            };
+        }
+        let (total, on_edge) = self.usage(&request.edge_key, now_ms);
+        if total >= MAX_PACKETS_TOTAL || on_edge >= MAX_PACKETS_PER_EDGE {
+            return SendOutcome::Static {
+                ack_after_ms: SENDER_MS,
+            };
+        }
+        let id = PacketId(self.next_id);
+        self.next_id += 1;
+        self.packets.push(Packet {
+            id,
+            edge_key: request.edge_key,
+            label: text,
+            send_at: now_ms,
+            duration: packet_duration(request.route_len),
+            reverse: request.reverse,
+        });
+        SendOutcome::Packet(id)
     }
 
     /// Advance to `now_ms`: release budgets that are due (exactly once), drop finished packets, and
     /// return the live packets ordered by id.
     pub fn frame(&mut self, now_ms: f64) -> Vec<PacketFrame> {
-        todo!()
+        self.packets.retain(|packet| now_ms < packet.end_at());
+        self.packets
+            .iter()
+            .map(|packet| frame_for(packet, now_ms))
+            .collect()
     }
 
     /// True while any packet is live (the paint layer keeps requesting frames only then).
     pub fn is_animating(&self) -> bool {
-        todo!()
+        !self.packets.is_empty()
     }
 
     /// Live packets (all phases).
     pub fn live_count(&self) -> usize {
-        todo!()
+        self.packets.len()
     }
 
     /// `cancelFor(predicate)`: remove matching packets and release their budget.
     pub fn cancel_for(&mut self, predicate: impl FnMut(&str) -> bool) {
-        todo!()
+        let mut predicate = predicate;
+        self.packets.retain(|packet| !predicate(&packet.edge_key));
     }
 
     /// `clear()`: cancel everything and forget burst windows.
     pub fn clear(&mut self) {
-        todo!()
+        self.packets.clear();
+        self.last_at.clear();
+        self.burst_count.clear();
+    }
+}
+
+impl MotionController {
+    // JS `burst`: same key within BURST_WINDOW_MS shares one representative count.
+    fn burst(&mut self, key: &str, now_ms: f64) -> u32 {
+        match self.last_at.get(key).copied() {
+            Some(last) if now_ms - last < BURST_WINDOW_MS => {
+                let next = self.burst_count.get(key).copied().unwrap_or(1) + 1;
+                self.burst_count.insert(key.to_owned(), next);
+                next
+            }
+            _ => {
+                self.last_at.insert(key.to_owned(), now_ms);
+                self.burst_count.insert(key.to_owned(), 1);
+                1
+            }
+        }
+    }
+
+    // Budgets are derived from live packets still inside their release window, so
+    // the 200 ms release can never fire twice (nor leave a stale count after cancel).
+    fn usage(&self, key: &str, now_ms: f64) -> (usize, usize) {
+        let mut total = 0;
+        let mut on_edge = 0;
+        for packet in &self.packets {
+            if now_ms < packet.release_at() {
+                total += 1;
+                if packet.edge_key == key {
+                    on_edge += 1;
+                }
+            }
+        }
+        (total, on_edge)
     }
 }
