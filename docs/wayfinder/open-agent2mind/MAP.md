@@ -24,6 +24,12 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
   sends web, mobile and embedded targets to nsh.
 - Skills for every session: `grilling` + `domain-modeling`; `research` for research tickets;
   read `docs/orchestration-policy.md` before any decision on dispatch or credentials.
+- **Product direction (operator, 2026-12-10).** The product is **open-agent2mind**: a standalone product
+  built on agent2mind (its domain model, data contracts and behaviour), not a viewer bolted onto it. Goal
+  beyond the desktop app: ship it as a **plugin** too, so the same model architecture can run on its own
+  (self-hosted) or as an add-in inside hosts such as **Orca, T3 and VS Code**. Keep domain logic in
+  GPUI-free Rust (for example `app/src/arch_model.rs`) so a later crate split can serve every host. See
+  [ticket 10](10-plugin-and-addin-hosts.md).
 - Plan, don't do: tickets produce decisions, not code. **Override (operator, 2026-12-06):** draft the spec
   now from the decisions so far ([PRD r1](../../spec/PRD.md), [Phase-1 build plan](../../spec/phase1-build-plan.md)),
   marking each open ticket as OPEN, and distribute Phase-1 tasks that no open ticket blocks to the fleet.
@@ -45,7 +51,10 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
   Rust core (port them, or call the Node or MCP surface).
 - **Policy approvals:** whether OpenShell's policy prover and human-review step for new credentialed
   reach go through JEV or the operator, and how they show up in the desktop client.
-- **Phase 1b Architecture graph:** the canvas-drawn topology view, its layout algorithm, and how it scales.
+- **Phase 1b Architecture graph:** in progress. Revision 2 (2026-12-10) ports agent2mind's web Architecture
+  (`arch-model.js`, `arch-motion.js`, `arch-fx.js`) to Rust with the same rules and timing; slices S0–S5 in
+  [the plan](../../spec/architecture-graph-plan.md) section 9. Rejected: BUI (GPL, separate toolkit), WebView embed.
+- **Plugin and add-in hosts:** open, see [ticket 10](10-plugin-and-addin-hosts.md).
 - **Scoped tokens:** a read-only and a write scope in the Rust core, the prerequisite for desktop writes.
 - **Fleet lanes for the build:** add a qwen lane, and declare `capabilities` on every lane (none do yet),
   before the hand-off dispatches anything.
