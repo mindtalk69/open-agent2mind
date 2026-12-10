@@ -1953,3 +1953,35 @@ fn slow_join_routes_do_not_hold_up_other_documents(cx: &mut TestAppContext) {
         });
     }
 }
+
+#[gpui_kit::test]
+fn loading_ends_with_the_first_state_document_and_resets_on_connect(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let server = Server::new();
+    serve_documents(&server);
+    let state = cx.new(|cx| AppState::disconnected(server.address.clone(), cx));
+    state.update(cx, |state, cx| state.connect(server.config(), cx));
+    // Connecting with no state document yet: the wait is visible.
+    state.read_with(cx, |state, _| assert!(state.is_loading()));
+
+    server.request(cx, "/api/version");
+    server.reply(Reply::json(200));
+    server.request(cx, "/api/live/stream?source=dispatch");
+    server.reply(Reply::stream(&[]));
+    wait_state(cx, &state, |state| {
+        state.status() == ConnectionStatus::Live && !state.is_loading()
+    });
+
+    // connect() again resets the wait until the new server returns the state.
+    let replacement = Server::new();
+    state.update(cx, |state, cx| state.connect(replacement.config(), cx));
+    state.read_with(cx, |state, _| assert!(state.is_loading()));
+    serve_documents(&replacement);
+    replacement.request(cx, "/api/version");
+    replacement.reply(Reply::json(200));
+    replacement.request(cx, "/api/live/stream?source=dispatch");
+    replacement.reply(Reply::stream(&[]));
+    wait_state(cx, &state, |state| {
+        state.status() == ConnectionStatus::Live && !state.is_loading()
+    });
+}

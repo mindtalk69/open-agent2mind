@@ -5,6 +5,7 @@ use gpui_kit::component::{
     h_flex,
     input::{Input, InputEvent, InputState},
     resizable::{h_resizable, resizable_panel},
+    skeleton::Skeleton,
     tab::{Tab, TabBar},
     table::{Column, ColumnSort, DataTable, TableDelegate, TableEvent, TableState},
     v_flex,
@@ -594,6 +595,23 @@ impl Render for FleetView {
                 ),
             );
         if empty {
+            if self.state.read(cx).is_loading() {
+                return root
+                    .child(
+                        v_flex()
+                            .id("fleet-loading")
+                            .test_support()
+                            .role(Role::Status)
+                            .aria_label("Loading fleet")
+                            .size_full()
+                            .p_4()
+                            .gap_3()
+                            .child(Skeleton::new())
+                            .child(Skeleton::new().secondary())
+                            .child(Skeleton::new().secondary()),
+                    )
+                    .into_any_element();
+            }
             return root
                 .child(
                     Empty::new().header(

@@ -20,6 +20,7 @@ use gpui_kit::component::{
     input::{Input, InputState},
     kbd::Kbd,
     sidebar::{Sidebar, SidebarGroup, SidebarItem, SidebarMenuItem, SidebarToggleButton},
+    spinner::Spinner,
     status_bar::StatusBar,
     tooltip::Tooltip,
     v_flex,
@@ -586,6 +587,19 @@ impl Render for Shell {
                             .child(Icon::new(icon))
                             .child(status),
                     )
+                    .when(state.is_loading(), |bar| {
+                        bar.left(
+                            h_flex()
+                                .id("data-loading")
+                                .test_support()
+                                .role(Role::Status)
+                                .aria_label("Loading data")
+                                .gap_2()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(Spinner::new().small())
+                                .child("Loading data…"),
+                        )
+                    })
                     .when_some(updated, |bar, updated| {
                         bar.left(
                             div()

@@ -8,6 +8,7 @@ use gpui_kit::component::{
     button::Button,
     description_list::{DescriptionItem, DescriptionList},
     select::{Select, SelectEvent, SelectState},
+    skeleton::Skeleton,
     v_flex,
 };
 use gpui_kit::{prelude::*, *};
@@ -450,12 +451,27 @@ impl Render for ArchitectureView {
                     ),
             )
             .child(if self.project_name.is_none() {
-                div()
-                    .p_4()
-                    .text_color(cx.theme().muted_foreground)
-                    .child("No projects yet.")
-                    .test_text("No projects yet.")
-                    .into_any_element()
+                if self.state.read(cx).is_loading() {
+                    v_flex()
+                        .id("architecture-loading")
+                        .test_support()
+                        .role(Role::Status)
+                        .aria_label("Loading architecture")
+                        .size_full()
+                        .p_4()
+                        .gap_3()
+                        .child(Skeleton::new())
+                        .child(Skeleton::new().secondary())
+                        .child(Skeleton::new().secondary())
+                        .into_any_element()
+                } else {
+                    div()
+                        .p_4()
+                        .text_color(cx.theme().muted_foreground)
+                        .child("No projects yet.")
+                        .test_text("No projects yet.")
+                        .into_any_element()
+                }
             } else {
                 div()
                     .flex()

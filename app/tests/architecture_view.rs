@@ -16,7 +16,7 @@ use gpui_kit::{
     AnyWindowHandle, AppContext, Bounds, Entity, ScrollDelta, SharedString, TestAppContext,
     WindowBounds, WindowOptions, point, px, size,
 };
-use state::{AppState, StateEvent};
+use state::{AppState, ConnectionStatus, StateEvent};
 
 #[test]
 fn edge_points_attach_to_facing_vertical_boundaries() {
@@ -376,4 +376,46 @@ fn narrow_canvas_wraps_nodes_and_stacks_details_without_horizontal_overflow(
         .unwrap();
         settle(cx, handle);
     }
+}
+
+#[gpui_kit::test]
+fn no_projects_loads_with_a_skeleton_until_the_state_document(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    cx.update(theme::apply);
+    let state = cx.new(|cx| AppState::disconnected("mlk-server".into(), cx));
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(Default::default(), cx, |window, cx| {
+            cx.new(|cx| architecture_view::ArchitectureView::new(&state, window, cx))
+        })
+        .expect("open Architecture")
+    });
+
+    // While the first /api/state is pending, the skeleton replaces the
+    // "No projects yet." empty text.
+    state.update(cx, |state, _| state.test_status(ConnectionStatus::Live));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let loading = window.find("architecture-loading");
+        assert!(loading.visible());
+        assert_eq!(loading.label(), Some("Loading architecture"));
+        assert!(
+            !texts(window)
+                .iter()
+                .any(|text| text.visible() && text.text() == "No projects yet.")
+        );
+    })
+    .expect("loading skeleton replaces the empty architecture state");
+
+    // When not loading, the existing empty state is unchanged.
+    state.update(cx, |state, _| state.test_status(ConnectionStatus::Offline));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("architecture-loading").is_none());
+        assert!(
+            texts(window)
+                .iter()
+                .any(|text| text.visible() && text.text() == "No projects yet.")
+        );
+    })
+    .expect("empty architecture state is unchanged when not loading");
 }

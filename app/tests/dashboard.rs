@@ -14,7 +14,7 @@ use gpui_kit::{
     AnyWindowHandle, AppContext, Bounds, Entity, Role, ScrollDelta, SharedString, TestAppContext,
     WindowBounds, WindowOptions, point, rems, size,
 };
-use state::{AppState, StateEvent};
+use state::{AppState, ConnectionStatus, StateEvent};
 
 fn open_dashboard(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<AppState>) {
     open_dashboard_at_size(cx, 90., 150.)
@@ -324,4 +324,46 @@ fn live_built_summary_renders_missing_counters_as_dashes(cx: &mut TestAppContext
         assert_eq!(state.read(cx).summary().reassigned, None);
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn empty_fleet_timeline_loads_with_a_skeleton_until_the_state_document(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    cx.update(theme::apply);
+    let state = cx.new(|cx| AppState::disconnected("mlk-server".into(), cx));
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(Default::default(), cx, |window, cx| {
+            cx.new(|cx| dashboard::DashboardView::new(&state, window, cx))
+        })
+        .expect("open Dashboard")
+    });
+
+    // While the first /api/state is pending, the timeline shows the skeleton
+    // instead of the "No agents" empty state.
+    state.update(cx, |state, _| state.test_status(ConnectionStatus::Live));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let loading = window.find("dashboard-loading");
+        assert!(loading.visible());
+        assert_eq!(loading.label(), Some("Loading dashboard"));
+        assert!(
+            !texts(window)
+                .iter()
+                .any(|text| text.visible() && text.text() == "No agents")
+        );
+    })
+    .expect("loading skeleton replaces the empty fleet timeline");
+
+    // When not loading, the existing empty state is unchanged.
+    state.update(cx, |state, _| state.test_status(ConnectionStatus::Offline));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("dashboard-loading").is_none());
+        assert!(
+            texts(window)
+                .iter()
+                .any(|text| text.visible() && text.text() == "No agents")
+        );
+    })
+    .expect("empty fleet timeline is unchanged when not loading");
 }

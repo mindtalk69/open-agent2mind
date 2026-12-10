@@ -3,6 +3,7 @@ use gpui_kit::component::{
     ActiveTheme, Sizable,
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyTitle},
     h_flex,
+    skeleton::Skeleton,
     table::{Column, DataTable, TableDelegate, TableEvent, TableState},
     v_flex,
 };
@@ -381,6 +382,23 @@ impl Render for ProjectsView {
             .child(header);
 
         if projects.is_empty() {
+            if self.state.read(cx).is_loading() {
+                return root
+                    .child(
+                        v_flex()
+                            .id("projects-loading")
+                            .test_support()
+                            .role(Role::Status)
+                            .aria_label("Loading projects")
+                            .size_full()
+                            .p_4()
+                            .gap_3()
+                            .child(Skeleton::new())
+                            .child(Skeleton::new().secondary())
+                            .child(Skeleton::new().secondary()),
+                    )
+                    .into_any_element();
+            }
             return root
                 .child(
                     Empty::new().header(
