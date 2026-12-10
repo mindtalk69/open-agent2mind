@@ -19,6 +19,8 @@ use gpui_kit::component::{
 use gpui_kit::{prelude::*, *};
 
 #[cfg(not(test))]
+use crate::arch_fx;
+#[cfg(not(test))]
 use crate::arch_layout;
 #[cfg(not(test))]
 use crate::arch_model;
@@ -29,6 +31,13 @@ use crate::state::{AppState, ConnectionStatus, StateEvent};
 use crate::theme::AppThemeExt;
 
 // Shell integration tests include views/mod.rs without the root model modules.
+#[cfg(test)]
+#[path = "../arch_fx.rs"]
+#[allow(
+    clippy::duplicate_mod,
+    reason = "Standalone shell tests do not declare the root arch modules."
+)]
+mod arch_fx;
 #[cfg(test)]
 #[path = "../arch_layout.rs"]
 #[allow(
@@ -144,6 +153,19 @@ pub(crate) fn tone_color(tone: Tone, theme: &Theme) -> Hsla {
     }
 }
 
+/// `FxTone` (`arch_fx`) to theme token, through the same [`tone_color`] mapping the
+/// cards use. No raw hex/rgb here either.
+pub(crate) fn fx_tone_color(tone: arch_fx::FxTone, theme: &Theme) -> Hsla {
+    match tone {
+        arch_fx::FxTone::Running => tone_color(Tone::Cyan, theme),
+        arch_fx::FxTone::Queued => tone_color(Tone::Violet, theme),
+        arch_fx::FxTone::Waiting => tone_color(Tone::Amber, theme),
+        arch_fx::FxTone::Completed => tone_color(Tone::Mint, theme),
+        arch_fx::FxTone::Failed => tone_color(Tone::Coral, theme),
+        arch_fx::FxTone::Idle => tone_color(Tone::Idle, theme),
+    }
+}
+
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -191,6 +213,24 @@ fn circle(center: Point<Pixels>, radius: Pixels, color: Hsla) -> PaintQuad {
     .corner_radii(radius)
 }
 
+/// One fx ripple as paint data (S4b): points are map coordinates, the color is a
+/// theme token resolved before the canvas closure takes over.
+struct RipplePaint {
+    center: (f32, f32),
+    /// Eased radius at this instant (`eased × ripple.reach`).
+    radius: f32,
+    /// Ripple progress `k`, for the fading opacity `(1 − k) × 0.5`.
+    k: f32,
+    color: Hsla,
+}
+
+/// One fx shift ring as paint data (S4b): the card rect (padded outward so the
+/// stroke clears the card surface) and the tone token.
+struct RingPaint {
+    rect: arch_layout::Rect,
+    color: Hsla,
+}
+
 pub struct ArchitectureView {
     state: Entity<AppState>,
     project: Entity<SelectState<Vec<SharedString>>>,
@@ -208,6 +248,10 @@ pub struct ArchitectureView {
     seen: HashMap<String, Task>,
     seen_scope: Option<String>,
     acks: HashMap<String, f64>,
+    /// S4b fx: state rings, ripples and value flashes. `fx_scope` mirrors
+    /// `seen_scope`: a project switch is a new picture, so live effects go.
+    fx: arch_fx::FxController,
+    fx_scope: Option<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -314,6 +358,8 @@ impl ArchitectureView {
             seen: HashMap::new(),
             seen_scope: None,
             acks: HashMap::new(),
+            fx: arch_fx::FxController::new(0xA2),
+            fx_scope: None,
             _subscriptions: subscriptions,
         };
         this.refresh(window, cx);
@@ -373,6 +419,14 @@ impl ArchitectureView {
         self.view = view;
         self.layout = layout;
         self.observe_motion(cx);
+        // S4b: commit the settled picture to the fx layer. A project switch is a
+        // new picture, not news (same rule as the packets), so live effects go
+        // before the new scope's snapshot lands.
+        if self.fx_scope.as_deref() != self.project_name.as_deref() {
+            self.fx.clear();
+            self.fx_scope = self.project_name.as_ref().map(|name| name.to_string());
+        }
+        self.fx.commit(self.fx_snapshot(), now_ms() as f64);
         self.selection = self.selection.take().filter(|selected| match selected {
             Selection::Card(id) => self.view.cards.iter().any(|card| &card.id == id),
             Selection::Panel(_) | Selection::Gate => true,
@@ -491,6 +545,65 @@ impl ArchitectureView {
             .collect()
     }
 
+    /// S4b: the settled fx picture of the map, built from the same layout and
+    /// cards the view paints — scope, per-agent execution state/centre/size and
+    /// the displayed task/model values.
+    fn fx_snapshot(&self) -> arch_fx::FxSnapshot {
+        let mut agents = BTreeMap::new();
+        let mut values = BTreeMap::new();
+        for (id, rect) in &self.layout.cards {
+            let Some(card) = self.view.cards.iter().find(|card| &card.id == id) else {
+                continue;
+            };
+            agents.insert(
+                id.clone(),
+                arch_fx::FxAgent {
+                    state: card.state.label().to_lowercase(),
+                    center: (rect.center_x(), rect.y + rect.h / 2.0),
+                    size: (rect.w, rect.h),
+                },
+            );
+            values.insert(format!("{id}|task"), card.task.clone());
+            values.insert(
+                format!("{id}|model"),
+                card.model.clone().unwrap_or_default(),
+            );
+        }
+        arch_fx::FxSnapshot {
+            scope: self.project_name.as_deref().unwrap_or("").to_string(),
+            agents,
+            values,
+        }
+    }
+
+    /// Test hook (S4b): commit a snapshot from the current layout with these agent
+    /// states and the current values, as a state change would.
+    #[cfg(test)]
+    #[allow(dead_code, reason = "Only the architecture_view tests call this hook.")]
+    pub(crate) fn fx_commit_states(&mut self, states: Vec<(String, String)>) {
+        let mut snapshot = self.fx_snapshot();
+        for (id, state) in states {
+            if let Some(agent) = snapshot.agents.get_mut(&id) {
+                agent.state = state;
+            }
+        }
+        self.fx.commit(snapshot, now_ms() as f64);
+    }
+
+    /// Test hook (S4b): live fx right now as `(ripples, shifting, flashing)`.
+    #[cfg(test)]
+    #[allow(dead_code, reason = "Only the architecture_view tests call this hook.")]
+    pub(crate) fn fx_counts(&mut self) -> (usize, usize, usize) {
+        let frame = self
+            .fx
+            .frame(now_ms() as f64, 0, arch_fx::FxConnection::Connected);
+        (
+            frame.ripples.len(),
+            frame.shifting.len(),
+            frame.flashing.len(),
+        )
+    }
+
     fn panel_data(&self, kind: CommandPanel) -> PanelData {
         match kind {
             CommandPanel::Orchestrator => PanelData {
@@ -587,7 +700,12 @@ impl ArchitectureView {
             )
     }
 
-    fn render_card(&self, card: &AgentCard, cx: &Context<Self>) -> Button {
+    fn render_card(
+        &self,
+        card: &AgentCard,
+        flashing: &HashSet<String>,
+        cx: &Context<Self>,
+    ) -> Button {
         let selection = Selection::Card(card.id.clone());
         let selected = self.selection.as_ref() == Some(&selection);
         let accent = tone_color(card.state.tone(), cx.theme());
@@ -602,17 +720,24 @@ impl ArchitectureView {
                 .child(card.id.clone())
                 .test_text(card.id.clone()),
         );
-        for value in [
-            card.lane.clone(),
-            model,
-            card.state.label().to_string(),
-            card.task.clone(),
+        // A value whose fx key is flashing (task or model text just changed) is
+        // shown in the primary tone until the flash ends.
+        for (key, value) in [
+            (None, card.lane.clone()),
+            (Some(format!("{}|model", card.id)), model),
+            (None, card.state.label().to_string()),
+            (Some(format!("{}|task", card.id)), card.task.clone()),
         ] {
+            let color = if key.is_some_and(|key| flashing.contains(&key)) {
+                cx.theme().primary
+            } else {
+                cx.theme().muted_foreground
+            };
             column = column.child(
                 div()
                     .text_xs()
                     .truncate()
-                    .text_color(cx.theme().muted_foreground)
+                    .text_color(color)
                     .child(value.clone())
                     .test_text(value),
             );
@@ -859,6 +984,12 @@ impl Render for ArchitectureView {
         if self.motion.is_animating() && !cx.reduce_motion() {
             window.request_animation_frame();
         }
+        // S4b: advance the fx model once per render and keep the frame loop alive
+        // while any ripple, ring or flash is live.
+        let fx = self.fx.frame(now, 0, arch_fx::FxConnection::Connected);
+        if self.fx.is_animating(now) {
+            window.request_animation_frame();
+        }
         // Rounded orthogonal routes: Move -> move_to, Line -> line_to, Quad(ctrl, to) -> curve_to.
         let paints: Vec<(Vec<RouteSeg>, Hsla, Pixels)> = self
             .layout
@@ -924,6 +1055,40 @@ impl Render for ArchitectureView {
                 });
             }
         }
+        // Fx paint data (S4b): resolved here so the canvas paint closure owns
+        // plain points and theme tokens instead of view borrows. Ripples are
+        // motion: skipped under reduced motion, like the packets.
+        let ripples: Vec<RipplePaint> = if cx.reduce_motion() {
+            Vec::new()
+        } else {
+            fx.ripples
+                .iter()
+                .map(|(ripple, k, eased)| RipplePaint {
+                    center: ripple.center,
+                    radius: eased * ripple.reach,
+                    k: *k,
+                    color: fx_tone_color(ripple.tone, cx.theme()),
+                })
+                .collect()
+        };
+        let rings: Vec<RingPaint> = fx
+            .shifting
+            .iter()
+            .filter_map(|(id, tone)| {
+                let (_, rect) = self.layout.cards.iter().find(|(card, _)| card == id)?;
+                // Pad the ring outward so the 2 px stroke clears the card surface.
+                Some(RingPaint {
+                    rect: arch_layout::Rect {
+                        x: rect.x - 2.0,
+                        y: rect.y - 2.0,
+                        w: rect.w + 4.0,
+                        h: rect.h + 4.0,
+                    },
+                    color: fx_tone_color(*tone, cx.theme()),
+                })
+            })
+            .collect();
+        let flashing: HashSet<String> = fx.flashing.iter().cloned().collect();
         let map = div()
             .relative()
             .flex_shrink_0()
@@ -976,6 +1141,47 @@ impl Render for ArchitectureView {
                                 packet.head_color.opacity(packet.opacity),
                             ));
                         }
+                        // S4b fx: shift rings ride above the routes but under the
+                        // cards (the ring is padded outward, so it stays visible),
+                        // then the ripples as 2 px stroked circles built from 32
+                        // line segments, fading with their progress.
+                        for ring in &rings {
+                            let rect = ring.rect;
+                            let mut path = PathBuilder::stroke(Pixels::from(2.0));
+                            path.move_to(at(rect.x, rect.y));
+                            path.line_to(at(rect.right(), rect.y));
+                            path.line_to(at(rect.right(), rect.bottom()));
+                            path.line_to(at(rect.x, rect.bottom()));
+                            path.close();
+                            if let Ok(path) = path.build() {
+                                window.paint_path(path, ring.color);
+                            }
+                        }
+                        const RIPPLE_SEGMENTS: usize = 32;
+                        for ripple in &ripples {
+                            if ripple.radius <= 0.0 {
+                                continue;
+                            }
+                            let center = at(ripple.center.0, ripple.center.1);
+                            let mut path = PathBuilder::stroke(Pixels::from(2.0));
+                            for i in 0..=RIPPLE_SEGMENTS {
+                                let angle =
+                                    i as f32 / RIPPLE_SEGMENTS as f32 * std::f32::consts::TAU;
+                                let point = point(
+                                    center.x + Pixels::from(ripple.radius * angle.cos()),
+                                    center.y + Pixels::from(ripple.radius * angle.sin()),
+                                );
+                                if i == 0 {
+                                    path.move_to(point);
+                                } else {
+                                    path.line_to(point);
+                                }
+                            }
+                            if let Ok(path) = path.build() {
+                                window
+                                    .paint_path(path, ripple.color.opacity((1.0 - ripple.k) * 0.5));
+                            }
+                        }
                     },
                 )
                 .absolute()
@@ -992,7 +1198,7 @@ impl Render for ArchitectureView {
             .children(self.layout.cards.iter().filter_map(|(id, rect)| {
                 let card = self.view.cards.iter().find(|card| &card.id == id)?;
                 Some(
-                    self.render_card(card, cx)
+                    self.render_card(card, &flashing, cx)
                         .absolute()
                         .left(Pixels::from(rect.x))
                         .top(Pixels::from(rect.y))
