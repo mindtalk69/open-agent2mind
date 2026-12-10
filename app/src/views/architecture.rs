@@ -522,31 +522,36 @@ impl ArchitectureView {
             return;
         }
         for task in &tasks {
-            let agent = task.agent.as_deref().unwrap_or_default();
-            for fx in arch_motion::effects_for(self.seen.get(&task.id), task) {
-                let edge_key = match fx.kind.as_str() {
-                    "assign" => format!("dispatch:{agent}"),
-                    "return" => format!("result:{agent}"),
-                    _ => continue,
-                };
-                let Some(edge) = self.layout.edges.iter().find(|edge| edge.key == edge_key) else {
-                    continue;
-                };
-                let request = arch_motion::SendRequest {
-                    edge_key: edge_key.clone(),
-                    label: arch_motion::label_for_fx(Some(&fx)).to_owned(),
-                    route_len: arch_motion::route_length(&arch_model::route_path(
-                        &edge.points,
-                        ROUTE_RADIUS,
-                    )),
-                    reverse: false,
-                    motion,
-                };
-                // A static outcome keeps the edge highlighted until the ack lands.
-                if let arch_motion::SendOutcome::Static { ack_after_ms } =
-                    self.motion.send(request, now)
-                {
-                    self.acks.insert(edge_key, now + ack_after_ms);
+            let in_scope = self.project_name.is_none()
+                || task.project.as_deref() == self.project_name.as_deref();
+            if in_scope {
+                let agent = task.agent.as_deref().unwrap_or_default();
+                for fx in arch_motion::effects_for(self.seen.get(&task.id), task) {
+                    let edge_key = match fx.kind.as_str() {
+                        "assign" => format!("dispatch:{agent}"),
+                        "return" => format!("result:{agent}"),
+                        _ => continue,
+                    };
+                    let Some(edge) = self.layout.edges.iter().find(|edge| edge.key == edge_key)
+                    else {
+                        continue;
+                    };
+                    let request = arch_motion::SendRequest {
+                        edge_key: edge_key.clone(),
+                        label: arch_motion::label_for_fx(Some(&fx)).to_owned(),
+                        route_len: arch_motion::route_length(&arch_model::route_path(
+                            &edge.points,
+                            ROUTE_RADIUS,
+                        )),
+                        reverse: false,
+                        motion,
+                    };
+                    // A static outcome keeps the edge highlighted until the ack lands.
+                    if let arch_motion::SendOutcome::Static { ack_after_ms } =
+                        self.motion.send(request, now)
+                    {
+                        self.acks.insert(edge_key, now + ack_after_ms);
+                    }
                 }
             }
             self.seen.insert(task.id.clone(), task.clone());
@@ -1057,7 +1062,7 @@ impl Render for ArchitectureView {
             .count() as u32;
         let connection = fx_connection(self.state.read(cx).status());
         let fx = self.fx.frame(now, working, connection);
-        if self.fx.is_animating(now) || (!fx.frozen && !cx.reduce_motion()) {
+        if !cx.reduce_motion() && (self.fx.is_animating(now) || !fx.frozen) {
             window.request_animation_frame();
         }
         // Rounded orthogonal routes: Move -> move_to, Line -> line_to, Quad(ctrl, to) -> curve_to.
@@ -1091,6 +1096,9 @@ impl Render for ArchitectureView {
         let mut packets: Vec<PacketPaint> = Vec::new();
         let mut packet_labels: Vec<PacketLabel> = Vec::new();
         for frame in &frames {
+            if frame.phase != arch_motion::PacketPhase::Travel {
+                continue;
+            }
             let Some(edge) = self
                 .layout
                 .edges
