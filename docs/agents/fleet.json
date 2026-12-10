@@ -173,14 +173,15 @@
       "fallbackModels": [],
       "flags": "-p --auto-approve --model openrouter/tencent/hy4-flash",
       "ready": true,
-      "verified": "2026-12-05",
+      "verified": "2026-12-10",
       "dispatchable": true,
       "usedHere": false,
       "caveats": [],
       "capabilities": [
         "core"
       ],
-      "note": "2026-12-10: operator asked to use omp (hy4-flash). agent-dispatch runs it via env.sh A2M_RUN_OMP + OMP_FLAGS (template, no built-in branch); headless probe answered."
+      "note": "2026-12-10: operator asked to use omp (hy4-flash). agent-dispatch runs it via env.sh A2M_RUN_OMP + OMP_FLAGS (template, no built-in branch); headless probe answered. Verified 2026-12-10T12:28Z: orchestrator ran `omp -p --auto-approve --model openrouter/tencent/hy4-flash \"Reply with exactly: ok\"` headless; it answered ok (exit 0).",
+      "verifiedAt": "2026-12-10T12:28:00Z"
     },
     {
       "agent": "kilocode",
