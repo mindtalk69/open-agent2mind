@@ -673,6 +673,21 @@ fn the_field_is_seeded_from_the_map_size(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn an_offline_source_freezes_the_field(cx: &mut TestAppContext) {
+    let (_, state, view) = open_map(cx);
+    // The sample state never connected: the field is there but still and muted.
+    state.read_with(cx, |state, _| {
+        assert_eq!(state.status(), ConnectionStatus::Offline)
+    });
+    view.update(cx, |view, cx| {
+        let (particles, _, energy, frozen) = view.fx_field(cx);
+        assert!(particles >= 12, "the field is seeded even when frozen");
+        assert_eq!(energy, 0.0, "an offline source gives the field no energy");
+        assert!(frozen, "zero energy freezes the field");
+    });
+}
+
+#[gpui_kit::test]
 fn a_project_switch_resets_fx_to_a_clean_picture(cx: &mut TestAppContext) {
     let (handle, _, view) = open_map(cx);
     view.update(cx, |view, cx| {
