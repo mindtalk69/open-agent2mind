@@ -1,9 +1,9 @@
+pub mod architecture;
 pub mod assessments;
 pub mod coordination;
 pub mod dashboard;
 pub mod fleet;
 pub mod live;
-mod placeholder;
 pub mod plans;
 pub mod projects;
 pub mod providers;
@@ -183,6 +183,7 @@ pub struct Shell {
     search: Entity<InputState>,
     dashboard: Entity<dashboard::DashboardView>,
     providers: Entity<providers::ProvidersView>,
+    architecture: Entity<architecture::ArchitectureView>,
     projects: Entity<projects::ProjectsView>,
     tooling: Entity<tooling::ToolingView>,
     settings: Entity<settings::SettingsView>,
@@ -236,6 +237,7 @@ impl Shell {
             search: cx.new(|cx| InputState::new(window, cx).placeholder(SEARCH_PLACEHOLDER)),
             dashboard: cx.new(|cx| dashboard::DashboardView::new(&state, window, cx)),
             providers: cx.new(|cx| providers::ProvidersView::new(&state, window, cx)),
+            architecture: cx.new(|cx| architecture::ArchitectureView::new(&state, window, cx)),
             projects: cx.new(|cx| projects::ProjectsView::new(&state, window, cx)),
             tooling: cx.new(|cx| tooling::ToolingView::new(&state, window, cx)),
             settings: cx.new(|cx| settings::SettingsView::new(&state, window, cx)),
@@ -357,10 +359,7 @@ impl Render for Shell {
             View::Providers => self.providers.clone().into_any_element(),
             View::Projects => self.projects.clone().into_any_element(),
             View::Tooling => self.tooling.clone().into_any_element(),
-            View::Architecture => {
-                placeholder::Placeholder::new("view-architecture", "Architecture")
-                    .into_any_element()
-            }
+            View::Architecture => self.architecture.clone().into_any_element(),
             View::Settings => self.settings.clone().into_any_element(),
             View::Runs => div()
                 .id("view-runs")
