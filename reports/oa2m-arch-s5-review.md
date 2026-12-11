@@ -85,7 +85,14 @@ If a separate scheduling seam is desired, keep it in test support: inject a requ
 
 ## Verification
 
-PENDING_VERIFICATION
+The reviewer timed out before running the verify step; the orchestrator ran it on each follow-up
+(2026-12-11): `cargo test --workspace` (434 passed at `e513419`), `cargo clippy --workspace
+--all-targets -- -D warnings` and `cargo fmt --check` clean.
+
+Resolution: both blocking findings and the sender-phase paint fixed in `87fd6b0`
+(oa2m-arch-s5-fix); non-blocking clock, 30 fps cap and scope roster in oa2m-arch-s5-followups-a;
+route cache in `6252f3e` (oa2m-arch-s5-followups-b); the view-test gaps below in
+oa2m-arch-cleanup-tests. The visual check stays with the operator (Windows).
 
 ## Unverified areas
 

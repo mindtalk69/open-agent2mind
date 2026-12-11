@@ -1,5 +1,9 @@
 # Architecture graph plan (Phase 1b, PRD R23) — DRAFT for operator decision
 
+State (2026-12-11): **verifying.** S0–S5 merged on main, review findings resolved
+(`reports/oa2m-arch-s5-review.md`); `accepted` after the operator's Windows visual check.
+The old `app/src/architecture.rs` graph is already removed.
+
 Status: **revision 2 (2026-12-10), authorized by the operator: port the agent2mind web Architecture to Rust, slices S0–S5 (section 9).** Revision 1, authorized for A1+A2 (operator, 2026-12-10): one project selector, providers row included.** Plan id `oa2m-arch`. T2 (AppState selector) dropped: the view calls `build_graph` with existing selectors. Interface: `app/src/architecture.rs`. Written by the orchestrator on 2026-12-10.
 The `Architecture` destination is a placeholder today (`app/src/views/mod.rs:360`, `placeholder::Placeholder`).
 
