@@ -576,6 +576,15 @@ fn open_map(
 }
 
 #[gpui_kit::test]
+fn routes_are_cached_per_edge(cx: &mut TestAppContext) {
+    let (_, _, view) = open_map(cx);
+    view.update(cx, |view, _| {
+        assert!(view.layout_edge_count() > 0);
+        assert_eq!(view.cached_routes(), view.layout_edge_count());
+    });
+}
+
+#[gpui_kit::test]
 fn an_idle_map_has_no_packets_and_requests_no_frames(cx: &mut TestAppContext) {
     let (_, _, view) = open_map(cx);
     view.update(cx, |view, _| {
