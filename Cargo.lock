@@ -27,6 +27,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "a2m-geo"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "a2m-model"
 version = "0.1.0"
 dependencies = [

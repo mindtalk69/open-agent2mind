@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/a2m-api", "crates/a2m-client", "crates/a2m-model", "app"]
+members = ["crates/a2m-api", "crates/a2m-client", "crates/a2m-model", "crates/a2m-geo", "app"]
 
 [workspace.package]
 edition = "2024"
