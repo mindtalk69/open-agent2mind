@@ -7,7 +7,6 @@
 //!
 //! Timing (visual only, never delays execution): sender ack 320 ms → packet travel 1000–1500 ms by
 //! route length (ease `power1.inOut`) → recipient ack 650 ms; completion settle 1100 ms.
-#![allow(dead_code)] // `Activity`, `Connection`, `SETTLE_MS`, `coalesce_key`: S4b (fx paint layer).
 
 use super::arch_model::RouteSeg;
 use a2m_api::{Lifecycle, Task};
@@ -17,6 +16,12 @@ pub const PACKET_MIN_MS: f64 = 1000.0;
 pub const PACKET_MAX_MS: f64 = 1500.0;
 pub const SENDER_MS: f64 = 320.0;
 pub const RECIPIENT_MS: f64 = 650.0;
+/// The completion settle pulse (`execSettle`). The packet paint layer clears whole scopes with
+/// `MotionController::clear`, so the fx layer (S4b) and the ported tests are its consumers.
+#[allow(
+    dead_code,
+    reason = "fixed S3a interface item; the S3b paint path does not settle cards"
+)]
 pub const SETTLE_MS: f64 = 1100.0;
 pub const BURST_WINDOW_MS: f64 = 350.0;
 pub const MAX_PACKETS_TOTAL: usize = 12;
@@ -167,7 +172,12 @@ pub fn packet_duration(length_px: f32) -> f64 {
     grown.clamp(PACKET_MIN_MS, PACKET_MAX_MS).round()
 }
 
-/// `ACTIVITY_LABELS` keys.
+/// `ACTIVITY_LABELS` keys. Native card states come from `arch_model::derive`, so the packet
+/// paint path never maps activity itself; the fx layer (S4b) and the ported tests consume this.
+#[allow(
+    dead_code,
+    reason = "fixed S3a interface item; consumed by the fx layer (S4b) and the ported tests"
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Activity {
     Idle,
@@ -183,6 +193,10 @@ pub enum Activity {
 
 impl Activity {
     /// `ACTIVITY_LABELS[...]`, e.g. `Unknown` → "State unknown".
+    #[allow(
+        dead_code,
+        reason = "fixed S3a interface item; consumed by the fx layer (S4b) and the ported tests"
+    )]
     pub fn label(self) -> &'static str {
         match self {
             Self::Idle => "Idle",
@@ -199,6 +213,10 @@ impl Activity {
 }
 
 /// Backend connection as `activityForTask` sees it.
+#[allow(
+    dead_code,
+    reason = "fixed S3a interface item; consumed by the fx layer (S4b) and the ported tests"
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Connection {
     Connected,
@@ -208,6 +226,10 @@ pub enum Connection {
 
 /// `activityForTask(taskState, connection)`. `task_state` is the JS string (`"running"`, …);
 /// `None` or an unknown string → `Idle`; an active state while disconnected/unavailable → `Unknown`.
+#[allow(
+    dead_code,
+    reason = "fixed S3a interface item; consumed by the fx layer (S4b) and the ported tests"
+)]
 pub fn activity_for_task(task_state: Option<&str>, connection: Connection) -> Activity {
     let Some(state) = task_state else {
         return Activity::Idle;
@@ -337,6 +359,10 @@ pub fn label_for_fx(fx: Option<&Fx>) -> &'static str {
 }
 
 /// `coalesceKey`; `None` → "".
+#[allow(
+    dead_code,
+    reason = "the paint layer bursts by edge id (`dispatch:<agent>`, matching execPulse); kept for API parity with the web and the ported tests"
+)]
 pub fn coalesce_key(fx: Option<&Fx>) -> String {
     let Some(fx) = fx.filter(|fx| !fx.kind.is_empty()) else {
         return String::new();
@@ -477,6 +503,7 @@ pub fn point_at_len(route: &[RouteSeg], total: f32, q: f32) -> Option<(f32, f32)
 
 /// Point at fraction `q` ∈ [0, 1] of the route length (clamped), like SVG `getPointAtLength`.
 /// Empty route → `None`.
+#[allow(dead_code, reason = "view uses point_at_len; ported tests use this")]
 pub fn point_at(route: &[RouteSeg], q: f32) -> Option<(f32, f32)> {
     point_at_len(route, route_length(route), q)
 }
@@ -608,11 +635,19 @@ impl MotionController {
     }
 
     /// Live packets (all phases).
+    #[allow(
+        dead_code,
+        reason = "read through the S3b test hook `live_packets` on the Architecture view"
+    )]
     pub fn live_count(&self) -> usize {
         self.packets.len()
     }
 
     /// `cancelFor(predicate)`: remove matching packets and release their budget.
+    #[allow(
+        dead_code,
+        reason = "the paint layer clears whole scopes with `clear` (project switch); kept as part of the fixed createController port"
+    )]
     pub fn cancel_for(&mut self, predicate: impl FnMut(&str) -> bool) {
         let mut predicate = predicate;
         self.packets.retain(|packet| !predicate(&packet.edge_key));
