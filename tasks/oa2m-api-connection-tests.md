@@ -1,6 +1,6 @@
 # oa2m-api-connection-tests — pin ConnectionState, Connection and LiveSource on the wire
 
-Lane: core (tests only). Worker: cline (`deepseek-v4.1-flash-1017`; first task in this project).
+Lane: core (tests only). Worker: goose (`gpt-5.6-terra`; reassigned after cline hit a missing Azure deployment).
 Timeout: 15m. Base: main + this brief.
 
 Files: crates/a2m-api/tests/connection.rs
