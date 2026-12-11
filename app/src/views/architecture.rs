@@ -1338,7 +1338,7 @@ impl Render for ArchitectureView {
                         }
                         for (segs, color, width) in &paints {
                             let mut path = PathBuilder::stroke(*width);
-                            for seg in segs {
+                            for seg in segs.iter() {
                                 match seg {
                                     RouteSeg::Move(x, y) => path.move_to(at(*x, *y)),
                                     RouteSeg::Line(x, y) => path.line_to(at(*x, *y)),
