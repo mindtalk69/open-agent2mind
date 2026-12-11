@@ -4,6 +4,7 @@
 //! Domain logic stays in `arch_model`/`arch_layout`; the view only maps data to elements.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -282,6 +283,8 @@ pub struct ArchitectureView {
     project_name: Option<SharedString>,
     view: arch_model::ArchView,
     layout: arch_layout::MapLayout,
+    /// Rounded route and its length per edge key; rebuilt only when the layout is.
+    routes: HashMap<String, (Rc<[RouteSeg]>, f32)>,
     selection: Option<Selection>,
     focus: BTreeMap<String, FocusHandle>,
     canvas_width: f32,
@@ -396,6 +399,7 @@ impl ArchitectureView {
                 active: false,
             },
             layout: arch_layout::layout_map(&[], 1),
+            routes: HashMap::new(),
             selection: None,
             focus: BTreeMap::new(),
             canvas_width: 1200.,
@@ -465,6 +469,17 @@ impl ArchitectureView {
         let (view, layout) = self.derive_map(cx);
         self.view = view;
         self.layout = layout;
+        self.routes = self
+            .layout
+            .edges
+            .iter()
+            .map(|edge| {
+                let route: Rc<[RouteSeg]> =
+                    arch_model::route_path(&edge.points, ROUTE_RADIUS).into();
+                let len = arch_motion::route_length(route.as_ref());
+                (edge.key.clone(), (route, len))
+            })
+            .collect();
         self.observe_motion(cx);
         // S4b: commit the settled picture to the fx layer. A project switch is a
         // new picture, not news (same rule as the packets), so live effects go
@@ -542,17 +557,16 @@ impl ArchitectureView {
                         "return" => format!("result:{agent}"),
                         _ => continue,
                     };
-                    let Some(edge) = self.layout.edges.iter().find(|edge| edge.key == edge_key)
-                    else {
+                    if !self.layout.edges.iter().any(|edge| edge.key == edge_key) {
+                        continue;
+                    }
+                    let Some((_, route_len)) = self.routes.get(&edge_key) else {
                         continue;
                     };
                     let request = arch_motion::SendRequest {
                         edge_key: edge_key.clone(),
                         label: arch_motion::label_for_fx(Some(&fx)).to_owned(),
-                        route_len: arch_motion::route_length(&arch_model::route_path(
-                            &edge.points,
-                            ROUTE_RADIUS,
-                        )),
+                        route_len: *route_len,
                         reverse: false,
                         motion,
                     };
@@ -596,6 +610,20 @@ impl ArchitectureView {
             .into_iter()
             .map(|frame| frame.edge_key)
             .collect()
+    }
+
+    /// Test hook (S5): number of cached rounded routes.
+    #[cfg(test)]
+    #[allow(dead_code, reason = "Only the architecture_view tests call this hook.")]
+    pub(crate) fn cached_routes(&self) -> usize {
+        self.routes.len()
+    }
+
+    /// Test hook (S5): number of layout edges.
+    #[cfg(test)]
+    #[allow(dead_code, reason = "Only the architecture_view tests call this hook.")]
+    pub(crate) fn layout_edge_count(&self) -> usize {
+        self.layout.edges.len()
     }
 
     /// S4b: the settled fx picture of the map, built from the same layout and
@@ -1111,12 +1139,15 @@ impl Render for ArchitectureView {
             }));
         }
         // Rounded orthogonal routes: Move -> move_to, Line -> line_to, Quad(ctrl, to) -> curve_to.
-        let paints: Vec<(Vec<RouteSeg>, Hsla, Pixels)> = self
+        let paints: Vec<(Rc<[RouteSeg]>, Hsla, Pixels)> = self
             .layout
             .edges
             .iter()
-            .map(|edge| {
-                let segs = arch_model::route_path(&edge.points, ROUTE_RADIUS);
+            .filter_map(|edge| {
+                let segs = self
+                    .routes
+                    .get(&edge.key)
+                    .map(|(route, _)| Rc::clone(route))?;
                 let mine = selected_card.as_deref() == Some(edge.agent.as_str());
                 // A static send keeps its edge highlighted in the primary tone
                 // until its ack lands (`acks` edge key → end time).
@@ -1133,7 +1164,7 @@ impl Render for ArchitectureView {
                         EdgeKind::Result => (result, stroke),
                     }
                 };
-                (segs, color, width)
+                Some((segs, color, width))
             })
             .collect();
         // Packet paint data (S3b): resolved here so the canvas paint closure owns
@@ -1152,14 +1183,18 @@ impl Render for ArchitectureView {
             else {
                 continue;
             };
-            let route = arch_model::route_path(&edge.points, ROUTE_RADIUS);
+            let Some((route, len)) = self.routes.get(&frame.edge_key) else {
+                continue;
+            };
             let (head_color, trail_color) = match edge.kind {
                 EdgeKind::Dispatch => (primary, border),
                 EdgeKind::Result => (success, result),
             };
-            let point = |q: f32| arch_motion::point_at(&route, q).unwrap_or_default();
+            let point =
+                |q: f32| arch_motion::point_at_len(route.as_ref(), *len, q).unwrap_or_default();
+            let head = point(frame.head);
             packets.push(PacketPaint {
-                head: point(frame.head),
+                head,
                 trail: point(frame.trail),
                 ghosts: frame.ghosts.iter().map(|ghost| point(*ghost)).collect(),
                 head_color,
@@ -1168,8 +1203,7 @@ impl Render for ArchitectureView {
             });
             // The label rides beside the head only while travelling, as a real
             // element — never painted onto the canvas.
-            if frame.phase == arch_motion::PacketPhase::Travel && !frame.label.is_empty() {
-                let head = point(frame.head);
+            if !frame.label.is_empty() {
                 packet_labels.push(PacketLabel {
                     x: head.0,
                     y: head.1,
@@ -1304,7 +1338,7 @@ impl Render for ArchitectureView {
                         }
                         for (segs, color, width) in &paints {
                             let mut path = PathBuilder::stroke(*width);
-                            for seg in segs {
+                            for seg in segs.iter() {
                                 match seg {
                                     RouteSeg::Move(x, y) => path.move_to(at(*x, *y)),
                                     RouteSeg::Line(x, y) => path.line_to(at(*x, *y)),

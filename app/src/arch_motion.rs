@@ -405,13 +405,11 @@ pub fn route_length(route: &[RouteSeg]) -> f32 {
     total
 }
 
-/// Point at fraction `q` ∈ [0, 1] of the route length (clamped), like SVG `getPointAtLength`.
-/// Empty route → `None`.
-pub fn point_at(route: &[RouteSeg], q: f32) -> Option<(f32, f32)> {
+/// `point_at` with the route's length already known (`route_length(route)`).
+pub fn point_at_len(route: &[RouteSeg], total: f32, q: f32) -> Option<(f32, f32)> {
     if route.is_empty() {
         return None;
     }
-    let total = route_length(route);
     if !total.is_finite() || total <= 0.0 {
         let mut current = (0.0, 0.0);
         for segment in route {
@@ -473,7 +471,14 @@ pub fn point_at(route: &[RouteSeg], q: f32) -> Option<(f32, f32)> {
             }
         }
     }
+
     Some(current)
+}
+
+/// Point at fraction `q` ∈ [0, 1] of the route length (clamped), like SVG `getPointAtLength`.
+/// Empty route → `None`.
+pub fn point_at(route: &[RouteSeg], q: f32) -> Option<(f32, f32)> {
+    point_at_len(route, route_length(route), q)
 }
 
 /// Opaque packet id, unique per controller.

@@ -534,6 +534,26 @@ fn route_length_and_point_at_follow_the_segments() {
 }
 
 #[test]
+fn point_at_len_matches_point_at() {
+    for route in [
+        straight_route(),
+        vec![
+            RouteSeg::Move(0.0, 0.0),
+            RouteSeg::Quad((50.0, 100.0), (100.0, 0.0)),
+        ],
+    ] {
+        let length = route_length(&route);
+        for q in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            assert_eq!(
+                point_at_len(&route, length, q),
+                point_at(&route, q),
+                "q={q}"
+            );
+        }
+    }
+}
+
+#[test]
 fn burst_within_the_window_uses_one_label_and_a_new_window_resets() {
     let mut controller = MotionController::new();
     assert!(matches!(
