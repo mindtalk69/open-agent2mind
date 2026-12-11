@@ -1096,7 +1096,9 @@ impl Render for ArchitectureView {
             .count() as u32;
         let connection = fx_connection(self.state.read(cx).status());
         let fx = self.fx.frame(now, working, connection);
-        if !cx.reduce_motion() && (self.fx.is_animating(now) || !fx.frozen) && self.fx_tick.is_none()
+        if !cx.reduce_motion()
+            && (self.fx.is_animating(now) || !fx.frozen)
+            && self.fx_tick.is_none()
         {
             self.fx_tick = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor()
