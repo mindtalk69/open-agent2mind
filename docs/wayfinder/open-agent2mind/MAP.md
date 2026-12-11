@@ -43,6 +43,7 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 - [OpenShell integration surface for running a Dispatch](01-openshell-integration-surface.md): feasible on paper; worktree needs isolation-bypassing bind mount + UID match; credential driver can keep secrets in our vault; no push from sandbox; host meets requirements, spike needed.
 - [Phase-1 desktop client scope and workstation target](04-phase1-client-scope.md): native Windows; Live runs + Fleet + Plans/Assessments/Coordination; strictly read-only; in-app alerts; Architecture graph in Phase 1b. Amended: develop on Linux (mlk-server), ship for Windows (CI job + operator smoke test).
 - [Desktop client layout prototype](08-client-layout-prototype.md): sidebar with five destinations and master-detail views; log under the runs table; no DockArea in Phase 1 (PRD R14 revised). Design in `docs/spec/ui-design.md`.
+- [Plugin and add-in hosts](10-plugin-and-addin-hosts.md): a headless Rust Core is the product; the desktop app and web plugins (Orca, then VS Code; T3 parked) are front-ends. Spec records constraints only; plugins follow desktop Phase 1. Orchestrations become user-defined per project ([Generic orchestration model](13-generic-orchestration-model.md)).
 
 ## Not yet specified
 
@@ -56,7 +57,9 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
   [the plan](../../spec/architecture-graph-plan.md) section 9 all merged by 2026-12-11, with the S5 review
   fixes and follow-ups (see `tasks/ROUTING-LOG.md`). Remaining: the operator's visual check on Windows.
   Rejected: BUI (GPL, separate toolkit), WebView embed.
-- **Plugin and add-in hosts:** open, see [ticket 10](10-plugin-and-addin-hosts.md).
+- **Shared instances:** several people using one Core install (accounts, permissions, shared editing of
+  orchestrations); waits on remote access/auth and scoped tokens.
+- **T3 Code add-in:** parked until T3 publishes an extension surface.
 - **Fleet geo map and Architecture FX:** open as prototypes, see [Fleet geo map in Rust](11-fleet-geo-map.md)
   and [Architecture FX direction](12-architecture-fx-direction.md) (added 2026-12-12).
 - **Scoped tokens:** a read-only and a write scope in the Rust core, the prerequisite for desktop writes.

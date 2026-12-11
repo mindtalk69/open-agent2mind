@@ -50,6 +50,30 @@ is a real result, not a missing row.
 **Strategy**: the single source for enabled agents, models, flags and per-project lanes
 (`data/strategy.json`). `Apply` writes it out; it is not the same as the ladder’s recommendation.
 
+**Orchestration**: a per-project definition of how work flows: which role kinds are on, which agent
+or model fills each one, the flow between them (plan → dispatch → gate → review → merge) and the cost
+policy. It draws on the Strategy roster; it does not replace it. The operator and other users define
+orchestrations; a small project gets a light one.
+_Avoid_: using “strategy” for a project's orchestration, or “orchestrator” for the whole definition.
+
+**Role kind**: one of a fixed set of parts an orchestration can switch on and fill — orchestrator,
+broker, gate, worker, reviewer. Users choose which are on and who fills them; they do not invent new
+kinds. In every orchestration there is exactly one dispatcher, a gate before merge, and a reviewer
+who is never the implementer.
+
+**Orchestration template**: a named starting orchestration — Solo (one agent, tests as the gate),
+Standard (orchestrator, workers, gate), Full (broker, JEV, independent reviewer; today's setup) —
+copied into a project and then overridden there.
+
+**Cost policy**: an orchestration's spending rule: prefer the cheapest model that meets the task's
+capability, plus an optional hard cap per project. Hitting the cap stops the dispatch and asks the
+operator; it never silently swaps in a weaker model.
+
+**Core**: the headless Rust service that holds the domain model, the derived view models and the
+agent2mind client, and serves them over a local API. The desktop app and every plugin are front-ends
+of the core.
+_Avoid_: calling the GPUI app “the product”; a front-end only draws.
+
 **Project document**: one of the LLM-wiki keys a project carries — `schema` (`CLAUDE.md`,
 `AGENTS.md`), `index` (`docs/agents/LADDER.md`), `log` (`tasks/ROUTING-LOG.md`), `glossary`
 (`CONTEXT.md`). The codebase is the raw source; docs never replace it.
