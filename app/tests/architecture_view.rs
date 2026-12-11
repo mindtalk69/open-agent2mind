@@ -585,7 +585,7 @@ fn routes_are_cached_per_edge(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn an_idle_map_has_no_packets_and_requests_no_frames(cx: &mut TestAppContext) {
+fn an_idle_map_has_no_packets(cx: &mut TestAppContext) {
     let (_, _, view) = open_map(cx);
     view.update(cx, |view, _| {
         assert_eq!(view.live_packets(), 0);
@@ -691,6 +691,22 @@ fn codex_running_to_completed_gives_one_ripple_and_codex_shifting(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+fn a_model_change_flashes_the_value(cx: &mut TestAppContext) {
+    let (handle, state, view) = open_map(cx);
+    view.update(cx, |view, cx| assert_eq!(view.fx_counts(cx).2, 0));
+    state.update(cx, |state, cx| {
+        let mut doc = arch_doc();
+        doc["strategy"]["agents"][0]["model"] = serde_json::json!("gpt-7-test");
+        let _ = state.apply_document(a2m_api::Route::State, doc);
+        cx.emit(StateEvent::Changed);
+    });
+    settle(cx, handle);
+    view.update(cx, |view, cx| {
+        assert!(view.fx_counts(cx).2 >= 1, "a changed model value flashes");
+    });
+}
+
+#[gpui_kit::test]
 fn the_field_is_seeded_from_the_map_size(cx: &mut TestAppContext) {
     let (_, _, view) = open_map(cx);
     view.update(cx, |view, cx| {
@@ -748,6 +764,25 @@ fn a_live_field_schedules_a_30fps_tick(cx: &mut TestAppContext) {
     settle(cx, handle);
     view.update(cx, |view, _| {
         assert!(view.fx_frame_pending());
+    });
+}
+
+#[gpui_kit::test]
+fn reduced_motion_schedules_no_fx_tick(cx: &mut TestAppContext) {
+    let (handle, state, view) = open_map(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    state.update(cx, |state, _| state.test_status(ConnectionStatus::Live));
+    state.update(cx, |state, cx| {
+        let mut doc = arch_doc();
+        doc["capabilities"] = serde_json::json!({
+            "agents": [{"id": "codex", "capacity": {"activeRuns": 1}}],
+        });
+        let _ = state.apply_document(a2m_api::Route::State, doc);
+        cx.emit(StateEvent::Changed);
+    });
+    settle(cx, handle);
+    view.update(cx, |view, _| {
+        assert!(!view.fx_frame_pending());
     });
 }
 
