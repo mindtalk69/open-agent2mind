@@ -17,6 +17,20 @@ lives* and make that intuitive: when models work, the animation should make it v
 that a run can reach anywhere, not one continent or one area. Later there will be small models on each
 PC or in each home, so the map must also show models running locally.
 
+## Prior work: fleet-geo-mcp (operator, `~/projects/fleet-geo-mcp`, "just a start")
+
+An MCP server that answers "where does this model actually run?" and refuses to guess. It keeps
+**four planes, never merged**: CONTROL (the base URL the CLI calls; may be a router), EDGE (where TLS
+terminates, near the caller), ORIGIN (where weights execute: the real answer) and LEGAL (entity and
+residency). Each answer carries `precision` (facility > metro > region > country > unknown) and
+`confidence` (ANCHORED > CORROBORATED > INDICATED > OPEN) with cited evidence and contradictions.
+Its `fleet_map` tool already returns a map-ready two-layer feed (EDGE PoP pins, ORIGIN anchored pins,
+`unresolved`) "for visualizers like agent2mind".
+
+Implication for the map: draw the planes instead of one dot per model. A run's path becomes
+*you → edge → origin*; confidence drives how solid a pin looks (ANCHORED bright, CORROBORATED solid,
+INDICATED faint, OPEN as the orbiting "somewhere" ring). Unknown stays honest without being hidden.
+
 ## Proposed approach (2026-12-12, to react to)
 
 - **No map engine.** MapLibre is web-only; maplibre-native (C++) and wgpu map engines (galileo) cannot
@@ -40,6 +54,8 @@ PC or in each home, so the map must also show models running locally.
   are omitted and counted as unknown). To keep "where the model lives" honest yet intuitive: keep the
   solid / dashed / unknown tiers, and show unknown-location models as something visible but clearly not
   placed (e.g. an orbiting "somewhere" ring) rather than a guessed dot?
+- **Data source:** read fleet-geo-mcp's `fleet_map` feed (via the Core, which would call the MCP or a
+  shared format) instead of, or on top of, agent2mind's `/api/geo` regions table?
 - **Local models:** a home or PC node placed at a location the user sets (never geo-IP), with runs
   drawn as short local pulses next to long intercontinental arcs, so near and far read at a glance?
 - **The reach story:** an at-a-glance summary such as "today: 4 continents, 9 regions, 1 local" next to
