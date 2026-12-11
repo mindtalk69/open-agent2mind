@@ -4,7 +4,8 @@
 //! Domain logic stays in `arch_model`/`arch_layout`; the view only maps data to elements.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use a2m_api::Task;
 use gpui_kit::base::{ElementExt, TestSupportExt, TestTextExt};
@@ -186,6 +187,13 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+/// Animation clock in ms: monotonic, like `performance.now()`. A system clock
+/// change must not stretch or cut short packets, ripples or flashes.
+fn anim_ms() -> f64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
+}
+
 /// One command panel's rendered fields: role name, state label, detail, accent tone.
 struct PanelData {
     role: &'static str,
@@ -289,6 +297,7 @@ pub struct ArchitectureView {
     /// `seen_scope`: a project switch is a new picture, so live effects go.
     fx: arch_fx::FxController,
     fx_scope: Option<String>,
+    fx_tick: Option<gpui_kit::Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -397,6 +406,7 @@ impl ArchitectureView {
             acks: HashMap::new(),
             fx: arch_fx::FxController::new(0xA2),
             fx_scope: None,
+            fx_tick: None,
             _subscriptions: subscriptions,
         };
         this.refresh(window, cx);
@@ -464,7 +474,7 @@ impl ArchitectureView {
             self.fx_scope = self.project_name.as_ref().map(|name| name.to_string());
         }
         self.fx.resize(self.layout.width, self.layout.height, false);
-        self.fx.commit(self.fx_snapshot(), now_ms() as f64);
+        self.fx.commit(self.fx_snapshot(), anim_ms());
         self.selection = self.selection.take().filter(|selected| match selected {
             Selection::Card(id) => self.view.cards.iter().any(|card| &card.id == id),
             Selection::Panel(_) | Selection::Gate => true,
@@ -509,7 +519,7 @@ impl ArchitectureView {
     /// the live snapshot) must not turn its agent's existing tasks into news. Only agents with
     /// a route in the layout send.
     fn observe_tasks(&mut self, tasks: Vec<Task>, motion: bool) {
-        let now = now_ms() as f64;
+        let now = anim_ms();
         if self.seen_scope.as_deref() != self.project_name.as_deref() {
             // A new scope is a new picture, not news (same rule as the web fx layer).
             self.seen = tasks
@@ -582,7 +592,7 @@ impl ArchitectureView {
     #[allow(dead_code, reason = "Only the architecture_view tests call this hook.")]
     pub(crate) fn live_packet_edges(&mut self) -> Vec<String> {
         self.motion
-            .frame(now_ms() as f64)
+            .frame(anim_ms())
             .into_iter()
             .map(|frame| frame.edge_key)
             .collect()
@@ -612,8 +622,18 @@ impl ArchitectureView {
                 card.model.clone().unwrap_or_default(),
             );
         }
+        let roster: Vec<&str> = self
+            .layout
+            .cards
+            .iter()
+            .map(|(id, _)| id.as_str())
+            .collect();
         arch_fx::FxSnapshot {
-            scope: self.project_name.as_deref().unwrap_or("").to_string(),
+            scope: format!(
+                "{}|{}",
+                self.project_name.as_deref().unwrap_or(""),
+                roster.join(",")
+            ),
             agents,
             values,
         }
@@ -630,7 +650,7 @@ impl ArchitectureView {
                 agent.state = state;
             }
         }
-        self.fx.commit(snapshot, now_ms() as f64);
+        self.fx.commit(snapshot, anim_ms());
     }
 
     /// Test hook (S4b): live fx right now as `(ripples, shifting, flashing)`.
@@ -644,7 +664,7 @@ impl ArchitectureView {
             .filter(|card| card.state == CardState::Running)
             .count() as u32;
         let connection = fx_connection(self.state.read(cx).status());
-        let frame = self.fx.frame(now_ms() as f64, working, connection);
+        let frame = self.fx.frame(anim_ms(), working, connection);
         (
             frame.ripples.len(),
             frame.shifting.len(),
@@ -663,13 +683,27 @@ impl ArchitectureView {
             .filter(|card| card.state == CardState::Running)
             .count() as u32;
         let connection = fx_connection(self.state.read(cx).status());
-        let frame = self.fx.frame(now_ms() as f64, working, connection);
+        let frame = self.fx.frame(anim_ms(), working, connection);
         (
             frame.particles.len(),
             frame.links.len(),
             frame.energy,
             frame.frozen,
         )
+    }
+
+    /// Test hook (S4b-2): whether a throttled fx frame tick is pending.
+    #[cfg(test)]
+    #[allow(dead_code, reason = "Only the architecture_view tests call this hook.")]
+    pub(crate) fn fx_frame_pending(&self) -> bool {
+        self.fx_tick.is_some()
+    }
+
+    /// Test hook (S4b): the current fx snapshot scope key.
+    #[cfg(test)]
+    #[allow(dead_code, reason = "Only the architecture_view tests call this hook.")]
+    pub(crate) fn fx_scope_key(&self) -> String {
+        self.fx_snapshot().scope
     }
 
     fn panel_data(&self, kind: CommandPanel) -> PanelData {
@@ -1047,7 +1081,7 @@ impl Render for ArchitectureView {
         let wide = rems(0.125).to_pixels(window.rem_size());
         // S3b: advance the packet model once per render, then keep the frame loop
         // alive only while packets are travelling (nothing animates when idle).
-        let now = now_ms() as f64;
+        let now = anim_ms();
         let frames = self.motion.frame(now);
         if self.motion.is_animating() && !cx.reduce_motion() {
             window.request_animation_frame();
@@ -1062,8 +1096,17 @@ impl Render for ArchitectureView {
             .count() as u32;
         let connection = fx_connection(self.state.read(cx).status());
         let fx = self.fx.frame(now, working, connection);
-        if !cx.reduce_motion() && (self.fx.is_animating(now) || !fx.frozen) {
-            window.request_animation_frame();
+        if !cx.reduce_motion() && (self.fx.is_animating(now) || !fx.frozen) && self.fx_tick.is_none()
+        {
+            self.fx_tick = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_secs_f64(arch_fx::FRAME_MS / 1000.0))
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    this.fx_tick = None;
+                    cx.notify();
+                });
+            }));
         }
         // Rounded orthogonal routes: Move -> move_to, Line -> line_to, Quad(ctrl, to) -> curve_to.
         let paints: Vec<(Vec<RouteSeg>, Hsla, Pixels)> = self

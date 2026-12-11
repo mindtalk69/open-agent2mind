@@ -725,6 +725,43 @@ fn a_live_source_with_one_running_agent_gives_the_field_energy(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+fn a_live_field_schedules_a_30fps_tick(cx: &mut TestAppContext) {
+    let (handle, state, view) = open_map(cx);
+    state.update(cx, |state, _| state.test_status(ConnectionStatus::Live));
+    state.update(cx, |state, cx| {
+        let mut doc = arch_doc();
+        doc["capabilities"] = serde_json::json!({
+            "agents": [{"id": "codex", "capacity": {"activeRuns": 1}}],
+        });
+        let _ = state.apply_document(a2m_api::Route::State, doc);
+        cx.emit(StateEvent::Changed);
+    });
+    settle(cx, handle);
+    view.update(cx, |view, _| {
+        assert!(view.fx_frame_pending());
+    });
+}
+
+#[gpui_kit::test]
+fn an_offline_idle_field_schedules_no_tick(cx: &mut TestAppContext) {
+    let (handle, _, view) = open_map(cx);
+    settle(cx, handle);
+    view.update(cx, |view, _| {
+        assert!(!view.fx_frame_pending());
+    });
+}
+
+#[gpui_kit::test]
+fn the_fx_scope_names_the_project_and_its_agents(cx: &mut TestAppContext) {
+    let (_, _, view) = open_map(cx);
+    view.update(cx, |view, _| {
+        let scope = view.fx_scope_key();
+        assert!(scope.starts_with("agent2mind|"), "{scope}");
+        assert!(scope.contains("codex"), "{scope}");
+    });
+}
+
+#[gpui_kit::test]
 fn a_project_switch_resets_fx_to_a_clean_picture(cx: &mut TestAppContext) {
     let (handle, _, view) = open_map(cx);
     view.update(cx, |view, cx| {
