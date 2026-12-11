@@ -3,6 +3,9 @@
 mod arch_fx;
 mod arch_layout;
 mod arch_model;
+// The test builds compile the view's own `arch_motion` copy (the standalone view test crates
+// have no crate root model modules), so the bin's copy would be dead there.
+#[cfg(not(test))]
 mod arch_motion;
 mod config;
 mod sample;
