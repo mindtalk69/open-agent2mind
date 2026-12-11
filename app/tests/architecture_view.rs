@@ -702,10 +702,7 @@ fn a_model_change_flashes_the_value(cx: &mut TestAppContext) {
     });
     settle(cx, handle);
     view.update(cx, |view, cx| {
-        assert!(
-            view.fx_counts(cx).2 >= 1,
-            "a changed model value flashes"
-        );
+        assert!(view.fx_counts(cx).2 >= 1, "a changed model value flashes");
     });
 }
 
