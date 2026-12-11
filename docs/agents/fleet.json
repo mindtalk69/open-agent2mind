@@ -286,10 +286,10 @@
       "agent": "cline",
       "enabled": true,
       "lane": "core implementation",
-      "model": "deepseek-v4.1-flash-1017",
+      "model": "glm-5.3-flash",
       "effort": null,
       "fallbackModels": [],
-      "flags": "--model deepseek-v4.1-flash-1017",
+      "flags": "",
       "ready": true,
       "verified": null,
       "dispatchable": true,
@@ -298,8 +298,8 @@
       "capabilities": [
         "core"
       ],
-      "note": "2026-12-10: added by operator request (core lane for oa2m-arch S1); not yet verified, run lane --reverify after first use.",
-      "verifiedAt": "2026-12-11T07:28:43.447Z"
+      "note": "2026-12-11: moved to sumopod glm-5.3-flash (openai-compatible provider) after the Azure deepseek-v4.1-flash-1017 deployment disappeared.",
+      "verifiedAt": "2026-12-11T14:35:54.989Z"
     },
     {
       "agent": "muse",
