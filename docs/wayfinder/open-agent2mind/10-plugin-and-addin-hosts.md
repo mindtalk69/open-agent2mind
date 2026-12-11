@@ -1,6 +1,6 @@
 # open-agent2mind as a plugin: standalone and add-in hosts
 
-Type: `wayfinder:grilling` · Status: open · Assignee: — · Blocked by: —
+Type: `wayfinder:grilling` · Status: open · Assignee: claude · Blocked by: —
 Map: [open-agent2mind](MAP.md)
 
 ## Operator direction (2026-12-10)

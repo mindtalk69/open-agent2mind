@@ -51,13 +51,18 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
   Rust core (port them, or call the Node or MCP surface).
 - **Policy approvals:** whether OpenShell's policy prover and human-review step for new credentialed
   reach go through JEV or the operator, and how they show up in the desktop client.
-- **Phase 1b Architecture graph:** in progress. Revision 2 (2026-12-10) ports agent2mind's web Architecture
+- **Phase 1b Architecture graph:** built. Revision 2 (2026-12-10) ported agent2mind's web Architecture
   (`arch-model.js`, `arch-motion.js`, `arch-fx.js`) to Rust with the same rules and timing; slices S0–S5 in
-  [the plan](../../spec/architecture-graph-plan.md) section 9. Rejected: BUI (GPL, separate toolkit), WebView embed.
+  [the plan](../../spec/architecture-graph-plan.md) section 9 all merged by 2026-12-11, with the S5 review
+  fixes and follow-ups (see `tasks/ROUTING-LOG.md`). Remaining: the operator's visual check on Windows.
+  Rejected: BUI (GPL, separate toolkit), WebView embed.
 - **Plugin and add-in hosts:** open, see [ticket 10](10-plugin-and-addin-hosts.md).
+- **Fleet geo map and Architecture FX:** open as prototypes, see [Fleet geo map in Rust](11-fleet-geo-map.md)
+  and [Architecture FX direction](12-architecture-fx-direction.md) (added 2026-12-12).
 - **Scoped tokens:** a read-only and a write scope in the Rust core, the prerequisite for desktop writes.
-- **Fleet lanes for the build:** add a qwen lane, and declare `capabilities` on every lane (none do yet),
-  before the hand-off dispatches anything.
+- **Fleet lanes for the build:** done 2026-12-11. A qwen lane exists (currently out of its prepaid model
+  pack) and every lane in `docs/agents/fleet.json` declares `capabilities` (commit `29c4198`). Still open:
+  no lane covers `perf`, `docs`, `migration` or `research` tasks.
 - **Packaging and updates:** how the desktop app is distributed, built in CI and auto-updated.
 - **Observation parity:** whether OpenShell's supervisor hooks can replace the activity, session and
   claude-hooks observation agent2mind does today.
