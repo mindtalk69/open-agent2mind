@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "source": "agent2mind",
-  "updated": "2026-12-06T16:40:25.367Z",
-  "reviewed": "2026-12-06",
+  "updated": "2026-12-10T15:39:26.246Z",
+  "reviewed": "2026-12-10",
   "policy": {
-    "maxConcurrent": 8,
+    "maxConcurrent": 14,
     "onlyCoordinatorDispatches": true,
     "exclude": [
       "claude"
@@ -51,26 +51,30 @@
       "verified": "2026-12-05",
       "dispatchable": true,
       "usedHere": true,
-      "caveats": []
+      "caveats": [],
+      "capabilities": [
+        "core"
+      ],
+      "verifiedAt": "2026-12-11T07:28:27.709Z"
     },
     {
       "agent": "agy",
       "enabled": true,
       "lane": "UI & frontend",
-      "model": "gemini-4-hydrogen",
+      "model": "gemini-4-carbon-medium",
       "effort": null,
       "fallbackModels": [],
-      "flags": "--dangerously-skip-permissions --model gemini-4-hydrogen",
+      "flags": "--dangerously-skip-permissions --model gemini-4-carbon-medium",
       "ready": true,
-      "verified": "2026-12-10",
+      "verified": null,
       "dispatchable": true,
-      "usedHere": false,
+      "usedHere": true,
       "caveats": [],
       "capabilities": [
         "ui"
       ],
-      "verifiedAt": "2026-12-10T14:22:04Z",
-      "note": "2026-12-10: operator: use gemini-4-hydrogen (gemini-4-hydrogen-medium reported not available). Headless probe answered ok in 10 s."
+      "note": "2026-12-10: operator: use gemini-4-hydrogen (gemini-4-hydrogen-medium reported not available). Headless probe answered ok in 10 s.",
+      "verifiedAt": "2026-12-10T15:53:23.196Z"
     },
     {
       "agent": "dsh",
@@ -89,16 +93,19 @@
       "verified": "2026-12-05",
       "dispatchable": true,
       "usedHere": false,
-      "caveats": []
+      "caveats": [],
+      "capabilities": [
+        "tail"
+      ]
     },
     {
       "agent": "pi",
       "enabled": true,
       "lane": "tests & CI",
-      "model": "azure/gpt-6.1-sol",
+      "model": "azure/gpt-6-astra",
       "effort": null,
       "fallbackModels": [],
-      "flags": "--model azure/gpt-6.1-sol",
+      "flags": "--model azure/gpt-6-astra",
       "ready": true,
       "verified": null,
       "dispatchable": true,
@@ -109,15 +116,15 @@
         "openrouter"
       ],
       "providerModels": {
-        "azure-foundry": "grok-4.7",
+        "azure-foundry": "gpt-6-astra",
         "openrouter": "upstage/solar-mini-4-5"
       },
       "note": "2026-12-10: pi switched to azure gpt-6.1-sol (operator); one-line probe answered. Earlier: azure gpt-6-astra.",
-      "verifiedAt": "2026-12-10T12:22:42Z",
       "capabilities": [
         "core",
         "tests"
-      ]
+      ],
+      "verifiedAt": "2026-12-11T07:31:24.957Z"
     },
     {
       "agent": "opencode",
@@ -135,8 +142,12 @@
       "ready": true,
       "verified": "2026-12-05",
       "dispatchable": true,
-      "usedHere": false,
-      "caveats": []
+      "usedHere": true,
+      "caveats": [],
+      "capabilities": [
+        "api"
+      ],
+      "verifiedAt": "2026-12-11T07:28:31.516Z"
     },
     {
       "agent": "codebuddy",
@@ -153,7 +164,8 @@
       "caveats": [],
       "capabilities": [
         "review"
-      ]
+      ],
+      "verifiedAt": "2026-12-11T07:28:34.425Z"
     },
     {
       "agent": "copilot",
@@ -162,17 +174,17 @@
       "model": "mai-code-2",
       "effort": null,
       "fallbackModels": [],
-      "flags": "--model mai-code-2",
+      "flags": "",
       "ready": true,
-      "verified": "2026-12-10",
+      "verified": null,
       "dispatchable": true,
       "usedHere": false,
       "caveats": [],
       "capabilities": [
         "core"
       ],
-      "verifiedAt": "2026-12-10T13:55:34Z",
-      "note": "2026-12-10: operator: fusion is copilot's task router; pin mai-code-2 for a specific model. Headless probe `copilot -s -p ... --yolo --model mai-code-2` answered ok; the fusion probe did not answer within 120 s, so fusion stays unverified."
+      "note": "2026-12-10: operator: fusion is copilot's task router; pin mai-code-2 for a specific model. Headless probe `copilot -s -p ... --yolo --model mai-code-2` answered ok; the fusion probe did not answer within 120 s, so fusion stays unverified.",
+      "verifiedAt": "2026-12-11T11:17:23.148Z"
     },
     {
       "agent": "omp",
@@ -185,7 +197,7 @@
       "ready": true,
       "verified": "2026-12-10",
       "dispatchable": true,
-      "usedHere": false,
+      "usedHere": true,
       "caveats": [],
       "capabilities": [
         "core"
@@ -196,35 +208,35 @@
     {
       "agent": "kilocode",
       "enabled": true,
-      "lane": "review & tests",
+      "lane": "unassigned",
       "model": "azfoundry/gpt-6-astra",
       "effort": null,
       "fallbackModels": [],
-      "flags": "--model azfoundry/gpt-6-astra",
+      "flags": "",
       "ready": true,
-      "verified": "2026-12-09",
+      "verified": null,
       "dispatchable": true,
-      "usedHere": false,
+      "usedHere": true,
       "caveats": [],
       "capabilities": [
         "core",
         "review",
         "tests"
       ],
-      "verifiedAt": "2026-12-08T17:15:00Z",
-      "note": "2026-12-09: operator request; one-line probe answered via custom azfoundry provider in ~/.config/kilo/kilo.jsonc. No real task yet."
+      "note": "2026-12-09: operator request; one-line probe answered via custom azfoundry provider in ~/.config/kilo/kilo.jsonc. No real task yet.",
+      "verifiedAt": "2026-12-11T09:44:34.260Z"
     },
     {
       "agent": "goose",
       "enabled": true,
       "lane": "core implementation",
-      "model": "gpt-6-luna",
+      "model": "gpt-5.6-terra",
       "effort": null,
       "fallbackModels": [],
       "flags": "",
       "ready": true,
       "verified": "2026-12-08",
-      "verifiedAt": "2026-12-08T16:45:00Z",
+      "verifiedAt": "2026-12-11T09:40:33.769Z",
       "dispatchable": true,
       "usedHere": false,
       "caveats": [],
@@ -267,7 +279,8 @@
       "capabilities": [
         "core"
       ],
-      "note": "2026-12-10: added by operator request (core lane for oa2m-arch S1); not yet verified, run lane --reverify after first use."
+      "note": "2026-12-10: added by operator request (core lane for oa2m-arch S1); not yet verified, run lane --reverify after first use.",
+      "verifiedAt": "2026-12-11T07:28:37.374Z"
     },
     {
       "agent": "cline",
@@ -285,7 +298,8 @@
       "capabilities": [
         "core"
       ],
-      "note": "2026-12-10: added by operator request (core lane for oa2m-arch S1); not yet verified, run lane --reverify after first use."
+      "note": "2026-12-10: added by operator request (core lane for oa2m-arch S1); not yet verified, run lane --reverify after first use.",
+      "verifiedAt": "2026-12-11T07:28:43.447Z"
     },
     {
       "agent": "muse",
@@ -307,6 +321,29 @@
         "ui"
       ],
       "note": "2026-12-10: added by operator request for UI work (oa2m-arch S2). Headless probe `muse exec ... --model muse-spark-1.3` answered ok in 88 s."
+    },
+    {
+      "agent": "aider",
+      "enabled": true,
+      "lane": "UI & frontend",
+      "model": "azure/gpt-5.5",
+      "effort": null,
+      "fallbackModels": [],
+      "flags": "",
+      "ready": true,
+      "verified": "2026-12-11",
+      "dispatchable": true,
+      "usedHere": false,
+      "caveats": [
+        "non-agentic editor: cannot run cargo; orchestrator verifies",
+        "model and Azure endpoint come from ~/.aider.conf.yml"
+      ],
+      "capabilities": [
+        "ui",
+        "core"
+      ],
+      "note": "2026-12-11: added by operator request (S4b-2). Merged work in agent2mind today (ql-perf-coord-index, ql-perf-assess-readonly).",
+      "verifiedAt": "2026-12-10T21:27:06.984Z"
     }
   ],
   "stack": "other"
