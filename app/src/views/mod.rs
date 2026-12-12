@@ -3,6 +3,7 @@ pub mod assessments;
 pub mod coordination;
 pub mod dashboard;
 pub mod fleet;
+pub mod geo;
 pub mod live;
 pub mod plans;
 pub mod projects;
@@ -93,6 +94,7 @@ enum View {
     Projects,
     Tooling,
     Architecture,
+    Geo,
     Runs,
     Plans,
     Assessments,
@@ -185,6 +187,7 @@ pub struct Shell {
     dashboard: Entity<dashboard::DashboardView>,
     providers: Entity<providers::ProvidersView>,
     architecture: Entity<architecture::ArchitectureView>,
+    geo: Entity<geo::GeoView>,
     projects: Entity<projects::ProjectsView>,
     tooling: Entity<tooling::ToolingView>,
     settings: Entity<settings::SettingsView>,
@@ -239,6 +242,9 @@ impl Shell {
             dashboard: cx.new(|cx| dashboard::DashboardView::new(&state, window, cx)),
             providers: cx.new(|cx| providers::ProvidersView::new(&state, window, cx)),
             architecture: cx.new(|cx| architecture::ArchitectureView::new(&state, window, cx)),
+            geo: cx.new(|cx| {
+                geo::GeoView::new(crate::geo_model::feed_path_from_env(), window, cx)
+            }),
             projects: cx.new(|cx| projects::ProjectsView::new(&state, window, cx)),
             tooling: cx.new(|cx| tooling::ToolingView::new(&state, window, cx)),
             settings: cx.new(|cx| settings::SettingsView::new(&state, window, cx)),
@@ -323,6 +329,7 @@ impl Render for Shell {
                 "Architecture",
                 IconName::Network,
             ),
+            (View::Geo, "nav-geo", "Geo map", IconName::Map),
         ]
         .map(|(view, id, label, icon)| {
             NavigationEntry::Item(Box::new(self.navigation_item(view, id, label, icon, cx)))
@@ -361,6 +368,7 @@ impl Render for Shell {
             View::Projects => self.projects.clone().into_any_element(),
             View::Tooling => self.tooling.clone().into_any_element(),
             View::Architecture => self.architecture.clone().into_any_element(),
+            View::Geo => self.geo.clone().into_any_element(),
             View::Settings => self.settings.clone().into_any_element(),
             View::Runs => div()
                 .id("view-runs")

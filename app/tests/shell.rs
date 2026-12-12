@@ -1,3 +1,5 @@
+#[path = "../src/geo_model.rs"]
+mod geo_model;
 #[path = "../src/sample.rs"]
 mod sample;
 #[path = "../src/state.rs"]
@@ -79,6 +81,7 @@ fn sidebar_switches_views(cx: &mut TestAppContext) {
             "nav-projects",
             "nav-tooling",
             "nav-architecture",
+            "nav-geo",
             "nav-runs",
             "nav-plans",
             "nav-assessments",
@@ -97,6 +100,7 @@ fn sidebar_switches_views(cx: &mut TestAppContext) {
             "projects",
             "tooling",
             "architecture",
+            "geo",
             "runs",
             "plans",
             "assessments",

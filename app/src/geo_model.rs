@@ -1,5 +1,4 @@
 //! GPUI-free scene model for the flat geo map.
-#![allow(dead_code)] // the Geo view removes this once it paints the scene.
 
 use std::path::{Path, PathBuf};
 
