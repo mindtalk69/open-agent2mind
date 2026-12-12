@@ -4,7 +4,7 @@
 
 **Goal:** A Tauri 2 desktop app that asks for an agent2mind server URL + token, checks them, then shows the server's own web dashboard.
 
-**Architecture:** New `tauri/` crate, outside the root Cargo workspace (own `Cargo.lock`, own CI jobs) so the gpui CI keeps passing without webkit. Pure connect logic lives in a library module with tests; a tiny bundled page and two Tauri commands wire it to the window. The dashboard is loaded from the server (same origin), never copied.
+**Architecture:** Pure connect and storage logic lives in a new workspace crate `crates/a2m-connect` with no Tauri dependency, so it builds and tests anywhere (no webkit needed) and can serve the later Orca/VS Code hosts. A new `tauri/` crate, outside the root workspace (own `Cargo.lock`, own CI jobs), wires it to the window with a tiny bundled page and three commands. The dashboard is loaded from the server (same origin), never copied.
 
 **Tech Stack:** Rust 2024, Tauri 2 (look up exact config/API in Context7 before writing: `navigate`, capabilities, menu), `reqwest` (rustls), `keyring`, plain HTML/JS for the connect page.
 
@@ -16,7 +16,7 @@
 - The remote dashboard page gets no Tauri IPC: capability applies to the local connect page only.
 - Token is never logged and never written to a plain file on Windows; stored via `keyring` (service `open-agent2mind`, user `server-token`). Server URL is stored in the OS config dir as `server.json`.
 - Server contract (agent2mind `src/server.mjs` ~l.560-580): `GET /?token=T` returns 302 (+cookie) when T is right, 200 when the server has no token and is loopback, 401 when T is wrong or missing, 403 `host not allowed` when no token is set and the host is not allowed.
-- Dev on Linux needs `libwebkit2gtk-4.1-dev` (install on the build box; not installed today).
+- Dev on Linux needs `libwebkit2gtk-4.1-dev` for the `tauri/` crate only (not installed on this box today; needs sudo). Tasks 1-3 do not need it.
 
 ## Review Focus
 
@@ -31,23 +31,23 @@
 ### Task 1: Scaffold the crate (orchestrator, foundation)
 
 **Files:**
-- Create: `tauri/Cargo.toml`, `tauri/build.rs`, `tauri/tauri.conf.json`, `tauri/capabilities/connect.json`, `tauri/src/main.rs`, `tauri/src/lib.rs`, `tauri/ui/index.html` (placeholder)
-- Modify: `Cargo.toml` (add `exclude = ["tauri"]`), `.gitignore` (`tauri/target`, `tauri/gen`)
+- Create: `crates/a2m-connect/Cargo.toml`, `crates/a2m-connect/src/lib.rs` (declares `pub mod connect; pub mod store;`, both empty stubs), `tauri/Cargo.toml` (depends on `a2m-connect = { path = "../crates/a2m-connect" }`), `tauri/build.rs`, `tauri/tauri.conf.json`, `tauri/capabilities/connect.json`, `tauri/src/main.rs`, `tauri/src/lib.rs`, `tauri/ui/index.html` (placeholder)
+- Modify: `Cargo.toml` (add `a2m-connect` to `members`, add `exclude = ["tauri"]`), `.gitignore` (`tauri/target`, `tauri/gen`)
 
 **Interfaces:**
-- Produces: library crate `oa2m_shell` (`tauri/src/lib.rs`) with `pub mod connect;` and `pub fn run()`; `main.rs` calls `oa2m_shell::run()`. Window label `main`, initial URL the bundled `ui/index.html`.
+- Produces: workspace crate `a2m-connect` (lib name `a2m_connect`); library crate `oa2m_shell` (`tauri/src/lib.rs`) with `pub fn run()`; `main.rs` calls `oa2m_shell::run()`. Window label `main`, initial URL the bundled `ui/index.html`.
 
 - [ ] **Step 1:** Generate the Tauri 2 skeleton per Context7 docs; app identifier `dev.open-agent2mind.shell`, product name `open-agent2mind`.
-- [ ] **Step 2:** `cd tauri && cargo build` succeeds; `cargo test` runs 0 tests.
+- [ ] **Step 2:** `cargo test -p a2m-connect` runs 0 tests and passes (no webkit needed). `cd tauri && cargo build` succeeds on a machine with webkit2gtk-4.1.
 - [ ] **Step 3:** `cargo build --workspace` at repo root still succeeds without webkit.
 - [ ] **Step 4:** Commit `tauri: scaffold shell crate`.
 
 ### Task 2: Connect logic (lane core: codex)
 
 **Files:**
-- Create: `tauri/src/connect.rs`, `tauri/tests/connect.rs`
-- Modify: `tauri/src/lib.rs` (only `pub mod connect;` already present), `tauri/Cargo.toml` (add `reqwest`, `url`, `thiserror`, `tokio`; dev: `wiremock` or a `tokio` TCP stub)
-- Files: `tauri/src/connect.rs`, `tauri/tests/connect.rs`, `tauri/Cargo.toml`
+- Create: `crates/a2m-connect/src/connect.rs` (stub exists), `crates/a2m-connect/tests/connect.rs`
+- Modify: `crates/a2m-connect/Cargo.toml` (add `reqwest` with rustls, `url`, `thiserror`, `tokio`; dev: a `tokio` TCP stub, no extra mock crate)
+- Files: `crates/a2m-connect/src/connect.rs`, `crates/a2m-connect/tests/connect.rs`, `crates/a2m-connect/Cargo.toml`
 
 **Interfaces:**
 - Produces:
@@ -56,17 +56,17 @@
   - `pub async fn probe(server: &url::Url, token: &str) -> Result<(), ConnectError>` (GET `/?token=`, no redirect following, 5 s timeout)
   - `pub enum ConnectError { InvalidUrl, Unreachable(String), BadToken, HostNotAllowed }` (`thiserror`, `Display` is the user-facing message)
 
-- [ ] **Step 1: Write failing tests** in `tauri/tests/connect.rs`: `normalize_adds_http_scheme` (`"mlk-server:3000"` -> `http://mlk-server:3000/`), `normalize_drops_path_query_and_trailing_slash` (`"https://h/x/?token=a"` -> `https://h/`), `normalize_rejects_garbage` (`""`, `"http://"` -> `InvalidUrl`), `launch_url_omits_empty_token`, `launch_url_encodes_token` (`"a b&c"`), and `probe_*` against a local stub server: `probe_ok_on_302`, `probe_ok_on_200`, `probe_bad_token_on_401`, `probe_host_not_allowed_on_403`, `probe_unreachable_when_closed`.
-- [ ] **Step 2:** `cd tauri && cargo test --test connect` -> fails to compile (functions missing).
+- [ ] **Step 1: Write failing tests** in `crates/a2m-connect/tests/connect.rs`: `normalize_adds_http_scheme` (`"mlk-server:3000"` -> `http://mlk-server:3000/`), `normalize_drops_path_query_and_trailing_slash` (`"https://h/x/?token=a"` -> `https://h/`), `normalize_rejects_garbage` (`""`, `"http://"` -> `InvalidUrl`), `launch_url_omits_empty_token`, `launch_url_encodes_token` (`"a b&c"`), and `probe_*` against a local stub server: `probe_ok_on_302`, `probe_ok_on_200`, `probe_bad_token_on_401`, `probe_host_not_allowed_on_403`, `probe_unreachable_when_closed`.
+- [ ] **Step 2:** `cargo test -p a2m-connect --test connect` -> fails to compile (functions missing).
 - [ ] **Step 3:** Implement the four items above in `connect.rs`. Use `reqwest` with `redirect::Policy::none()`.
-- [ ] **Step 4:** `cargo test --test connect` -> all pass; `cargo clippy -- -D warnings` clean.
+- [ ] **Step 4:** `cargo test -p a2m-connect --test connect` -> all pass; `cargo clippy -p a2m-connect --all-targets -- -D warnings` clean.
 - [ ] **Step 5:** Commit `tauri: connect logic with probe`.
 
 ### Task 3: Saved settings (lane core: goose or codex, after Task 2)
 
 **Files:**
-- Create: `tauri/src/store.rs`, `tauri/tests/store.rs`
-- Files: `tauri/src/store.rs`, `tauri/tests/store.rs`, `tauri/src/lib.rs` (add `pub mod store;`), `tauri/Cargo.toml` (`keyring`, `dirs`)
+- Create: `crates/a2m-connect/src/store.rs` (stub exists), `crates/a2m-connect/tests/store.rs`
+- Files: `crates/a2m-connect/src/store.rs`, `crates/a2m-connect/tests/store.rs`, `crates/a2m-connect/Cargo.toml` (`keyring`, `dirs`, `serde`, `serde_json`)
 
 **Interfaces:**
 - Consumes: `connect::normalize_server_url`.
@@ -75,8 +75,8 @@
   - `pub trait SecretStore { fn get(&self) -> Option<String>; fn set(&self, token: &str) -> Result<(), String>; fn clear(&self); }`, with `KeyringStore` (real) and `MemStore` (tests)
   - `pub fn load(dir: &Path, secrets: &dyn SecretStore) -> Option<Saved>`; `pub fn save(dir: &Path, secrets: &dyn SecretStore, s: &Saved) -> Result<(), String>`; `pub fn forget(dir: &Path, secrets: &dyn SecretStore)`
 
-- [ ] **Step 1: Failing tests** in `tauri/tests/store.rs` using a temp dir + `MemStore`: `save_then_load_round_trips`, `load_returns_none_when_nothing_saved`, `load_ignores_corrupt_server_json`, `server_json_never_contains_token`, `forget_clears_both`.
-- [ ] **Step 2:** `cargo test --test store` -> compile failure.
+- [ ] **Step 1: Failing tests** in `crates/a2m-connect/tests/store.rs` using a temp dir + `MemStore`: `save_then_load_round_trips`, `load_returns_none_when_nothing_saved`, `load_ignores_corrupt_server_json`, `server_json_never_contains_token`, `forget_clears_both`.
+- [ ] **Step 2:** `cargo test -p a2m-connect --test store` -> compile failure.
 - [ ] **Step 3:** Implement; `server.json` holds only `{"server": "<origin>"}`.
 - [ ] **Step 4:** tests pass, clippy clean.
 - [ ] **Step 5:** Commit `tauri: saved server and token store`.
@@ -89,7 +89,7 @@
 - Files: `tauri/src/lib.rs`, `tauri/ui/index.html`, `tauri/ui/connect.js`, `tauri/ui/connect.css`
 
 **Interfaces:**
-- Consumes: `connect::{normalize_server_url, probe, launch_url, ConnectError}`, `store::{load, save, forget, KeyringStore, Saved}`.
+- Consumes: `a2m_connect::connect::{normalize_server_url, probe, launch_url, ConnectError}`, `a2m_connect::store::{load, save, forget, KeyringStore, Saved}`.
 - Produces Tauri commands (local page only): `saved_server() -> Option<String>` (server origin, no token), `connect(server: String, token: String, remember: bool) -> Result<(), String>` (probe, optionally save, then navigate window `main` to `launch_url`; `Err` is the `ConnectError` message), `forget_saved()`.
 - Menu: `Server > Change server` navigates `main` back to the bundled page; `Server > Forget saved token` calls `forget_saved`.
 
@@ -125,4 +125,4 @@
 
 ## Order and lanes
 
-Task 1 (me) -> Task 2 (codex) -> Task 3 (codex/goose) -> Task 4 (agy). Task 5 (pi) runs once Task 1 lands. Task 6 first, before dispatching. Review of each branch by `codebuddy`/`kimi` per the orchestration policy; `gate-push` before every push.
+Task 1 (me) -> Task 2 (codex) -> Task 3 (codex/goose) -> Task 4 (agy, needs webkit installed). Task 5 (pi) runs once Task 1 lands. Task 6 first, before dispatching. Review of each branch by `codebuddy`/`kimi` per the orchestration policy; `gate-push` before every push.
