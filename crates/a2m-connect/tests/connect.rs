@@ -147,3 +147,60 @@ async fn probe_sends_token_in_query() {
     assert_eq!(probe(&url, "sekret").await, Ok(()));
     assert_eq!(task.await.unwrap(), "GET /?token=sekret HTTP/1.1");
 }
+
+#[test]
+fn normalize_strips_userinfo() {
+    let url = normalize_server_url("http://user:pass@h:3000/x")
+        .unwrap()
+        .to_string();
+    assert_eq!(url, "http://h:3000/");
+    assert!(!url.contains("user"));
+    assert!(!url.contains("pass"));
+}
+
+#[test]
+fn normalize_accepts_ipv6_host() {
+    assert_eq!(
+        normalize_server_url("http://[::1]:3000").unwrap().as_str(),
+        "http://[::1]:3000/"
+    );
+}
+
+#[test]
+fn normalize_adds_scheme_to_ipv6_host() {
+    assert_eq!(
+        normalize_server_url("[::1]:3000").unwrap().as_str(),
+        "http://[::1]:3000/"
+    );
+}
+
+#[test]
+fn normalize_lowercases_scheme_and_host() {
+    assert_eq!(
+        normalize_server_url("HTTP://MLK-Server:3000")
+            .unwrap()
+            .as_str(),
+        "http://mlk-server:3000/"
+    );
+}
+
+#[test]
+fn normalize_keeps_default_port_off() {
+    assert_eq!(
+        normalize_server_url("https://h:443").unwrap().as_str(),
+        "https://h/"
+    );
+}
+
+#[test]
+fn launch_url_replaces_existing_query() {
+    let mut server = Url::parse("http://h/").unwrap();
+    server.set_query(Some("a=1"));
+    assert_eq!(
+        launch_url(&server, "t")
+            .query_pairs()
+            .into_owned()
+            .collect::<Vec<_>>(),
+        vec![("token".to_owned(), "t".to_owned())]
+    );
+}
