@@ -9,6 +9,9 @@ integration test `app/tests/arch_motion.rs`; module declaration as in `app/src/m
 `#![allow(dead_code)] // the Geo view removes this once it paints the frame.` at the top of the new module. Input comes from
 `app/src/geo_model.rs` (`GeoScene`, `SceneArc`, `ScenePin`, `PinKind`); read it first. Do not change it.
 
+> You are the WORKER for this task. The orchestrator already ran the assessment (Hermes eligibility, JEV accept) and dispatched you. The
+> orchestration policy in AGENTS.md and CLAUDE.md is addressed to the orchestrator, not to you: do not look for JEV or Hermes tools, just implement the task below in this worktree and commit.
+
 ## What to build
 
 `app/src/geo_motion.rs` (a `//!` doc, then):
