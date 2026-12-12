@@ -102,10 +102,10 @@
       "agent": "pi",
       "enabled": true,
       "lane": "tests & CI",
-      "model": "azure/gpt-6-astra",
+      "model": "azure/grok-4.7",
       "effort": null,
       "fallbackModels": [],
-      "flags": "--model azure/gpt-6-astra",
+      "flags": "--model azure/grok-4.7",
       "ready": true,
       "verified": null,
       "dispatchable": true,
@@ -116,7 +116,7 @@
         "openrouter"
       ],
       "providerModels": {
-        "azure-foundry": "gpt-6-astra",
+        "azure-foundry": "grok-4.7",
         "openrouter": "upstage/solar-mini-4-5"
       },
       "note": "2026-12-10: pi switched to azure gpt-6.1-sol (operator); one-line probe answered. Earlier: azure gpt-6-astra.",
@@ -124,7 +124,8 @@
         "core",
         "tests"
       ],
-      "verifiedAt": "2026-12-11T07:31:24.957Z"
+      "verifiedBy": "probe 2026-12-12T18:24:13.283Z",
+      "verifiedAt": "2026-12-12T18:24:13.283Z"
     },
     {
       "agent": "opencode",
