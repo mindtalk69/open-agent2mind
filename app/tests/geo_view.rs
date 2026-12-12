@@ -156,6 +156,43 @@ fn a_ready_feed_shows_the_summary_and_the_map(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_ready_feed_with_arcs_keeps_a_frame_timer_running(cx: &mut TestAppContext) {
+    let path = temp_path("timer");
+    std::fs::write(&path, SAMPLE).expect("write sample");
+    let (handle, view) = open_geo(cx, Some(path.clone()));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert!(view.read_with(cx, |view, _| view.is_animating()));
+    std::fs::remove_file(path).expect("remove sample");
+}
+
+#[gpui_kit::test]
+fn reduced_motion_stops_the_timer(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let path = temp_path("reduced-motion");
+    std::fs::write(&path, SAMPLE).expect("write sample");
+    let (handle, view) = open_geo(cx, Some(path.clone()));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert!(!view.read_with(cx, |view, _| view.is_animating()));
+    std::fs::remove_file(path).expect("remove sample");
+}
+
+#[gpui_kit::test]
+fn an_idle_map_without_arcs_does_not_tick(cx: &mut TestAppContext) {
+    let (handle, view) = open_geo(cx, None);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert!(!view.read_with(cx, |view, _| view.is_animating()));
+}
+
+#[gpui_kit::test]
 fn unresolved_lanes_are_listed_with_their_hint(cx: &mut TestAppContext) {
     let path = temp_path("unresolved");
     std::fs::write(&path, SAMPLE).expect("write sample");
