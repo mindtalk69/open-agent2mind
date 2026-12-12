@@ -12,6 +12,7 @@ var tokenInput = document.getElementById("token");
 var rememberInput = document.getElementById("remember");
 var button = document.getElementById("connect-button");
 var errorLine = document.getElementById("error");
+var userInteracted = false;
 
 function showError(message) {
   errorLine.textContent = message || "";
@@ -23,6 +24,7 @@ function setBusy(busy) {
 }
 
 async function doConnect() {
+  if (button.disabled) return;
   setBusy(true);
   showError("");
   try {
@@ -43,7 +45,12 @@ async function doConnect() {
 
 form.addEventListener("submit", function (event) {
   event.preventDefault();
+  userInteracted = true;
   doConnect();
+});
+
+form.addEventListener("input", function () {
+  userInteracted = true;
 });
 
 window.addEventListener("DOMContentLoaded", async function () {
@@ -51,15 +58,19 @@ window.addEventListener("DOMContentLoaded", async function () {
   try {
     saved = await invoke("saved_server");
   } catch (error) {
-    saved = null;
+    if (!userInteracted) {
+      showError(typeof error === "string" ? error : String(error));
+    }
   }
+  // A slow keychain lookup must not replace edits or start a second connection.
+  if (userInteracted) return;
   if (typeof saved === "string" && saved !== "") {
     serverInput.value = saved;
   }
   var params = new URLSearchParams(window.location.search);
   // Auto-connect only when launched without ?manual=1. The token stays in
   // the OS keychain: an empty token tells the Rust command to use the saved one.
-  if (typeof saved === "string" && saved !== "" && !params.has("manual")) {
-    doConnect();
+  if (typeof saved === "string" && saved !== "" && !params.getAll("manual").includes("1")) {
+    await doConnect();
   }
 });
