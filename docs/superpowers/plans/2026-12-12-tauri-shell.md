@@ -126,3 +126,14 @@
 ## Order and lanes
 
 Task 1 (me) -> Task 2 (codex) -> Task 3 (codex/goose) -> Task 4 (agy, needs webkit installed). Task 5 (pi) runs once Task 1 lands. Task 6 first, before dispatching. Review of each branch by `codebuddy`/`kimi` per the orchestration policy; `gate-push` before every push.
+
+### Task 8: Remove the gpui app (orchestrator, after Task 7 passes; operator-approved 2026-12-12)
+
+**Files:**
+- Delete: `app/`
+- Modify: `Cargo.toml` (drop `app` from `members`; drop the `[profile.dev.package.gpui-pre|gpui-component|gpui-kit|taffy]` blocks), `Cargo.lock`, `.github/workflows/ci.yml` (drop GPUI apt packages and the lavapipe/Vulkan steps)
+
+- [ ] **Step 1:** Confirm Task 7 passed (Tauri app shows every dashboard tab on Windows).
+- [ ] **Step 2:** Apply the deletions; `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings` pass; `grep -rn gpui Cargo.toml crates .github` finds nothing.
+- [ ] **Step 3:** `cargo clean` to free `target/` (about 5.6 GB today).
+- [ ] **Step 4:** Commit `remove frozen gpui app` and note it in MAP.md and the `tauri-shell-direction` memory. Git history keeps the code.
