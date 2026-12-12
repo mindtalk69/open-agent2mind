@@ -3,5 +3,5 @@
   "identifier": "connect",
   "description": "The bundled connect page only. The remote dashboard gets no IPC: no `remote` entry here, on purpose.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "allow-connect", "allow-forget-saved", "allow-saved-server"]
 }

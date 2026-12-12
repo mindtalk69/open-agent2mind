@@ -2444,6 +2444,7 @@ dependencies = [
  "a2m-connect",
  "tauri",
  "tauri-build",
+ "url",
 ]
 
 [[package]]
