@@ -1,0 +1,351 @@
+//! A Tauri-free, key-authenticated SSH forward to the server's loopback interface.
+
+use std::{
+    io::{self, BufRead, BufReader, Read},
+    net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
+    path::PathBuf,
+    process::{Child, Command, Stdio},
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
+};
+
+#[derive(Debug, Clone)]
+pub struct TunnelConfig {
+    pub host: String,
+    pub user: String,
+    pub key_path: Option<PathBuf>,
+    pub remote_port: u16,
+    pub ssh_port: u16,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum TunnelError {
+    #[error("Invalid SSH tunnel configuration: {0}")]
+    Invalid(String),
+    #[error("Cannot start SSH tunnel: {0}")]
+    Spawn(#[from] io::Error),
+    #[error("SSH exited: {0}")]
+    SshExited(String),
+    #[error("SSH tunnel did not become ready within 10 seconds")]
+    Timeout,
+}
+
+/// Reject destinations and identity paths that could be interpreted as SSH options.
+pub fn validate(cfg: &TunnelConfig) -> Result<(), TunnelError> {
+    if cfg.host.is_empty()
+        || cfg.host.starts_with('-')
+        || !cfg
+            .host
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'))
+    {
+        return Err(TunnelError::Invalid("Invalid host".to_owned()));
+    }
+    if cfg.user.is_empty()
+        || cfg.user.starts_with('-')
+        || !cfg
+            .user
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+    {
+        return Err(TunnelError::Invalid("Invalid user".to_owned()));
+    }
+    if cfg.remote_port == 0 || cfg.ssh_port == 0 {
+        return Err(TunnelError::Invalid("Ports must be nonzero".to_owned()));
+    }
+    if let Some(key) = &cfg.key_path {
+        // ssh_args returns strings, so do not silently change a non-UTF-8 identity path.
+        let key = key
+            .to_str()
+            .ok_or_else(|| TunnelError::Invalid("Key path must be valid UTF-8".to_owned()))?;
+        if key.starts_with('-') {
+            return Err(TunnelError::Invalid("Invalid key path".to_owned()));
+        }
+    }
+    Ok(())
+}
+
+/// Build SSH arguments with the validated destination last.
+///
+/// # Panics
+/// Panics if `cfg` fails [`validate`]. [`start`] returns that error instead.
+pub fn ssh_args(cfg: &TunnelConfig, local_port: u16) -> Vec<String> {
+    assert!(validate(cfg).is_ok(), "Invalid SSH tunnel configuration");
+    let mut args: Vec<String> = [
+        "-N",
+        "-T",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ExitOnForwardFailure=yes",
+        "-o",
+        "ServerAliveInterval=15",
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+        "-p",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    args.push(cfg.ssh_port.to_string());
+    if let Some(key) = &cfg.key_path {
+        args.push("-i".to_owned());
+        args.push(key.to_str().expect("validated key path").to_owned());
+    }
+    args.push("-L".to_owned());
+    args.push(format!(
+        "127.0.0.1:{local_port}:127.0.0.1:{}",
+        cfg.remote_port
+    ));
+    args.push(format!("{}@{}", cfg.user, cfg.host));
+    args
+}
+
+/// Owns the SSH process; dropping the handle stops and reaps it.
+#[derive(Debug)]
+pub struct Tunnel {
+    child: Child,
+    local_port: u16,
+}
+
+impl Tunnel {
+    pub fn local_port(&self) -> u16 {
+        self.local_port
+    }
+}
+
+impl Drop for Tunnel {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Start SSH and wait at most ten seconds for its local forwarding socket.
+pub fn start(cfg: &TunnelConfig) -> Result<Tunnel, TunnelError> {
+    validate(cfg)?;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let local_port = listener.local_addr()?.port();
+    // SSH must bind the port itself. ExitOnForwardFailure handles a competing bind.
+    drop(listener);
+
+    let child = Command::new("ssh")
+        .args(ssh_args(cfg, local_port))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // Establish ownership before any further fallible operation, including thread creation.
+    let mut tunnel = Tunnel { child, local_port };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let stderr = tunnel.child.stderr.take().expect("piped SSH stderr");
+    let (sender, receiver) = mpsc::sync_channel(1);
+    thread::Builder::new()
+        .name("ssh-stderr".to_owned())
+        .spawn(move || {
+            // Drain throughout the tunnel's lifetime, retaining only the final line.
+            let _ = sender.send(last_stderr_line(stderr));
+        })?;
+
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, local_port));
+    loop {
+        if tunnel.child.try_wait()?.is_some() {
+            // Bound the read too: a configured SSH helper could inherit the stderr pipe.
+            let line = receiver
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .unwrap_or_default();
+            return Err(TunnelError::SshExited(line));
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(TunnelError::Timeout);
+        }
+        if TcpStream::connect_timeout(&address, remaining.min(Duration::from_millis(50))).is_ok() {
+            // Recheck the child before accepting a socket that might have another owner.
+            if tunnel.child.try_wait()?.is_none() {
+                return Ok(tunnel);
+            }
+            continue;
+        }
+        thread::sleep(
+            Duration::from_millis(50).min(deadline.saturating_duration_since(Instant::now())),
+        );
+    }
+}
+
+fn last_stderr_line(stderr: impl Read) -> String {
+    let mut last = String::new();
+    for line in BufReader::new(stderr).split(b'\n') {
+        let Ok(line) = line else { break };
+        last = String::from_utf8_lossy(&line)
+            .trim_end_matches('\r')
+            .to_owned();
+    }
+    last
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config() -> TunnelConfig {
+        TunnelConfig {
+            host: "mlk-server.example.com".to_owned(),
+            user: "a2m.user_1-admin".to_owned(),
+            key_path: None,
+            remote_port: 3000,
+            ssh_port: 2222,
+        }
+    }
+
+    #[test]
+    fn validate_accepts_allowed_characters() {
+        assert!(validate(&config()).is_ok());
+        let mut cfg = config();
+        cfg.host = "127.0.0.1".to_owned();
+        cfg.key_path = Some(PathBuf::from("keys/my identity"));
+        assert!(validate(&cfg).is_ok());
+    }
+
+    #[test]
+    fn validate_rejects_invalid_hosts() {
+        for host in [
+            "", "bad host", "bad;host", "bad$host", "-host", "h\n", "h@x", "h/x", "h_x", "é",
+        ] {
+            let mut cfg = config();
+            cfg.host = host.to_owned();
+            assert!(
+                matches!(validate(&cfg), Err(TunnelError::Invalid(_))),
+                "{host:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_rejects_invalid_users() {
+        for user in [
+            "", "bad user", "bad;user", "bad$user", "-user", "u\n", "u@x", "u/x", "é",
+        ] {
+            let mut cfg = config();
+            cfg.user = user.to_owned();
+            assert!(
+                matches!(validate(&cfg), Err(TunnelError::Invalid(_))),
+                "{user:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_rejects_zero_ports() {
+        let mut cfg = config();
+        cfg.ssh_port = 0;
+        assert!(matches!(validate(&cfg), Err(TunnelError::Invalid(_))));
+        cfg.ssh_port = 22;
+        cfg.remote_port = 0;
+        assert!(matches!(validate(&cfg), Err(TunnelError::Invalid(_))));
+    }
+
+    #[test]
+    fn validate_rejects_key_paths_starting_with_dash() {
+        for key in ["-", "-identity", "--option"] {
+            let mut cfg = config();
+            cfg.key_path = Some(PathBuf::from(key));
+            assert!(matches!(validate(&cfg), Err(TunnelError::Invalid(_))));
+        }
+    }
+
+    #[test]
+    fn ssh_args_without_key() {
+        assert_eq!(
+            ssh_args(&config(), 49152),
+            vec![
+                "-N",
+                "-T",
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "ExitOnForwardFailure=yes",
+                "-o",
+                "ServerAliveInterval=15",
+                "-o",
+                "StrictHostKeyChecking=accept-new",
+                "-p",
+                "2222",
+                "-L",
+                "127.0.0.1:49152:127.0.0.1:3000",
+                "a2m.user_1-admin@mlk-server.example.com",
+            ]
+        );
+    }
+
+    #[test]
+    fn ssh_args_with_key() {
+        let mut cfg = config();
+        cfg.key_path = Some(PathBuf::from("keys/my identity"));
+        assert_eq!(
+            ssh_args(&cfg, 49152),
+            vec![
+                "-N",
+                "-T",
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "ExitOnForwardFailure=yes",
+                "-o",
+                "ServerAliveInterval=15",
+                "-o",
+                "StrictHostKeyChecking=accept-new",
+                "-p",
+                "2222",
+                "-i",
+                "keys/my identity",
+                "-L",
+                "127.0.0.1:49152:127.0.0.1:3000",
+                "a2m.user_1-admin@mlk-server.example.com",
+            ]
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "Invalid SSH tunnel configuration")]
+    fn ssh_args_requires_valid_configuration() {
+        let mut cfg = config();
+        cfg.host = "-option".to_owned();
+        ssh_args(&cfg, 49152);
+    }
+
+    #[test]
+    fn stderr_retains_last_line() {
+        assert_eq!(last_stderr_line(&b"first\nlast\n"[..]), "last");
+        assert_eq!(last_stderr_line(&b"first\r\nlast\r\n"[..]), "last");
+        assert_eq!(last_stderr_line(&b"unterminated"[..]), "unterminated");
+        assert_eq!(last_stderr_line(&b""[..]), "");
+        assert_eq!(last_stderr_line(&b"invalid \xff\nlast"[..]), "last");
+    }
+
+    #[test]
+    fn start_rejects_invalid_configuration() {
+        let mut cfg = config();
+        cfg.host = "-option".to_owned();
+        assert!(matches!(start(&cfg), Err(TunnelError::Invalid(_))));
+    }
+
+    #[test]
+    fn start_reports_missing_or_failing_ssh_promptly() {
+        // Reserve then release an unused loopback port: no SSH server is needed.
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let mut cfg = config();
+        cfg.host = "127.0.0.1".to_owned();
+        cfg.ssh_port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let started = Instant::now();
+        let result = start(&cfg);
+        assert!(started.elapsed() < Duration::from_secs(12));
+        match result {
+            Err(TunnelError::Spawn(_)) => {}
+            Err(TunnelError::SshExited(line)) => assert!(!line.is_empty()),
+            other => panic!("expected SSH spawn or exit error, got {other:?}"),
+        }
+    }
+}
