@@ -4,6 +4,35 @@ use a2m_connect::store::{MemStore, SERVER_FILE, Saved, SecretStore, forget, load
 use tempfile::tempdir;
 use url::Url;
 
+#[derive(Default)]
+struct FailingStore {
+    inner: MemStore,
+    fail_set: bool,
+    fail_clear: bool,
+}
+
+impl SecretStore for FailingStore {
+    fn get(&self) -> Option<String> {
+        self.inner.get()
+    }
+
+    fn set(&self, value: &str) -> Result<(), String> {
+        if self.fail_set {
+            Err("Could not save the token in the OS keychain".to_owned())
+        } else {
+            self.inner.set(value)
+        }
+    }
+
+    fn clear(&self) -> Result<(), String> {
+        if self.fail_clear {
+            Err("Could not remove the token from the OS keychain".to_owned())
+        } else {
+            self.inner.clear()
+        }
+    }
+}
+
 #[test]
 fn save_then_load_round_trips() {
     let dir = tempdir().unwrap();
@@ -113,7 +142,10 @@ fn empty_token_clears_the_secret() {
         token: "old-secret".to_owned(),
     };
     save(dir.path(), &secrets, &saved).unwrap();
-    assert_eq!(secrets.get().as_deref(), Some("old-secret"));
+    assert_eq!(
+        secrets.get().as_deref(),
+        Some(r#"{"server":"https://h","token":"old-secret"}"#)
+    );
 
     saved.token.clear();
     save(dir.path(), &secrets, &saved).unwrap();
@@ -132,7 +164,7 @@ fn forget_clears_both() {
     };
     save(dir.path(), &secrets, &saved).unwrap();
 
-    forget(dir.path(), &secrets);
+    forget(dir.path(), &secrets).unwrap();
 
     assert!(!dir.path().join(SERVER_FILE).exists());
     assert_eq!(secrets.get(), None);
@@ -144,10 +176,134 @@ fn forget_is_fine_when_nothing_saved() {
     let dir = tempdir().unwrap();
     let secrets = MemStore::default();
 
-    forget(dir.path(), &secrets);
+    forget(dir.path(), &secrets).unwrap();
     secrets.set("orphaned-secret").unwrap();
-    forget(&dir.path().join("missing"), &secrets);
+    forget(&dir.path().join("missing"), &secrets).unwrap();
 
     assert_eq!(secrets.get(), None);
     assert_eq!(load(dir.path(), &secrets), None);
+}
+
+#[test]
+fn token_for_other_server_is_not_returned() {
+    let dir = tempdir().unwrap();
+    let secrets = MemStore::default();
+    let saved = Saved {
+        server: Url::parse("https://a/").unwrap(),
+        token: "secret-a".to_owned(),
+    };
+    save(dir.path(), &secrets, &saved).unwrap();
+    fs::write(dir.path().join(SERVER_FILE), r#"{"server":"https://b"}"#).unwrap();
+
+    let loaded = load(dir.path(), &secrets).unwrap();
+    assert_eq!(loaded.server.as_str(), "https://b/");
+    assert_eq!(loaded.token, "");
+}
+
+#[test]
+fn legacy_plain_keychain_value_is_ignored() {
+    let dir = tempdir().unwrap();
+    let secrets = MemStore::default();
+    fs::write(dir.path().join(SERVER_FILE), r#"{"server":"https://h"}"#).unwrap();
+    secrets.set("legacy-secret").unwrap();
+
+    assert_eq!(load(dir.path(), &secrets).unwrap().token, "");
+}
+
+#[test]
+fn failed_set_keeps_previous_server_file() {
+    let dir = tempdir().unwrap();
+    let mut secrets = FailingStore::default();
+    let previous = Saved {
+        server: Url::parse("https://a/").unwrap(),
+        token: "secret-a".to_owned(),
+    };
+    save(dir.path(), &secrets, &previous).unwrap();
+    let before = fs::read(dir.path().join(SERVER_FILE)).unwrap();
+    secrets.fail_set = true;
+    let replacement = Saved {
+        server: Url::parse("https://b/").unwrap(),
+        token: "secret-b".to_owned(),
+    };
+
+    assert!(save(dir.path(), &secrets, &replacement).is_err());
+    assert_eq!(fs::read(dir.path().join(SERVER_FILE)).unwrap(), before);
+    assert_eq!(load(dir.path(), &secrets), Some(previous));
+}
+
+#[test]
+fn failed_clear_on_empty_token_keeps_previous_server_file() {
+    let dir = tempdir().unwrap();
+    let mut secrets = FailingStore::default();
+    let previous = Saved {
+        server: Url::parse("https://a/").unwrap(),
+        token: "secret-a".to_owned(),
+    };
+    save(dir.path(), &secrets, &previous).unwrap();
+    let before = fs::read(dir.path().join(SERVER_FILE)).unwrap();
+    secrets.fail_clear = true;
+    let replacement = Saved {
+        server: Url::parse("https://b/").unwrap(),
+        token: String::new(),
+    };
+
+    assert!(save(dir.path(), &secrets, &replacement).is_err());
+    assert_eq!(fs::read(dir.path().join(SERVER_FILE)).unwrap(), before);
+    assert_eq!(load(dir.path(), &secrets), Some(previous));
+}
+
+#[test]
+fn forget_reports_keychain_failure() {
+    let dir = tempdir().unwrap();
+    let mut secrets = FailingStore::default();
+    let saved = Saved {
+        server: Url::parse("https://a/").unwrap(),
+        token: "secret-a".to_owned(),
+    };
+    save(dir.path(), &secrets, &saved).unwrap();
+    secrets.fail_clear = true;
+
+    assert_eq!(
+        forget(dir.path(), &secrets),
+        Err("Could not remove the token from the OS keychain".to_owned())
+    );
+    assert_eq!(load(dir.path(), &secrets), Some(saved));
+}
+
+#[test]
+fn failed_server_file_write_does_not_return_replacement_token() {
+    let dir = tempdir().unwrap();
+    let secrets = MemStore::default();
+    let previous = Saved {
+        server: Url::parse("https://a/").unwrap(),
+        token: "secret-a".to_owned(),
+    };
+    save(dir.path(), &secrets, &previous).unwrap();
+    // A directory at the temporary file path forces the disk write to fail
+    // after the replacement secret has been stored successfully.
+    fs::create_dir(dir.path().join("server.json.tmp")).unwrap();
+    let replacement = Saved {
+        server: Url::parse("https://b/").unwrap(),
+        token: "secret-b".to_owned(),
+    };
+
+    assert!(save(dir.path(), &secrets, &replacement).is_err());
+    let loaded = load(dir.path(), &secrets).unwrap();
+    assert_eq!(loaded.server, previous.server);
+    assert_eq!(loaded.token, "");
+}
+
+#[test]
+fn malformed_bound_keychain_value_is_ignored() {
+    let dir = tempdir().unwrap();
+    let secrets = MemStore::default();
+    fs::write(dir.path().join(SERVER_FILE), r#"{"server":"https://h"}"#).unwrap();
+    for value in [
+        "{",
+        r#"{"token":"secret"}"#,
+        r#"{"server":"https://h","token":null}"#,
+    ] {
+        secrets.set(value).unwrap();
+        assert_eq!(load(dir.path(), &secrets).unwrap().token, "");
+    }
 }

@@ -16,6 +16,12 @@ pub enum ConnectError {
     HostNotAllowed,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProbeOutcome {
+    Authenticated,
+    Open,
+}
+
 /// Accept an HTTP(S) server address and retain only its scheme, host, and port.
 pub fn normalize_server_url(input: &str) -> Result<Url, ConnectError> {
     let input = input.trim();
@@ -23,7 +29,12 @@ pub fn normalize_server_url(input: &str) -> Result<Url, ConnectError> {
         return Err(ConnectError::InvalidUrl);
     }
 
-    let address = if input.contains("://") {
+    let has_scheme = input.split_once("://").is_some_and(|(scheme, _)| {
+        let mut bytes = scheme.bytes();
+        bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic())
+            && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'.' | b'-'))
+    });
+    let address = if has_scheme {
         input.to_owned()
     } else {
         format!("http://{input}")
@@ -56,7 +67,7 @@ pub fn launch_url(server: &Url, token: &str) -> Url {
 }
 
 /// Check the server's login response without following its redirect or exposing the token.
-pub async fn probe(server: &Url, token: &str) -> Result<(), ConnectError> {
+pub async fn probe(server: &Url, token: &str) -> Result<ProbeOutcome, ConnectError> {
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(5))
@@ -69,7 +80,8 @@ pub async fn probe(server: &Url, token: &str) -> Result<(), ConnectError> {
         .map_err(unreachable)?;
 
     match response.status().as_u16() {
-        200..=399 => Ok(()),
+        302 => Ok(ProbeOutcome::Authenticated),
+        200 => Ok(ProbeOutcome::Open),
         401 => Err(ConnectError::BadToken),
         403 => Err(ConnectError::HostNotAllowed),
         status => Err(ConnectError::Unreachable(format!("HTTP {status}"))),

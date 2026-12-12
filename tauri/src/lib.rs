@@ -1,7 +1,7 @@
 //! open-agent2mind desktop shell: a local connect page, then the agent2mind dashboard served by the server.
 
 use a2m_connect::{
-    connect::{ConnectError, launch_url, normalize_server_url, probe},
+    connect::{ConnectError, ProbeOutcome, launch_url, normalize_server_url, probe},
     store::{self, KeyringStore, Saved},
 };
 use tauri::{
@@ -30,8 +30,14 @@ fn saved_token_for(server: &url::Url, saved: Option<Saved>) -> String {
 
 fn forget_saved_inner() -> Result<(), String> {
     let dir = config_dir_or_err()?;
-    store::forget(&dir, &KeyringStore);
-    Ok(())
+    store::forget(&dir, &KeyringStore)
+}
+
+fn dashboard_url(server: &url::Url, token: &str, outcome: ProbeOutcome) -> url::Url {
+    match outcome {
+        ProbeOutcome::Authenticated => launch_url(server, token),
+        ProbeOutcome::Open => launch_url(server, ""),
+    }
 }
 
 /// The saved server URL only. The token stays in the OS keychain and is never exposed.
@@ -65,7 +71,7 @@ async fn connect(
     } else {
         token
     };
-    probe(&server_url, &effective_token)
+    let outcome = probe(&server_url, &effective_token)
         .await
         .map_err(|error| error.to_string())?;
     if let Some(dir) = dir {
@@ -75,15 +81,18 @@ async fn connect(
                 &KeyringStore,
                 &Saved {
                     server: server_url.clone(),
-                    token: effective_token.clone(),
+                    token: match outcome {
+                        ProbeOutcome::Authenticated => effective_token.clone(),
+                        ProbeOutcome::Open => String::new(),
+                    },
                 },
             )?;
         } else {
             // Without `remember` there must be nothing to auto-connect with next launch.
-            store::forget(&dir, &KeyringStore);
+            store::forget(&dir, &KeyringStore)?;
         }
     }
-    let url = launch_url(&server_url, &effective_token);
+    let url = dashboard_url(&server_url, &effective_token, outcome);
     let main = window.get_webview_window(MAIN_WINDOW).ok_or_else(|| {
         ConnectError::Unreachable("The main window is unavailable".to_owned()).to_string()
     })?;
@@ -168,6 +177,32 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_server_gets_no_token_in_url() {
+        let server = normalize_server_url("https://h:3443/path?token=old#fragment").unwrap();
+        let saved = Saved {
+            server: server.clone(),
+            token: "saved-secret".to_owned(),
+        };
+        for token in [
+            "supplied-secret".to_owned(),
+            saved_token_for(&server, Some(saved)),
+        ] {
+            let url = dashboard_url(&server, &token, ProbeOutcome::Open);
+            assert_eq!(url.as_str(), "https://h:3443/");
+            assert_eq!(url.query(), None);
+        }
+    }
+
+    #[test]
+    fn authenticated_server_gets_launch_url() {
+        let server = normalize_server_url("https://h:3443/").unwrap();
+        assert_eq!(
+            dashboard_url(&server, "a b&c", ProbeOutcome::Authenticated).as_str(),
+            "https://h:3443/?token=a+b%26c"
+        );
+    }
 
     #[test]
     fn saved_token_is_only_used_for_its_server() {
