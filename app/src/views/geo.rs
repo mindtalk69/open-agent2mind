@@ -2,11 +2,7 @@ use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
 use a2m_geo::FleetMap;
 use gpui_kit::base::{StyledExt, TestSupportExt, TestTextExt};
-use gpui_kit::component::{
-    ActiveTheme, Sizable,
-    button::{Button, ButtonVariants},
-    h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme, Disableable, Sizable, button::Button, h_flex, v_flex};
 use gpui_kit::{prelude::*, *};
 
 #[cfg(not(test))]
@@ -25,21 +21,22 @@ use geo_model::{GeoScene, PinKind, SceneRow, load_feed};
 enum Feed {
     NotConfigured,
     Failed(String),
-    Ready { feed: FleetMap, summary: GeoScene },
+    Ready {
+        feed: Box<FleetMap>,
+        summary: Box<GeoScene>,
+    },
 }
+
+type SceneCache = Rc<RefCell<Option<((u32, u32), GeoScene)>>>;
 
 pub struct GeoView {
     feed_path: Option<PathBuf>,
     feed: Feed,
-    scene_cache: Rc<RefCell<Option<((u32, u32), GeoScene)>>>,
+    scene_cache: SceneCache,
 }
 
 impl GeoView {
-    pub fn new(
-        feed_path: Option<PathBuf>,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(feed_path: Option<PathBuf>, _window: &mut Window, _cx: &mut Context<Self>) -> Self {
         Self {
             feed: Self::load(&feed_path),
             feed_path,
@@ -47,6 +44,13 @@ impl GeoView {
         }
     }
 
+    #[cfg_attr(
+        test,
+        allow(
+            dead_code,
+            reason = "Test crates build the view with an explicit path."
+        )
+    )]
     pub fn from_env(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::new(geo_model::feed_path_from_env(), window, cx)
     }
@@ -59,7 +63,10 @@ impl GeoView {
         match load_feed(path) {
             Ok(feed) => {
                 let summary = GeoScene::build(&feed, 1000.0, 500.0);
-                Feed::Ready { feed, summary }
+                Feed::Ready {
+                    feed: Box::new(feed),
+                    summary: Box::new(summary),
+                }
             }
             Err(message) => Feed::Failed(message),
         }
@@ -79,7 +86,7 @@ impl GeoView {
 
     fn ready_feed(&self) -> Option<FleetMap> {
         match &self.feed {
-            Feed::Ready { feed, .. } => Some(feed.clone()),
+            Feed::Ready { feed, .. } => Some((**feed).clone()),
             Feed::NotConfigured | Feed::Failed(_) => None,
         }
     }
@@ -122,7 +129,11 @@ impl GeoView {
             .justify_between()
             .gap_4()
             .opacity(if row.dimmed { 0.5 } else { 1.0 })
-            .child(div().font_medium().child(row.lane.clone().test_text(row.lane.clone())))
+            .child(
+                div()
+                    .font_medium()
+                    .child(row.lane.clone().test_text(row.lane.clone())),
+            )
             .child(
                 div()
                     .text_sm()
@@ -133,7 +144,7 @@ impl GeoView {
 }
 
 impl Render for GeoView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let scene = self.summary_scene().cloned();
         let feed = self.ready_feed();
         let scene_cache = self.scene_cache.clone();
@@ -233,7 +244,7 @@ impl Render for GeoView {
                                             {
                                                 let feed = feed.clone();
                                                 let scene_cache = scene_cache.clone();
-                                                move |_, bounds, window, _| {
+                                                move |_, bounds: Bounds<Pixels>, window: &mut Window, _: &mut App| {
                                                     window.paint_quad(fill(bounds, ocean));
 
                                                     let Some(feed) = &feed else {

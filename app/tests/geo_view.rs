@@ -1,9 +1,9 @@
-#[path = "../src/theme.rs"]
-mod theme;
 #[path = "../src/views/geo.rs"]
 mod geo;
+#[path = "../src/theme.rs"]
+mod theme;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui_kit::base::test_support::texts;
@@ -59,7 +59,7 @@ fn painted_texts(window: &gpui_kit::Window) -> Vec<String> {
         .collect()
 }
 
-fn summary_for(path: &PathBuf) -> String {
+fn summary_for(path: &Path) -> String {
     let feed = geo::geo_model::load_feed(path).expect("feed loads");
     let scene = geo::geo_model::GeoScene::build(&feed, 1200.0, 600.0);
     let mut summary = format!(

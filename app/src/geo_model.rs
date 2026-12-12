@@ -1,4 +1,8 @@
 //! GPUI-free scene model for the flat geo map.
+#![cfg_attr(
+    test,
+    allow(dead_code, reason = "Test crates include the whole model.")
+)]
 
 use std::path::{Path, PathBuf};
 
