@@ -9,6 +9,7 @@ mod arch_model;
 mod arch_motion;
 mod config;
 mod geo_model;
+mod geo_motion;
 mod sample;
 mod state;
 mod theme;
