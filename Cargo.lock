@@ -29,6 +29,12 @@ dependencies = [
 [[package]]
 name = "a2m-connect"
 version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+]
 
 [[package]]
 name = "a2m-geo"

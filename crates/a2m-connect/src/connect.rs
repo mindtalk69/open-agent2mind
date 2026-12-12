@@ -1,1 +1,82 @@
-//! Server URL handling and the connect probe (see tasks/ and the Tauri shell plan, Task 2).
+//! Server URL normalization, token-bearing launch URLs, and a Tauri-free connection probe.
+
+use std::time::Duration;
+
+use url::Url;
+
+#[derive(Debug, thiserror::Error, PartialEq)]
+pub enum ConnectError {
+    #[error("Enter a server address like http://host:3000")]
+    InvalidUrl,
+    #[error("Cannot reach the server: {0}")]
+    Unreachable(String),
+    #[error("The token was rejected")]
+    BadToken,
+    #[error("The server refused this host. Set A2M_TOKEN on the server to allow remote access")]
+    HostNotAllowed,
+}
+
+/// Accept an HTTP(S) server address and retain only its scheme, host, and port.
+pub fn normalize_server_url(input: &str) -> Result<Url, ConnectError> {
+    let input = input.trim();
+    if input.is_empty() {
+        return Err(ConnectError::InvalidUrl);
+    }
+
+    let address = if input.contains("://") {
+        input.to_owned()
+    } else {
+        format!("http://{input}")
+    };
+    let mut server = Url::parse(&address).map_err(|_| ConnectError::InvalidUrl)?;
+    if !matches!(server.scheme(), "http" | "https") || server.host().is_none() {
+        return Err(ConnectError::InvalidUrl);
+    }
+
+    server
+        .set_username("")
+        .map_err(|_| ConnectError::InvalidUrl)?;
+    server
+        .set_password(None)
+        .map_err(|_| ConnectError::InvalidUrl)?;
+    server.set_path("/");
+    server.set_query(None);
+    server.set_fragment(None);
+    Ok(server)
+}
+
+/// Replace any existing query with the supplied token, omitting an empty token.
+pub fn launch_url(server: &Url, token: &str) -> Url {
+    let mut url = server.clone();
+    url.set_query(None);
+    if !token.is_empty() {
+        url.query_pairs_mut().append_pair("token", token);
+    }
+    url
+}
+
+/// Check the server's login response without following its redirect or exposing the token.
+pub async fn probe(server: &Url, token: &str) -> Result<(), ConnectError> {
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(5))
+        .build()
+        .map_err(unreachable)?;
+    let response = client
+        .get(launch_url(server, token))
+        .send()
+        .await
+        .map_err(unreachable)?;
+
+    match response.status().as_u16() {
+        200..=399 => Ok(()),
+        401 => Err(ConnectError::BadToken),
+        403 => Err(ConnectError::HostNotAllowed),
+        status => Err(ConnectError::Unreachable(format!("HTTP {status}"))),
+    }
+}
+
+fn unreachable(error: reqwest::Error) -> ConnectError {
+    // Request errors can include the full URL, including the login token.
+    ConnectError::Unreachable(error.without_url().to_string())
+}
