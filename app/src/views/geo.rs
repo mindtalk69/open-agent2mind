@@ -125,7 +125,10 @@ impl GeoView {
         }
     }
 
-    #[cfg(test)]
+    #[allow(
+        dead_code,
+        reason = "Read by the geo view tests; other test crates include the view too."
+    )]
     pub fn is_animating(&self) -> bool {
         self.tick.is_some()
     }
