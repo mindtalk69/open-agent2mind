@@ -1,5 +1,9 @@
 //! GPUI-free reader and view models for the fleet-geo-mcp `fleet_map` feed.
 
+pub mod arc;
+pub mod flat;
+pub mod land;
+
 use std::fmt;
 
 use serde::Deserialize;
