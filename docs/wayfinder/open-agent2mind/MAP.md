@@ -60,7 +60,7 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 - **Shared instances:** several people using one Core install (accounts, permissions, shared editing of
   orchestrations); waits on remote access/auth and scoped tokens.
 - **T3 Code add-in:** parked until T3 publishes an extension surface.
-- **Fleet geo map and Architecture FX:** open as prototypes, see [Fleet geo map in Rust](11-fleet-geo-map.md)
+- **Fleet geo map and Architecture FX:** the geo map has a static flat view on main (2026-12-12), motion and globe next; both see [Fleet geo map in Rust](11-fleet-geo-map.md)
   and [Architecture FX direction](12-architecture-fx-direction.md) (added 2026-12-12).
 - **Scoped tokens:** a read-only and a write scope in the Rust core, the prerequisite for desktop writes.
 - **Fleet lanes for the build:** done 2026-12-11. A qwen lane exists (currently out of its prepaid model

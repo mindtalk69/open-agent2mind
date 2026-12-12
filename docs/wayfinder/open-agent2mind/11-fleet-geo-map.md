@@ -45,6 +45,22 @@ INDICATED faint, OPEN as the orbiting "somewhere" ring). Unknown stays honest wi
   sized by traffic, region rings that pulse when a lane there starts a run. Effects carry data only;
   reduced motion stops movement; redraw only while something moves.
 
+## Decisions so far (2026-12-12)
+
+- **Flat first, globe later.** Own vector world drawn on the GPUI `canvas`; no map engine, no tiles. World data:
+  Natural Earth 110m land (public domain), embedded in `crates/a2m-geo`.
+- **Data source:** the versioned `fleet_map` feed (schemaVersion 1) that fleet-geo-mcp writes with `--feed-out`;
+  contract in that repo's `docs/FLEET_MAP.md`. Planes stay separate: EDGE, ORIGIN, LOCAL, plus unresolved.
+  Pins carry precision, confidence, `observedAt` and `stale`; the app dims stale pins and weakens unproven ones.
+- **Unknown location:** listed under "Not located" with its hint; an orbiting "somewhere" ring is still to draw.
+- **Local models:** a LOCAL plane exists in the feed, position set by the user in `local.json`, never inferred.
+  An optional geo-IP helper that writes `local.json` is a later, simple command.
+- **Own tab.** "Geo map" sits beside Architecture; no shortcut (all ten are taken).
+- **Built:** `a2m-geo` (feed reader, flat projection, land, great-circle arcs with date-line split), `geo_model`
+  (GPUI-free scene), `views/geo.rs` (static map). Feed path comes from `A2M_GEO_FEED`.
+- **Next:** operator's Windows look at the static map, then motion (packets along arcs, pulse on run start,
+  orbiting ring for unknown), reduced-motion respected; then the globe.
+
 ## Open for the operator
 
 - Is this in Phase 1b, or after the hand-off?
