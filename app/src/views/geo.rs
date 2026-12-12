@@ -1,4 +1,10 @@
-use std::{cell::RefCell, path::PathBuf, rc::Rc};
+use std::{
+    cell::RefCell,
+    path::PathBuf,
+    rc::Rc,
+    sync::OnceLock,
+    time::{Duration, Instant},
+};
 
 use a2m_geo::FleetMap;
 use gpui_kit::base::{StyledExt, TestSupportExt, TestTextExt};
@@ -7,6 +13,8 @@ use gpui_kit::{prelude::*, *};
 
 #[cfg(not(test))]
 use crate::geo_model;
+#[cfg(not(test))]
+use crate::geo_motion;
 
 #[cfg(test)]
 #[path = "../geo_model.rs"]
@@ -15,6 +23,13 @@ use crate::geo_model;
     reason = "Standalone shell tests do not declare the root geo model."
 )]
 pub(crate) mod geo_model;
+#[cfg(test)]
+#[path = "../geo_motion.rs"]
+#[allow(
+    clippy::duplicate_mod,
+    reason = "Standalone shell tests do not declare the root geo motion model."
+)]
+pub(crate) mod geo_motion;
 
 use geo_model::{GeoScene, PinKind, SceneRow, load_feed};
 
@@ -27,12 +42,29 @@ enum Feed {
     },
 }
 
-type SceneCache = Rc<RefCell<Option<((u32, u32), GeoScene)>>>;
+type SceneCache = Rc<RefCell<Option<((u32, u32), Rc<GeoScene>)>>>;
+
+fn anim_ms() -> f64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
+}
+
+fn circle(center: Point<Pixels>, radius: Pixels, color: Hsla) -> PaintQuad {
+    fill(
+        Bounds::new(
+            point(center.x - radius, center.y - radius),
+            size(radius * 2.0, radius * 2.0),
+        ),
+        color,
+    )
+    .corner_radii(radius)
+}
 
 pub struct GeoView {
     feed_path: Option<PathBuf>,
     feed: Feed,
     scene_cache: SceneCache,
+    tick: Option<gpui_kit::Task<()>>,
 }
 
 impl GeoView {
@@ -41,6 +73,7 @@ impl GeoView {
             feed: Self::load(&feed_path),
             feed_path,
             scene_cache: Rc::new(RefCell::new(None)),
+            tick: None,
         }
     }
 
@@ -75,6 +108,7 @@ impl GeoView {
     fn reload(&mut self) {
         self.feed = Self::load(&self.feed_path);
         self.scene_cache.borrow_mut().take();
+        self.tick.take();
     }
 
     fn summary_scene(&self) -> Option<&GeoScene> {
@@ -89,6 +123,14 @@ impl GeoView {
             Feed::Ready { feed, .. } => Some((**feed).clone()),
             Feed::NotConfigured | Feed::Failed(_) => None,
         }
+    }
+
+    #[allow(
+        dead_code,
+        reason = "Read by the geo view tests; other test crates include the view too."
+    )]
+    pub fn is_animating(&self) -> bool {
+        self.tick.is_some()
     }
 
     fn status_text(&self, scene: Option<&GeoScene>) -> String {
@@ -163,6 +205,23 @@ impl Render for GeoView {
         let origin_color = cx.theme().success;
         let local_color = cx.theme().warning;
         let max_map_height = f32::from(window.viewport_size().height) * 0.6;
+        let now = anim_ms();
+        let reduced = cx.reduce_motion();
+        let motion = !reduced
+            && self
+                .summary_scene()
+                .is_some_and(|scene| geo_motion::frame(scene, 0.0, false).animating);
+        if motion && self.tick.is_none() {
+            self.tick = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(33))
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    this.tick = None;
+                    cx.notify();
+                });
+            }));
+        }
 
         v_flex()
             .id("view-geo")
@@ -268,14 +327,14 @@ impl Render for GeoView {
                                                         {
                                                             *cached = Some((
                                                                 key,
-                                                                GeoScene::build(
+                                                                Rc::new(GeoScene::build(
                                                                     feed, width, height,
-                                                                ),
+                                                                )),
                                                             ));
                                                         }
                                                         cached
                                                             .as_ref()
-                                                            .map(|(_, scene)| scene.clone())
+                                                            .map(|(_, scene)| Rc::clone(scene))
                                                     };
                                                     let Some(scene) = scene else {
                                                         return;
@@ -367,6 +426,61 @@ impl Render for GeoView {
                                                         }
                                                     }
 
+                                                    let frame =
+                                                        geo_motion::frame(&scene, now, reduced);
+                                                    for packet in &frame.packets {
+                                                        for dot in packet.trail.iter().rev() {
+                                                            window.paint_quad(circle(
+                                                                at(dot.x, dot.y),
+                                                                Pixels::from(dot.radius),
+                                                                arc_color.opacity(dot.alpha),
+                                                            ));
+                                                        }
+                                                        window.paint_quad(circle(
+                                                            at(packet.head.x, packet.head.y),
+                                                            Pixels::from(packet.head.radius),
+                                                            arc_color.opacity(packet.head.alpha),
+                                                        ));
+                                                    }
+
+                                                    const PULSE_SEGMENTS: usize = 24;
+                                                    for pulse in &frame.pulses {
+                                                        let color = match pulse.kind {
+                                                            PinKind::Edge => edge_color,
+                                                            PinKind::Origin => origin_color,
+                                                            PinKind::Local => local_color,
+                                                        };
+                                                        let center = at(pulse.x, pulse.y);
+                                                        let mut path =
+                                                            PathBuilder::stroke(Pixels::from(1.5));
+                                                        for i in 0..=PULSE_SEGMENTS {
+                                                            let angle = i as f32
+                                                                / PULSE_SEGMENTS as f32
+                                                                * std::f32::consts::TAU;
+                                                            let point = point(
+                                                                center.x
+                                                                    + Pixels::from(
+                                                                        pulse.radius * angle.cos(),
+                                                                    ),
+                                                                center.y
+                                                                    + Pixels::from(
+                                                                        pulse.radius * angle.sin(),
+                                                                    ),
+                                                            );
+                                                            if i == 0 {
+                                                                path.move_to(point);
+                                                            } else {
+                                                                path.line_to(point);
+                                                            }
+                                                        }
+                                                        if let Ok(path) = path.build() {
+                                                            window.paint_path(
+                                                                path,
+                                                                color.opacity(pulse.alpha),
+                                                            );
+                                                        }
+                                                    }
+
                                                     for pin in &scene.pins {
                                                         match pin.kind {
                                                             PinKind::Edge => {
@@ -454,9 +568,9 @@ impl Render for GeoView {
                                         div()
                                             .text_sm()
                                             .text_color(cx.theme().muted_foreground)
-                                            .child("Fainter means weaker evidence or older data.")
+                                            .child("Dots travel from the edge to where the model runs. Fainter means weaker evidence or older data.")
                                             .test_text(
-                                                "Fainter means weaker evidence or older data.",
+                                                "Dots travel from the edge to where the model runs. Fainter means weaker evidence or older data.",
                                             ),
                                     ),
                             )

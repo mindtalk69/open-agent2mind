@@ -9,3 +9,8 @@ tasks/*
 *.agent2mind.bak.*
 .harnesskit/
 **/.harnesskit/
+.aider*
+
+# Tauri shell
+tauri/target
+tauri/gen

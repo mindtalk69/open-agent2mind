@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>open-agent2mind — Connect</title>
+<link rel="stylesheet" href="connect.css">
+</head>
+<body>
+<main class="card">
+<h1>open-agent2mind</h1>
+<p class="subtitle">Connect to your agent2mind server.</p>
+<form id="connect-form">
+<label for="server">Server</label>
+<input id="server" name="server" type="text" placeholder="http://mlk-server:3000" autocomplete="url" spellcheck="false">
+<label for="token">Token</label>
+<input id="token" name="token" type="password" autocomplete="current-password">
+<label class="remember" for="remember"><input id="remember" name="remember" type="checkbox" checked> Remember on this computer</label>
+<button id="connect-button" type="submit">Connect</button>
+<p id="error" role="alert" aria-live="assertive"></p>
+</form>
+</main>
+<script src="connect.js"></script>
+</body>
+</html>

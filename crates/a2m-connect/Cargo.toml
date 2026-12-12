@@ -1,0 +1,20 @@
+[package]
+name = "a2m-connect"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+url = "2"
+thiserror = "2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+tokio = { version = "1", features = ["rt", "macros", "net", "io-util", "time"] }
+keyring = { version = "3", default-features = false, features = ["sync-secret-service", "crypto-rust", "vendored", "windows-native"] }
+dirs = "6"
+serde_json = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

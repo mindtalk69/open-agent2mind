@@ -1,0 +1,126 @@
+:root {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0a0f16;
+  color: #dbe6f7;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.card {
+  width: 380px;
+  max-width: calc(100vw - 48px);
+  background: #111a26;
+  border: 1px solid #223049;
+  border-radius: 12px;
+  padding: 28px;
+}
+
+h1 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 650;
+}
+
+.subtitle {
+  margin: 0 0 20px;
+  color: #8394ab;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+}
+
+label {
+  display: block;
+  margin: 0 0 6px;
+  color: #dbe6f7;
+  font-weight: 600;
+}
+
+input[type="text"],
+input[type="password"] {
+  width: 100%;
+  margin: 0 0 16px;
+  padding: 9px 12px;
+  background: #0a0f16;
+  color: #dbe6f7;
+  border: 1px solid #223049;
+  border-radius: 8px;
+  font: inherit;
+}
+
+input[type="text"]::placeholder {
+  color: #8394ab;
+  opacity: 0.8;
+}
+
+input:focus-visible {
+  outline: 2px solid #4d8dff;
+  outline-offset: 2px;
+  border-color: #4d8dff;
+}
+
+.remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 20px;
+  color: #8394ab;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.remember input {
+  width: 16px;
+  height: 16px;
+  accent-color: #4d8dff;
+}
+
+button {
+  padding: 10px 12px;
+  background: #4d8dff;
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+button:focus-visible {
+  outline: 2px solid #dbe6f7;
+  outline-offset: 2px;
+}
+
+button:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+#error {
+  min-height: 1.5em;
+  margin: 12px 0 0;
+  color: #ff8a8a;
+}
+
+#error:empty {
+  display: none;
+}

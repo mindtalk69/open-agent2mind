@@ -45,6 +45,8 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 - [Desktop client layout prototype](08-client-layout-prototype.md): sidebar with five destinations and master-detail views; log under the runs table; no DockArea in Phase 1 (PRD R14 revised). Design in `docs/spec/ui-design.md`.
 - [Plugin and add-in hosts](10-plugin-and-addin-hosts.md): a headless Rust Core is the product; the desktop app and web plugins (Orca, then VS Code; T3 parked) are front-ends. Spec records constraints only; plugins follow desktop Phase 1. Orchestrations become user-defined per project ([Generic orchestration model](13-generic-orchestration-model.md)).
 
+- **UI direction change (operator, 2026-12-12).** The desktop UI becomes a **Tauri 2 shell** that loads the agent2mind web dashboard from the server (no copy of `public/`); gpui `app/` is **frozen** (kept, not extended). This reverses the earlier "Rejected: WebView embed" and the gpui-kit-only stance. Pure connect/storage logic lives in the Tauri-free crate `crates/a2m-connect`. Design: [spec](../../superpowers/specs/2026-12-12-tauri-shell-design.md), plan: [plan](../../superpowers/plans/2026-12-12-tauri-shell.md).
+
 ## Not yet specified
 
 - **Cutover criteria:** when the Rust core replaces the Node service, and how to roll back.
@@ -60,7 +62,7 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 - **Shared instances:** several people using one Core install (accounts, permissions, shared editing of
   orchestrations); waits on remote access/auth and scoped tokens.
 - **T3 Code add-in:** parked until T3 publishes an extension surface.
-- **Fleet geo map and Architecture FX:** open as prototypes, see [Fleet geo map in Rust](11-fleet-geo-map.md)
+- **Fleet geo map and Architecture FX:** the geo map has a static flat view on main (2026-12-12), motion and globe next; both see [Fleet geo map in Rust](11-fleet-geo-map.md)
   and [Architecture FX direction](12-architecture-fx-direction.md) (added 2026-12-12).
 - **Scoped tokens:** a read-only and a write scope in the Rust core, the prerequisite for desktop writes.
 - **Fleet lanes for the build:** done 2026-12-11. A qwen lane exists (currently out of its prepaid model
