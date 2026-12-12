@@ -212,7 +212,7 @@
       "model": "azfoundry/gpt-6-astra",
       "effort": null,
       "fallbackModels": [],
-      "flags": "",
+      "flags": "--model azfoundry/gpt-6-astra",
       "ready": true,
       "verified": null,
       "dispatchable": true,
@@ -223,8 +223,9 @@
         "review",
         "tests"
       ],
-      "note": "2026-12-09: operator request; one-line probe answered via custom azfoundry provider in ~/.config/kilo/kilo.jsonc. No real task yet.",
-      "verifiedAt": "2026-12-11T09:44:34.260Z"
+      "note": "2026-12-09: operator request; one-line probe answered via custom azfoundry provider in ~/.config/kilo/kilo.jsonc. No real task yet. 2026-12-12: lane relabelled from \"unassigned\" to \"review & tests\" (operator), matching its declared capabilities.",
+      "verifiedBy": "probe 2026-12-12T18:20:16.309Z",
+      "verifiedAt": "2026-12-12T18:20:16.309Z"
     },
     {
       "agent": "goose",
