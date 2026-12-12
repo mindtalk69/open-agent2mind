@@ -330,6 +330,7 @@ version = "0.1.0"
 dependencies = [
  "a2m-api",
  "a2m-client",
+ "a2m-geo",
  "a2m-model",
  "futures-core",
  "gpui-kit",

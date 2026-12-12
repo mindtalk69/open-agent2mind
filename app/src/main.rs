@@ -8,6 +8,7 @@ mod arch_model;
 #[cfg(not(test))]
 mod arch_motion;
 mod config;
+mod geo_model;
 mod sample;
 mod state;
 mod theme;
