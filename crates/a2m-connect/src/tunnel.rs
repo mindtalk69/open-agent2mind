@@ -2,7 +2,7 @@
 
 use std::{
     io::{self, BufRead, BufReader, Read},
-    net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
+    net::{Ipv4Addr, TcpListener},
     path::PathBuf,
     process::{Child, Command, Stdio},
     sync::mpsc,
@@ -67,6 +67,7 @@ pub fn validate(cfg: &TunnelConfig) -> Result<(), TunnelError> {
 }
 
 /// Build SSH arguments with the validated destination last.
+/// `ForkAfterAuthentication=no` requires OpenSSH >= 9.6.
 ///
 /// # Panics
 /// Panics if `cfg` fails [`validate`]. [`start`] returns that error instead.
@@ -83,6 +84,13 @@ pub fn ssh_args(cfg: &TunnelConfig, local_port: u16) -> Vec<String> {
         "ServerAliveInterval=15",
         "-o",
         "StrictHostKeyChecking=accept-new",
+        "-o",
+        "ForkAfterAuthentication=no",
+        "-o",
+        "ControlMaster=no",
+        "-o",
+        "ControlPath=none",
+        "-v",
         "-p",
     ]
     .into_iter()
@@ -122,7 +130,7 @@ impl Drop for Tunnel {
     }
 }
 
-/// Start SSH and wait at most ten seconds for its local forwarding socket.
+/// Start SSH and wait at most ten seconds for it to report binding its forward.
 pub fn start(cfg: &TunnelConfig) -> Result<Tunnel, TunnelError> {
     validate(cfg)?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
@@ -141,14 +149,19 @@ pub fn start(cfg: &TunnelConfig) -> Result<Tunnel, TunnelError> {
     let deadline = Instant::now() + Duration::from_secs(10);
     let stderr = tunnel.child.stderr.take().expect("piped SSH stderr");
     let (sender, receiver) = mpsc::sync_channel(1);
+    let (ready_sender, ready_receiver) = mpsc::sync_channel(1);
     thread::Builder::new()
         .name("ssh-stderr".to_owned())
         .spawn(move || {
-            // Drain throughout the tunnel's lifetime, retaining only the final line.
-            let _ = sender.send(last_stderr_line(stderr));
+            // Keep draining after readiness, even once start drops its receivers.
+            let last = last_stderr_line(stderr, |line| {
+                if is_forward_ready(line, local_port) {
+                    let _ = ready_sender.try_send(());
+                }
+            });
+            let _ = sender.send(last);
         })?;
 
-    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, local_port));
     loop {
         if tunnel.child.try_wait()?.is_some() {
             // Bound the read too: a configured SSH helper could inherit the stderr pipe.
@@ -161,8 +174,8 @@ pub fn start(cfg: &TunnelConfig) -> Result<Tunnel, TunnelError> {
         if remaining.is_zero() {
             return Err(TunnelError::Timeout);
         }
-        if TcpStream::connect_timeout(&address, remaining.min(Duration::from_millis(50))).is_ok() {
-            // Recheck the child before accepting a socket that might have another owner.
+        if ready_receiver.try_recv().is_ok() {
+            // A readiness message does not override an already exited child.
             if tunnel.child.try_wait()?.is_none() {
                 return Ok(tunnel);
             }
@@ -174,15 +187,29 @@ pub fn start(cfg: &TunnelConfig) -> Result<Tunnel, TunnelError> {
     }
 }
 
-fn last_stderr_line(stderr: impl Read) -> String {
+fn last_stderr_line(stderr: impl Read, mut on_line: impl FnMut(&str)) -> String {
     let mut last = String::new();
     for line in BufReader::new(stderr).split(b'\n') {
         let Ok(line) = line else { break };
-        last = String::from_utf8_lossy(&line)
+        let line = String::from_utf8_lossy(&line)
             .trim_end_matches('\r')
             .to_owned();
+        on_line(&line);
+        if !["debug1:", "debug2:", "debug3:", "OpenSSH_"]
+            .iter()
+            .any(|prefix| line.starts_with(prefix))
+        {
+            last = line;
+        }
     }
     last
+}
+
+fn is_forward_ready(line: &str, port: u16) -> bool {
+    let message = format!("Local forwarding listening on 127.0.0.1 port {port}");
+    line.split_once(&message).is_some_and(|(_, suffix)| {
+        suffix.is_empty() || suffix.starts_with('.') || suffix.starts_with(char::is_whitespace)
+    })
 }
 
 #[cfg(test)]
@@ -270,6 +297,13 @@ mod tests {
                 "ServerAliveInterval=15",
                 "-o",
                 "StrictHostKeyChecking=accept-new",
+                "-o",
+                "ForkAfterAuthentication=no",
+                "-o",
+                "ControlMaster=no",
+                "-o",
+                "ControlPath=none",
+                "-v",
                 "-p",
                 "2222",
                 "-L",
@@ -296,6 +330,13 @@ mod tests {
                 "ServerAliveInterval=15",
                 "-o",
                 "StrictHostKeyChecking=accept-new",
+                "-o",
+                "ForkAfterAuthentication=no",
+                "-o",
+                "ControlMaster=no",
+                "-o",
+                "ControlPath=none",
+                "-v",
                 "-p",
                 "2222",
                 "-i",
@@ -317,11 +358,76 @@ mod tests {
 
     #[test]
     fn stderr_retains_last_line() {
-        assert_eq!(last_stderr_line(&b"first\nlast\n"[..]), "last");
-        assert_eq!(last_stderr_line(&b"first\r\nlast\r\n"[..]), "last");
-        assert_eq!(last_stderr_line(&b"unterminated"[..]), "unterminated");
-        assert_eq!(last_stderr_line(&b""[..]), "");
-        assert_eq!(last_stderr_line(&b"invalid \xff\nlast"[..]), "last");
+        assert_eq!(last_stderr_line(&b"first\nlast\n"[..], |_| {}), "last");
+        assert_eq!(last_stderr_line(&b"first\r\nlast\r\n"[..], |_| {}), "last");
+        assert_eq!(
+            last_stderr_line(&b"unterminated"[..], |_| {}),
+            "unterminated"
+        );
+        assert_eq!(last_stderr_line(&b""[..], |_| {}), "");
+        assert_eq!(last_stderr_line(&b"invalid \xff\nlast"[..], |_| {}), "last");
+    }
+
+    #[test]
+    fn stderr_skips_debug_lines() {
+        assert_eq!(
+            last_stderr_line(
+                &b"OpenSSH_9.6p1\ndebug1: connecting\nPermission denied (publickey).\r\ndebug1: cleanup\r\ndebug2: cleanup\ndebug3: cleanup\nOpenSSH_9.6p1\n"[..],
+                |_| {},
+            ),
+            "Permission denied (publickey)."
+        );
+        assert_eq!(
+            last_stderr_line(
+                &b"OpenSSH_9.6p1\ndebug1: connecting\ndebug2: details\ndebug3: details\n"[..],
+                |_| {}
+            ),
+            ""
+        );
+        assert_eq!(
+            last_stderr_line(&b"debug1: connecting\nssh: connect failed\n"[..], |_| {}),
+            "ssh: connect failed"
+        );
+    }
+
+    #[test]
+    fn forward_ready_matches_requested_loopback_port() {
+        for line in [
+            "debug1: Local forwarding listening on 127.0.0.1 port 49152.",
+            "Local forwarding listening on 127.0.0.1 port 49152",
+            "debug1: Local forwarding listening on 127.0.0.1 port 49152.\r",
+        ] {
+            assert!(is_forward_ready(line, 49152), "{line:?}");
+        }
+        assert!(is_forward_ready(
+            "debug1: Local forwarding listening on 127.0.0.1 port 1.",
+            1
+        ));
+        assert!(is_forward_ready(
+            "debug1: Local forwarding listening on 127.0.0.1 port 65535.",
+            65535
+        ));
+    }
+
+    #[test]
+    fn forward_ready_rejects_unrelated_lines_and_ports() {
+        for line in [
+            "",
+            "debug1: Connecting to 127.0.0.1 port 49152.",
+            "debug1: Local forwarding listening on ::1 port 49152.",
+            "debug1: Local forwarding listening on 0.0.0.0 port 49152.",
+            "debug1: Local forwarding listening on 127.0.0.1 port 49153.",
+            "debug1: Local forwarding listening on 127.0.0.1 port 4915.",
+            "debug1: Local forwarding listening on 127.0.0.1 port 491520.",
+            "debug1: Local forwarding listening on 127.0.0.1 port 49152x.",
+            "bind [127.0.0.1]:49152: Address already in use",
+        ] {
+            assert!(!is_forward_ready(line, 49152), "{line:?}");
+        }
+        assert!(!is_forward_ready(
+            "debug1: Local forwarding listening on 127.0.0.1 port 49152.",
+            4915
+        ));
     }
 
     #[test]
