@@ -106,3 +106,4 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-11 | goose | core (tests) | crates/a2m-api/tests/connection.rs | merged | 4 tests, 458 total; gate 0.93; reassigned from cline (Azure deployment missing)
 2026-12-11 | cline | core (tests) | crates/a2m-api/tests/messages.rs | merged | 4 tests, 462 total; gate 0.91; first run on sumopod glm-5.3-flash
 2026-12-12 | goose | core | crates/a2m-geo (new), Cargo.toml, Cargo.lock | merged | fleet_map v1 reader: parse_feed, map_pins, unresolved_rows; 9 tests (total 471); gate 0.89; codex was out of capacity so rerouted to goose; dropped unused workspace dependency entry my brief asked for (clippy unused-dependency)
+2026-12-12 | goose | core | crates/a2m-geo/src/{flat,land,arc}.rs, tests/flat.rs | merged | flat-map geometry: equirectangular projection, Natural Earth 110m land, great-circle + date-line split; 10 tests (total 481); gate 0.82; first try, no fixes
