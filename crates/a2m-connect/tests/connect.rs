@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use a2m_connect::connect::{ConnectError, launch_url, normalize_server_url, probe};
+use a2m_connect::connect::{ConnectError, ProbeOutcome, launch_url, normalize_server_url, probe};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
@@ -74,6 +74,34 @@ fn normalize_rejects_garbage() {
 }
 
 #[test]
+fn normalize_ignores_scheme_text_in_query() {
+    assert_eq!(
+        normalize_server_url("mlk-server:3000/?next=https://x")
+            .unwrap()
+            .as_str(),
+        "http://mlk-server:3000/"
+    );
+}
+
+#[test]
+fn normalize_ignores_scheme_text_in_path_and_fragment() {
+    for input in ["h:3000/a://b", "h:3000/#x://y"] {
+        assert_eq!(
+            normalize_server_url(input).unwrap().as_str(),
+            "http://h:3000/"
+        );
+    }
+}
+
+#[test]
+fn normalize_still_rejects_ftp() {
+    assert_eq!(
+        normalize_server_url("ftp://h"),
+        Err(ConnectError::InvalidUrl)
+    );
+}
+
+#[test]
 fn launch_url_omits_empty_token() {
     let server = Url::parse("https://h/?token=old").unwrap();
     let url = launch_url(&server, "");
@@ -97,14 +125,14 @@ fn launch_url_encodes_token() {
 #[tokio::test]
 async fn probe_ok_on_302() {
     let (url, task) = server("302 Found").await;
-    assert_eq!(probe(&url, "").await, Ok(()));
+    assert_eq!(probe(&url, "").await, Ok(ProbeOutcome::Authenticated));
     task.await.unwrap();
 }
 
 #[tokio::test]
 async fn probe_ok_on_200() {
     let (url, task) = server("200 OK").await;
-    assert_eq!(probe(&url, "").await, Ok(()));
+    assert_eq!(probe(&url, "").await, Ok(ProbeOutcome::Open));
     assert_eq!(task.await.unwrap(), "GET / HTTP/1.1");
 }
 
@@ -142,9 +170,29 @@ async fn probe_unreachable_on_500() {
 }
 
 #[tokio::test]
+async fn probe_unreachable_on_other_3xx() {
+    let (url, task) = server("301 Moved Permanently").await;
+    assert_eq!(
+        probe(&url, "sekret").await,
+        Err(ConnectError::Unreachable("HTTP 301".to_owned()))
+    );
+    task.await.unwrap();
+}
+
+#[tokio::test]
+async fn probe_unreachable_on_204() {
+    let (url, task) = server("204 No Content").await;
+    assert_eq!(
+        probe(&url, "sekret").await,
+        Err(ConnectError::Unreachable("HTTP 204".to_owned()))
+    );
+    task.await.unwrap();
+}
+
+#[tokio::test]
 async fn probe_sends_token_in_query() {
     let (url, task) = server("200 OK").await;
-    assert_eq!(probe(&url, "sekret").await, Ok(()));
+    assert_eq!(probe(&url, "sekret").await, Ok(ProbeOutcome::Open));
     assert_eq!(task.await.unwrap(), "GET /?token=sekret HTTP/1.1");
 }
 
