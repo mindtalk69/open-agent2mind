@@ -27,6 +27,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "a2m-connect"
+version = "0.1.0"
+
+[[package]]
 name = "a2m-geo"
 version = "0.1.0"
 dependencies = [
