@@ -289,7 +289,7 @@
       "model": "glm-5.3-flash",
       "effort": null,
       "fallbackModels": [],
-      "flags": "",
+      "flags": "--provider openai-compatible --model glm-5.3-flash",
       "ready": true,
       "verified": null,
       "dispatchable": true,
@@ -299,7 +299,8 @@
         "core"
       ],
       "note": "2026-12-11: moved to sumopod glm-5.3-flash (openai-compatible provider) after the Azure deepseek-v4.1-flash-1017 deployment disappeared.",
-      "verifiedAt": "2026-12-11T14:35:54.989Z"
+      "verifiedAt": "2026-12-12T18:15:21.626Z",
+      "verifiedBy": "probe 2026-12-12T18:15:21.625Z"
     },
     {
       "agent": "muse",
