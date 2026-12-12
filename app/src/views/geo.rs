@@ -1,28 +1,37 @@
-use std::path::PathBuf;
+use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
 use a2m_geo::FleetMap;
 use gpui_kit::base::{StyledExt, TestSupportExt, TestTextExt};
 use gpui_kit::component::{
-    ActiveTheme,
+    ActiveTheme, Sizable,
     button::{Button, ButtonVariants},
     h_flex, v_flex,
 };
 use gpui_kit::{prelude::*, *};
 
-use crate::geo_model::{GeoScene, PinKind, SceneRow, load_feed};
+#[cfg(not(test))]
+use crate::geo_model;
+
+#[cfg(test)]
+#[path = "../geo_model.rs"]
+#[allow(
+    clippy::duplicate_mod,
+    reason = "Standalone shell tests do not declare the root geo model."
+)]
+pub(crate) mod geo_model;
+
+use geo_model::{GeoScene, PinKind, SceneRow, load_feed};
 
 enum Feed {
     NotConfigured,
     Failed(String),
-    Ready(FleetMap),
+    Ready { feed: FleetMap, summary: GeoScene },
 }
 
 pub struct GeoView {
     feed_path: Option<PathBuf>,
     feed: Feed,
-    scene_size: Option<(f32, f32)>,
-    scene: Option<GeoScene>,
-    map_height: f32,
+    scene_cache: Rc<RefCell<Option<((u32, u32), GeoScene)>>>,
 }
 
 impl GeoView {
@@ -34,10 +43,12 @@ impl GeoView {
         Self {
             feed: Self::load(&feed_path),
             feed_path,
-            scene_size: None,
-            scene: None,
-            map_height: 360.0,
+            scene_cache: Rc::new(RefCell::new(None)),
         }
+    }
+
+    pub fn from_env(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::new(geo_model::feed_path_from_env(), window, cx)
     }
 
     fn load(feed_path: &Option<PathBuf>) -> Feed {
@@ -46,44 +57,29 @@ impl GeoView {
         };
 
         match load_feed(path) {
-            Ok(feed) => Feed::Ready(feed),
+            Ok(feed) => {
+                let summary = GeoScene::build(&feed, 1000.0, 500.0);
+                Feed::Ready { feed, summary }
+            }
             Err(message) => Feed::Failed(message),
         }
     }
 
     fn reload(&mut self) {
         self.feed = Self::load(&self.feed_path);
-        self.scene = None;
-        self.scene_size = None;
+        self.scene_cache.borrow_mut().take();
     }
 
-    fn rebuild_scene(&mut self, width: f32, height: f32) {
-        let Feed::Ready(feed) = &self.feed else {
-            self.scene = None;
-            self.scene_size = None;
-            return;
-        };
-
-        if self
-            .scene_size
-            .is_some_and(|(cached_width, cached_height)| {
-                (cached_width - width).abs() <= 0.5 && (cached_height - height).abs() <= 0.5
-            })
-        {
-            return;
-        }
-
-        self.scene = Some(GeoScene::build(feed, width, height));
-        self.scene_size = Some((width, height));
-    }
-
-    fn fallback_scene(&self) -> Option<GeoScene> {
+    fn summary_scene(&self) -> Option<&GeoScene> {
         match &self.feed {
-            Feed::Ready(feed) => Some(
-                self.scene
-                    .clone()
-                    .unwrap_or_else(|| GeoScene::build(feed, 1200.0, 600.0)),
-            ),
+            Feed::Ready { summary, .. } => Some(summary),
+            Feed::NotConfigured | Feed::Failed(_) => None,
+        }
+    }
+
+    fn ready_feed(&self) -> Option<FleetMap> {
+        match &self.feed {
+            Feed::Ready { feed, .. } => Some(feed.clone()),
             Feed::NotConfigured | Feed::Failed(_) => None,
         }
     }
@@ -95,7 +91,7 @@ impl GeoView {
                     .to_string()
             }
             (Feed::Failed(message), _) => message.clone(),
-            (Feed::Ready(feed), Some(scene)) => {
+            (Feed::Ready { feed, .. }, Some(scene)) => {
                 let mut status = format!(
                     "{} pins · {} not located · generated {}",
                     scene.pins.len(),
@@ -107,7 +103,9 @@ impl GeoView {
                 }
                 status
             }
-            (Feed::Ready(feed), None) => format!("0 pins · 0 not located · generated {}", feed.generated_at),
+            (Feed::Ready { feed, .. }, None) => {
+                format!("0 pins · 0 not located · generated {}", feed.generated_at)
+            }
         }
     }
 
@@ -136,7 +134,9 @@ impl GeoView {
 
 impl Render for GeoView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let scene = self.fallback_scene();
+        let scene = self.summary_scene().cloned();
+        let feed = self.ready_feed();
+        let scene_cache = self.scene_cache.clone();
         let status = self.status_text(scene.as_ref());
         let map_label = format!(
             "World map with {} located pins",
@@ -151,6 +151,7 @@ impl Render for GeoView {
         let edge_color = cx.theme().primary;
         let origin_color = cx.theme().success;
         let local_color = cx.theme().warning;
+        let max_map_height = f32::from(window.viewport_size().height) * 0.6;
 
         v_flex()
             .id("view-geo")
@@ -216,55 +217,56 @@ impl Render for GeoView {
                                 div()
                                     .id("geo-map")
                                     .test_support()
-                                    .role(Role::Img)
+                                    .role(Role::Region)
                                     .aria_label(map_label)
                                     .relative()
                                     .w_full()
-                                    .h(Pixels::from(self.map_height))
+                                    .aspect_ratio(2.0)
+                                    .max_h(Pixels::from(max_map_height))
                                     .overflow_hidden()
                                     .rounded(cx.theme().radius)
                                     .border_1()
                                     .border_color(cx.theme().border)
-                                    .on_prepaint({
-                                        let view = cx.entity().downgrade();
-                                        move |bounds, window, cx| {
-                                            let width = f32::from(bounds.size.width).max(1.0);
-                                            let max_height =
-                                                f32::from(window.viewport_size().height) * 0.6;
-                                            let height = (width / 2.0).min(max_height).max(1.0);
-                                            if view
-                                                .read_with(cx, |this, _| {
-                                                    (this.map_height - height).abs() > 0.5
-                                                        || this.scene_size.is_none_or(
-                                                            |(cached_width, cached_height)| {
-                                                                (cached_width - width).abs() > 0.5
-                                                                    || (cached_height - height)
-                                                                        .abs()
-                                                                        > 0.5
-                                                            },
-                                                        )
-                                                })
-                                                .unwrap_or(false)
-                                            {
-                                                window.defer(cx, move |_, cx| {
-                                                    let _ = view.update(cx, |this, cx| {
-                                                        this.map_height = height;
-                                                        this.rebuild_scene(width, height);
-                                                        cx.notify();
-                                                    });
-                                                });
-                                            }
-                                        }
-                                    })
                                     .child(
                                         canvas(
                                             |bounds, _, _| bounds,
                                             {
-                                                let scene = scene.clone();
+                                                let feed = feed.clone();
+                                                let scene_cache = scene_cache.clone();
                                                 move |_, bounds, window, _| {
                                                     window.paint_quad(fill(bounds, ocean));
 
-                                                    let Some(scene) = &scene else {
+                                                    let Some(feed) = &feed else {
+                                                        return;
+                                                    };
+
+                                                    let width = f32::from(bounds.size.width).max(1.0);
+                                                    let height =
+                                                        f32::from(bounds.size.height).max(1.0);
+                                                    let key = (
+                                                        width.round() as u32,
+                                                        height.round() as u32,
+                                                    );
+                                                    let scene = {
+                                                        let mut cached = scene_cache.borrow_mut();
+                                                        if cached
+                                                            .as_ref()
+                                                            .is_none_or(|(cached_key, _)| {
+                                                                *cached_key != key
+                                                            })
+                                                        {
+                                                            *cached = Some((
+                                                                key,
+                                                                GeoScene::build(
+                                                                    feed, width, height,
+                                                                ),
+                                                            ));
+                                                        }
+                                                        cached
+                                                            .as_ref()
+                                                            .map(|(_, scene)| scene.clone())
+                                                    };
+                                                    let Some(scene) = scene else {
                                                         return;
                                                     };
 
@@ -285,7 +287,8 @@ impl Render for GeoView {
                                                         }
 
                                                         let mut fill_path = PathBuilder::fill();
-                                                        fill_path.move_to(at(polygon[0].0, polygon[0].1));
+                                                        fill_path
+                                                            .move_to(at(polygon[0].0, polygon[0].1));
                                                         for (x, y) in polygon.iter().skip(1) {
                                                             fill_path.line_to(at(*x, *y));
                                                         }
@@ -334,9 +337,13 @@ impl Render for GeoView {
                                                             if segment.len() < 2 {
                                                                 continue;
                                                             }
-                                                            let mut path =
-                                                                PathBuilder::stroke(Pixels::from(1.5));
-                                                            path.move_to(at(segment[0].0, segment[0].1));
+                                                            let mut path = PathBuilder::stroke(
+                                                                Pixels::from(1.5),
+                                                            );
+                                                            path.move_to(at(
+                                                                segment[0].0,
+                                                                segment[0].1,
+                                                            ));
                                                             for (x, y) in segment.iter().skip(1) {
                                                                 path.line_to(at(*x, *y));
                                                             }
@@ -386,7 +393,10 @@ impl Render for GeoView {
                                                                 window.paint_quad(
                                                                     fill(
                                                                         Bounds::new(
-                                                                            at(pin.x - 5.0, pin.y - 5.0),
+                                                                            at(
+                                                                                pin.x - 5.0,
+                                                                                pin.y - 5.0,
+                                                                            ),
                                                                             size(
                                                                                 Pixels::from(10.0),
                                                                                 Pixels::from(10.0),
@@ -400,7 +410,10 @@ impl Render for GeoView {
                                                             PinKind::Local => {
                                                                 window.paint_quad(fill(
                                                                     Bounds::new(
-                                                                        at(pin.x - 4.5, pin.y - 4.5),
+                                                                        at(
+                                                                            pin.x - 4.5,
+                                                                            pin.y - 4.5,
+                                                                        ),
                                                                         size(
                                                                             Pixels::from(9.0),
                                                                             Pixels::from(9.0),
@@ -431,7 +444,9 @@ impl Render for GeoView {
                                             .text_sm()
                                             .text_color(cx.theme().muted_foreground)
                                             .child("Fainter means weaker evidence or older data.")
-                                            .test_text("Fainter means weaker evidence or older data."),
+                                            .test_text(
+                                                "Fainter means weaker evidence or older data.",
+                                            ),
                                     ),
                             )
                             .when_some(scene, |content, scene| {

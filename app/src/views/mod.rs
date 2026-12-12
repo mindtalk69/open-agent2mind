@@ -242,9 +242,7 @@ impl Shell {
             dashboard: cx.new(|cx| dashboard::DashboardView::new(&state, window, cx)),
             providers: cx.new(|cx| providers::ProvidersView::new(&state, window, cx)),
             architecture: cx.new(|cx| architecture::ArchitectureView::new(&state, window, cx)),
-            geo: cx.new(|cx| {
-                geo::GeoView::new(crate::geo_model::feed_path_from_env(), window, cx)
-            }),
+            geo: cx.new(|cx| geo::GeoView::from_env(window, cx)),
             projects: cx.new(|cx| projects::ProjectsView::new(&state, window, cx)),
             tooling: cx.new(|cx| tooling::ToolingView::new(&state, window, cx)),
             settings: cx.new(|cx| settings::SettingsView::new(&state, window, cx)),

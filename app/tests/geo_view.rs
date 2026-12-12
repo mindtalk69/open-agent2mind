@@ -1,5 +1,3 @@
-#[path = "../src/geo_model.rs"]
-mod geo_model;
 #[path = "../src/theme.rs"]
 mod theme;
 #[path = "../src/views/geo.rs"]
@@ -62,8 +60,8 @@ fn painted_texts(window: &gpui_kit::Window) -> Vec<String> {
 }
 
 fn summary_for(path: &PathBuf) -> String {
-    let feed = geo_model::load_feed(path).expect("feed loads");
-    let scene = geo_model::GeoScene::build(&feed, 1200.0, 600.0);
+    let feed = geo::geo_model::load_feed(path).expect("feed loads");
+    let scene = geo::geo_model::GeoScene::build(&feed, 1200.0, 600.0);
     let mut summary = format!(
         "{} pins · {} not located · generated {}",
         scene.pins.len(),
@@ -161,8 +159,8 @@ fn a_ready_feed_shows_the_summary_and_the_map(cx: &mut TestAppContext) {
 fn unresolved_lanes_are_listed_with_their_hint(cx: &mut TestAppContext) {
     let path = temp_path("unresolved");
     std::fs::write(&path, SAMPLE).expect("write sample");
-    let feed = geo_model::load_feed(&path).expect("feed loads");
-    let scene = geo_model::GeoScene::build(&feed, 1200.0, 600.0);
+    let feed = geo::geo_model::load_feed(&path).expect("feed loads");
+    let scene = geo::geo_model::GeoScene::build(&feed, 1200.0, 600.0);
     let row = scene
         .unresolved
         .first()

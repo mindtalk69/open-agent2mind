@@ -1,4 +1,5 @@
 #[path = "../src/geo_model.rs"]
+#[allow(dead_code, reason = "Test crate includes the whole model.")]
 mod geo_model;
 
 use std::{
