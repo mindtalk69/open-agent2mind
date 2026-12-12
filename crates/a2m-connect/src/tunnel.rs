@@ -155,7 +155,7 @@ pub fn start(cfg: &TunnelConfig) -> Result<Tunnel, TunnelError> {
         .spawn(move || {
             // Keep draining after readiness, even once start drops its receivers.
             let last = last_stderr_line(stderr, |line| {
-                if is_forward_ready(line, local_port) {
+                if is_forward_ready(line) {
                     let _ = ready_sender.try_send(());
                 }
             });
@@ -205,11 +205,36 @@ fn last_stderr_line(stderr: impl Read, mut on_line: impl FnMut(&str)) -> String 
     last
 }
 
-fn is_forward_ready(line: &str, port: u16) -> bool {
-    let message = format!("Local forwarding listening on 127.0.0.1 port {port}");
-    line.split_once(&message).is_some_and(|(_, suffix)| {
-        suffix.is_empty() || suffix.starts_with('.') || suffix.starts_with(char::is_whitespace)
-    })
+/// Recognize channel creation after the forward's socket has bound and is listening.
+/// OpenSSH V_9_6_P1 `channels.c`: `channel_setup_fwd_listener_tcpip` binds/listens
+/// at lines 3858/3874 before calling `channel_new` at lines 3895-3897:
+/// <https://github.com/openssh/openssh-portable/blob/V_9_6_P1/channels.c#L3858-L3897>.
+/// `channel_new` logs `channel %d: new %s [%s] (inactive timeout: %u)` at lines
+/// 503-504; accept that suffix as well as older messages ending at `[port listener]`:
+/// <https://github.com/openssh/openssh-portable/blob/V_9_6_P1/channels.c#L503-L504>.
+fn is_forward_ready(line: &str) -> bool {
+    let line = line.trim_end();
+    let line = line.strip_prefix("debug1: ").unwrap_or(line);
+    let Some(channel) = line.strip_prefix("channel ") else {
+        return false;
+    };
+    let Some((number, message)) = channel.split_once(": new ") else {
+        return false;
+    };
+    if number.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) {
+        return false;
+    }
+    let message = match message.rsplit_once(" (inactive timeout: ") {
+        Some((message, timeout))
+            if timeout.strip_suffix(')').is_some_and(|value| {
+                !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
+            }) =>
+        {
+            message
+        }
+        _ => message,
+    };
+    message.ends_with("[port listener]")
 }
 
 #[cfg(test)]
@@ -391,28 +416,27 @@ mod tests {
     }
 
     #[test]
-    fn forward_ready_matches_requested_loopback_port() {
+    fn forward_ready_matches_listener_channel_creation() {
         for line in [
-            "debug1: Local forwarding listening on 127.0.0.1 port 49152.",
-            "Local forwarding listening on 127.0.0.1 port 49152",
-            "debug1: Local forwarding listening on 127.0.0.1 port 49152.\r",
+            "debug1: channel 0: new [port listener]",
+            "debug1: channel 0: new [port listener]\r",
+            "debug1: channel 0: new port-listener [port listener]",
+            "debug1: channel 0: new port-listener [port listener]\r",
+            "channel 12: new [port listener]",
+            "channel 123: new port-listener [port listener] \t\r",
+            "debug1: channel 0: new port-listener [port listener] (inactive timeout: 0)",
+            "channel 12: new port-listener [port listener] (inactive timeout: 300)\r",
         ] {
-            assert!(is_forward_ready(line, 49152), "{line:?}");
+            assert!(is_forward_ready(line), "{line:?}");
         }
-        assert!(is_forward_ready(
-            "debug1: Local forwarding listening on 127.0.0.1 port 1.",
-            1
-        ));
-        assert!(is_forward_ready(
-            "debug1: Local forwarding listening on 127.0.0.1 port 65535.",
-            65535
-        ));
     }
 
     #[test]
-    fn forward_ready_rejects_unrelated_lines_and_ports() {
+    fn forward_ready_rejects_pre_bind_and_unrelated_lines() {
         for line in [
             "",
+            "Local forwarding listening on 127.0.0.1 port 49152.",
+            "debug1: Local forwarding listening on 127.0.0.1 port 49152.",
             "debug1: Connecting to 127.0.0.1 port 49152.",
             "debug1: Local forwarding listening on ::1 port 49152.",
             "debug1: Local forwarding listening on 0.0.0.0 port 49152.",
@@ -420,14 +444,25 @@ mod tests {
             "debug1: Local forwarding listening on 127.0.0.1 port 4915.",
             "debug1: Local forwarding listening on 127.0.0.1 port 491520.",
             "debug1: Local forwarding listening on 127.0.0.1 port 49152x.",
+            "channel 0: new [client-session]",
+            "channel 0: new [direct-tcpip]",
+            "debug1: channel 0: new client-session [client-session] (inactive timeout: 0)",
+            "channel : new [port listener]",
+            "channel x: new [port listener]",
+            "channel -1: new [port listener]",
+            "channel 1x: new [port listener]",
+            "channel 0: new[port listener]",
+            "channel 0: free [port listener]",
+            "prefix channel 0: new [port listener]",
+            "debug2: channel 0: new [port listener]",
+            "channel 0: new [port listener] extra",
+            "channel 0: new [port listener] (inactive timeout: )",
+            "channel 0: new [port listener] (inactive timeout: x)",
+            "channel 0: new [port listener] (inactive timeout: 0) extra",
             "bind [127.0.0.1]:49152: Address already in use",
         ] {
-            assert!(!is_forward_ready(line, 49152), "{line:?}");
+            assert!(!is_forward_ready(line), "{line:?}");
         }
-        assert!(!is_forward_ready(
-            "debug1: Local forwarding listening on 127.0.0.1 port 49152.",
-            4915
-        ));
     }
 
     #[test]
