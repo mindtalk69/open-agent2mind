@@ -225,8 +225,8 @@
         "tests"
       ],
       "note": "2026-12-09: operator request; one-line probe answered via custom azfoundry provider in ~/.config/kilo/kilo.jsonc. No real task yet. 2026-12-12: lane relabelled from \"unassigned\" to \"review & tests\" (operator), matching its declared capabilities. 2026-12-13: a fleet Apply had stripped the azfoundry/ prefix (kilo rejects bare model names); pin restored by operator request, lane relabelled review & tests, re-verified by probe.",
-      "verifiedBy": "probe 2026-12-13T09:24:42.441Z",
-      "verifiedAt": "2026-12-13T09:24:42.442Z"
+      "verifiedBy": "probe 2026-12-13T16:20:34.719Z",
+      "verifiedAt": "2026-12-13T16:20:35.047Z"
     },
     {
       "agent": "goose",
