@@ -1,6 +1,6 @@
 # Architecture FX direction
 
-Type: `wayfinder:prototype` · Status: open · Assignee: — · Blocked by: —
+Type: `wayfinder:prototype` · Status: closed (out of scope) · Assignee: — · Blocked by: —
 Map: [open-agent2mind](MAP.md)
 
 ## Question
@@ -36,3 +36,7 @@ Windows build.
 
 - Which looks survive the FX lab?
 - How much motion by default (calm, lively, demo)?
+
+## Resolution (2026-12-12)
+
+Out of scope: operator moved the desktop UI to a Tauri shell over the web dashboard (see MAP.md). Not built in GPUI.

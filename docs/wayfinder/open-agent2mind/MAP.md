@@ -7,7 +7,7 @@ beside this one; each carries `Type`, `Status`, `Assignee` (the claim) and `Bloc
 ## Destination
 
 A hand-off **spec** for open-agent2mind, a new Rust project derived from agent2mind. It has a
-gpui-kit desktop client, and its workers run inside OpenShell sandboxes. The spec covers the PRD,
+Tauri desktop shell over the agent2mind web dashboard (gpui-kit app frozen, 2026-12-12), and its workers run inside OpenShell sandboxes. The spec covers the PRD,
 the architecture, the ADRs and a phased build plan that the fleet can execute.
 
 ## Notes
@@ -38,6 +38,10 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 
 <!-- one line per closed ticket -->
 
+- [Backend porting order and Node/Rust coexistence](07-backend-porting-strategy.md): Rust in front proxying to Node on loopback; port proxy+scopes, then live feed, then jsonl reads, policy writes last; one owner per state file; black-box HTTP contract suite is the parity bar.
+
+- [Desktop-to-server access and auth](05-remote-access-auth.md): the Tauri shell spawns an SSH tunnel to a loopback port; token in the OS keychain (file fallback); enforced read-only and later writes need scoped tokens.
+
 - [gpui-kit fit for a remote fleet dashboard](02-gpui-kit-fit.md): feasible. Bring your own reqwest + SSE; Architecture graph is custom `canvas`; pin Kit exactly; Windows has no headless renderer.
 - [agent2mind API and data-contract inventory](03-agent2mind-api-inventory.md): 77 routes; one SSE live feed; single shared token, no scopes; policy gates written by CLI/MCP/supervisors, not HTTP, so file formats are the real contract.
 - [OpenShell integration surface for running a Dispatch](01-openshell-integration-surface.md): feasible on paper; worktree needs isolation-bypassing bind mount + UID match; credential driver can keep secrets in our vault; no push from sandbox; host meets requirements, spike needed.
@@ -62,9 +66,7 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 - **Shared instances:** several people using one Core install (accounts, permissions, shared editing of
   orchestrations); waits on remote access/auth and scoped tokens.
 - **T3 Code add-in:** parked until T3 publishes an extension surface.
-- **Fleet geo map and Architecture FX:** the geo map has a static flat view on main (2026-12-12), motion and globe next; both see [Fleet geo map in Rust](11-fleet-geo-map.md)
-  and [Architecture FX direction](12-architecture-fx-direction.md) (added 2026-12-12).
-- **Scoped tokens:** a read-only and a write scope in the Rust core, the prerequisite for desktop writes.
+- **Scoped tokens:** a read-only and a write scope in the Rust core, the prerequisite for desktop writes. Now step 0 of the porting order (the front proxy enforces them on Node's routes too); the scope model itself is still to specify.
 - **Fleet lanes for the build:** done 2026-12-11. A qwen lane exists (currently out of its prepaid model
   pack) and every lane in `docs/agents/fleet.json` declares `capabilities` (commit `29c4198`). Still open:
   no lane covers `perf`, `docs`, `migration` or `research` tasks.
@@ -75,6 +77,7 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 
 ## Out of scope
 
+- Fleet geo map in Rust ([ticket 11](11-fleet-geo-map.md)) and Architecture FX in GPUI ([ticket 12](12-architecture-fx-direction.md)): closed 2026-12-12, the Tauri shell reuses the web dashboard's own map and Architecture view; gpui `app/` is frozen.
 - Browser or WebAssembly replacement of the current dashboard. The web dashboard stays in agent2mind.
 - Mobile, terminal and embedded clients (nsh territory).
 - Replacing Hermes or JEV with OpenShell's gateway.
