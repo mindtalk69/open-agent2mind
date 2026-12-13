@@ -267,7 +267,11 @@ fn forget_reports_keychain_failure() {
         forget(dir.path(), &secrets),
         Err("Could not remove the token from the OS keychain".to_owned())
     );
-    assert_eq!(load(dir.path(), &secrets), Some(saved));
+    // A failed keychain delete must still drop the server identity, so the
+    // orphaned token is inert: nothing is loadable and server.json is gone.
+    assert_eq!(load(dir.path(), &secrets), None);
+    assert!(!dir.path().join("server.json").exists());
+    assert!(secrets.get().is_some());
 }
 
 #[test]
