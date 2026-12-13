@@ -22,3 +22,4 @@ tauri = { version = "2", features = [] }
 a2m-connect = { path = "../crates/a2m-connect" }
 url = "2"
 serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
