@@ -2,11 +2,12 @@
 
 use a2m_connect::{
     connect::{ConnectError, ProbeOutcome, launch_url, normalize_server_url, probe},
-    store::{self, KeyringStore, Saved},
+    store::{self, KeyringStore, Saved, SecretStore},
     tunnel::{self, Tunnel, TunnelConfig},
     tunnel_settings::{self, TunnelSettings},
 };
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
 use tauri::{
     Manager, WebviewWindow,
@@ -83,8 +84,22 @@ fn disconnect(app: &tauri::AppHandle) {
         .unwrap_or_else(|error| error.into_inner()) = None;
 }
 
-fn tunnel_saved_identity(remote_port: u16) -> url::Url {
-    url::Url::parse(&format!("http://127.0.0.1:{remote_port}")).expect("valid loopback URL")
+fn tunnel_saved_identity(settings: &TunnelSettings) -> url::Url {
+    // store::save retains only the origin, so the SSH destination must be in
+    // the hostname, separate from both the live loopback URL and direct mode.
+    let destination = format!(
+        "{}\0{}\0{}",
+        settings.host.to_ascii_lowercase(),
+        settings.user,
+        settings.ssh_port,
+    );
+    let hash = format!("{:x}", Sha256::digest(destination.as_bytes()));
+    url::Url::parse(&format!(
+        "http://ssh-{}.tunnel.invalid:{}",
+        &hash[..16],
+        settings.remote_port,
+    ))
+    .expect("valid tunnel identity URL")
 }
 
 fn config_dir_or_err() -> Result<std::path::PathBuf, String> {
@@ -100,10 +115,35 @@ fn saved_token_for(server: &url::Url, saved: Option<Saved>) -> String {
 
 fn forget_saved_inner() -> Result<(), String> {
     let dir = config_dir_or_err()?;
+    forget_saved_at(&dir, &KeyringStore)
+}
+
+fn forget_saved_at(dir: &std::path::Path, secrets: &dyn SecretStore) -> Result<(), String> {
     // Clear the non-secret settings even if the keychain is unavailable.
-    let tunnel_result = tunnel_settings::forget(&dir);
-    store::forget(&dir, &KeyringStore)?;
-    tunnel_result
+    let secret_result = store::forget(dir, secrets);
+    let tunnel_result = tunnel_settings::forget(dir);
+    secret_result.and(tunnel_result)
+}
+
+fn commit_saved(
+    dir: &std::path::Path,
+    secrets: &dyn SecretStore,
+    saved: &Saved,
+    tunnel: Option<&TunnelSettings>,
+) -> Result<(), String> {
+    let result = store::save(dir, secrets, saved).and_then(|()| {
+        if let Some(settings) = tunnel {
+            tunnel_settings::save(dir, settings)
+        } else {
+            tunnel_settings::forget(dir)
+        }
+    });
+    if result.is_err() {
+        // A token must never survive beside a stale or missing SSH route.
+        // Preserve the original error even if best-effort rollback also fails.
+        let _ = forget_saved_at(dir, secrets);
+    }
+    result
 }
 
 fn dashboard_url(server: &url::Url, token: &str, outcome: ProbeOutcome) -> url::Url {
@@ -125,7 +165,7 @@ fn saved_server() -> Result<Option<SavedServer>, String> {
     let dir = config_dir_or_err()?;
     Ok(store::load(&dir, &KeyringStore).map(|saved| SavedServer {
         tunnel: tunnel_settings::load(&dir)
-            .filter(|settings| saved.server == tunnel_saved_identity(settings.remote_port)),
+            .filter(|settings| saved.server == tunnel_saved_identity(settings)),
         server: saved.server.to_string(),
     }))
 }
@@ -156,8 +196,8 @@ async fn connect(
         .await
         .map_err(|_| "Could not start the SSH tunnel".to_owned())??;
         (
-            tunnel_saved_identity(local_port),
-            tunnel_saved_identity(settings.remote_port),
+            url::Url::parse(&format!("http://127.0.0.1:{local_port}")).expect("valid loopback URL"),
+            tunnel_saved_identity(settings),
         )
     } else {
         let server = normalize_server_url(&server).map_err(|error| error.to_string())?;
@@ -191,7 +231,7 @@ async fn connect(
     }
     if let Some(dir) = dir {
         if remember {
-            store::save(
+            commit_saved(
                 &dir,
                 &KeyringStore,
                 &Saved {
@@ -201,12 +241,8 @@ async fn connect(
                         ProbeOutcome::Open => String::new(),
                     },
                 },
+                tunnel.as_ref(),
             )?;
-            if let Some(settings) = &tunnel {
-                tunnel_settings::save(&dir, settings)?;
-            } else {
-                tunnel_settings::forget(&dir)?;
-            }
         } else {
             // Without `remember` there must be nothing to auto-connect with next launch.
             tunnel_settings::forget(&dir)?;
@@ -231,7 +267,8 @@ async fn connect(
 }
 
 #[tauri::command]
-fn forget_saved() -> Result<(), String> {
+fn forget_saved(app: tauri::AppHandle) -> Result<(), String> {
+    disconnect(&app);
     forget_saved_inner()
 }
 
@@ -317,6 +354,54 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use a2m_connect::store::MemStore;
+    use std::{
+        fs,
+        path::PathBuf,
+        sync::atomic::{AtomicU64, Ordering},
+    };
+
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new() -> Self {
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "a2m-shell-{}-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos(),
+                NEXT.fetch_add(1, Ordering::Relaxed),
+            ));
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn settings() -> TunnelSettings {
+        TunnelSettings {
+            host: "host-a.example".to_owned(),
+            user: "alice".to_owned(),
+            key_path: None,
+            remote_port: 3000,
+            ssh_port: 22,
+        }
+    }
+
+    fn saved_tunnel() -> Saved {
+        Saved {
+            server: tunnel_saved_identity(&settings()),
+            token: "saved-secret".to_owned(),
+        }
+    }
 
     #[test]
     fn replacement_cancels_only_the_previous_attempt() {
@@ -340,22 +425,204 @@ mod tests {
     }
 
     #[test]
-    fn tunnel_identity_uses_remote_port_for_saved_token() {
-        let identity = tunnel_saved_identity(3000);
-        assert_eq!(identity.as_str(), "http://127.0.0.1:3000/");
-        let saved = Saved {
-            server: identity.clone(),
-            token: "saved-secret".to_owned(),
-        };
+    fn tunnel_identity_binds_every_destination_field() {
+        let settings = settings();
+        let identity = tunnel_saved_identity(&settings);
+        assert_eq!(identity, tunnel_saved_identity(&settings));
         assert_eq!(
-            saved_token_for(&tunnel_saved_identity(3000), Some(saved.clone())),
+            identity,
+            tunnel_saved_identity(&TunnelSettings {
+                host: "HOST-A.EXAMPLE".to_owned(),
+                ..settings.clone()
+            })
+        );
+        for other in [
+            TunnelSettings {
+                host: "host-b.example".to_owned(),
+                ..settings.clone()
+            },
+            TunnelSettings {
+                user: "bob".to_owned(),
+                ..settings.clone()
+            },
+            TunnelSettings {
+                ssh_port: 2222,
+                ..settings.clone()
+            },
+            TunnelSettings {
+                remote_port: 4000,
+                ..settings.clone()
+            },
+        ] {
+            assert_ne!(identity, tunnel_saved_identity(&other));
+        }
+        assert_eq!(normalize_server_url(identity.as_str()).unwrap(), identity);
+        assert_ne!(
+            identity,
+            normalize_server_url("http://127.0.0.1:3000").unwrap()
+        );
+    }
+
+    #[test]
+    fn saved_tunnel_token_survives_origin_only_persistence() {
+        let dir = TestDir::new();
+        let secrets = MemStore::default();
+        // HTTP's default port is removed by URL normalization too.
+        for remote_port in [80, 3000] {
+            let settings = TunnelSettings {
+                remote_port,
+                ..settings()
+            };
+            let saved = Saved {
+                server: tunnel_saved_identity(&settings),
+                ..saved_tunnel()
+            };
+            commit_saved(&dir.0, &secrets, &saved, Some(&settings)).unwrap();
+            let loaded = store::load(&dir.0, &secrets).unwrap();
+            assert_eq!(loaded, saved);
+            assert_eq!(
+                loaded.server,
+                tunnel_saved_identity(&tunnel_settings::load(&dir.0).unwrap())
+            );
+        }
+    }
+
+    #[test]
+    fn saved_token_never_crosses_tunnel_destinations_or_direct_mode() {
+        let saved = saved_tunnel();
+        assert_eq!(
+            saved_token_for(&tunnel_saved_identity(&settings()), Some(saved.clone())),
             "saved-secret"
         );
+        let other = TunnelSettings {
+            host: "host-b.example".to_owned(),
+            ..settings()
+        };
         assert_eq!(
-            saved_token_for(&tunnel_saved_identity(4000), Some(saved)),
+            saved_token_for(&tunnel_saved_identity(&other), Some(saved.clone())),
             ""
         );
-        assert_eq!(tunnel_saved_identity(80).as_str(), "http://127.0.0.1/");
+        let direct = normalize_server_url("http://127.0.0.1:3000").unwrap();
+        assert_eq!(saved_token_for(&direct, Some(saved.clone())), "");
+        assert_eq!(
+            saved_token_for(
+                &saved.server,
+                Some(Saved {
+                    server: direct,
+                    token: "direct-secret".to_owned(),
+                })
+            ),
+            ""
+        );
+    }
+
+    #[test]
+    fn failed_tunnel_commit_rolls_back_credentials_and_route() {
+        for previously_saved in [false, true] {
+            let dir = TestDir::new();
+            let secrets = MemStore::default();
+            if previously_saved {
+                commit_saved(&dir.0, &secrets, &saved_tunnel(), Some(&settings())).unwrap();
+            }
+            fs::create_dir(dir.0.join("tunnel.json.tmp")).unwrap();
+            let error =
+                commit_saved(&dir.0, &secrets, &saved_tunnel(), Some(&settings())).unwrap_err();
+            assert_eq!(
+                error,
+                tunnel_settings::save(&dir.0, &settings()).unwrap_err()
+            );
+            assert_eq!(secrets.get(), None);
+            assert!(!dir.0.join("server.json").exists());
+            assert!(!dir.0.join("tunnel.json").exists());
+        }
+    }
+
+    #[test]
+    fn failed_credential_commit_also_clears_the_old_route() {
+        let dir = TestDir::new();
+        let secrets = MemStore::default();
+        tunnel_settings::save(&dir.0, &settings()).unwrap();
+        fs::create_dir(dir.0.join("server.json.tmp")).unwrap();
+        assert!(commit_saved(&dir.0, &secrets, &saved_tunnel(), Some(&settings())).is_err());
+        assert_eq!(secrets.get(), None);
+        assert!(!dir.0.join("server.json").exists());
+        assert!(!dir.0.join("tunnel.json").exists());
+    }
+
+    #[test]
+    fn direct_commit_clears_the_previous_tunnel_route() {
+        let dir = TestDir::new();
+        let secrets = MemStore::default();
+        commit_saved(&dir.0, &secrets, &saved_tunnel(), Some(&settings())).unwrap();
+        let direct = Saved {
+            server: normalize_server_url("http://127.0.0.1:3000").unwrap(),
+            token: "direct-secret".to_owned(),
+        };
+        commit_saved(&dir.0, &secrets, &direct, None).unwrap();
+        assert_eq!(store::load(&dir.0, &secrets), Some(direct));
+        assert!(!dir.0.join("tunnel.json").exists());
+    }
+
+    #[test]
+    fn failed_direct_commit_rolls_back_credentials() {
+        let dir = TestDir::new();
+        let secrets = MemStore::default();
+        fs::create_dir(dir.0.join("tunnel.json")).unwrap();
+        let direct = Saved {
+            server: normalize_server_url("http://127.0.0.1:3000").unwrap(),
+            token: "direct-secret".to_owned(),
+        };
+        assert!(commit_saved(&dir.0, &secrets, &direct, None).is_err());
+        assert_eq!(secrets.get(), None);
+        assert!(!dir.0.join("server.json").exists());
+    }
+
+    #[test]
+    fn forget_attempts_both_clears_and_returns_the_first_error() {
+        struct FailingClear<'a>(&'a std::path::Path);
+
+        impl SecretStore for FailingClear<'_> {
+            fn get(&self) -> Option<String> {
+                unreachable!()
+            }
+
+            fn set(&self, _: &str) -> Result<(), String> {
+                unreachable!()
+            }
+
+            fn clear(&self) -> Result<(), String> {
+                assert!(
+                    self.0.join("tunnel.json").exists(),
+                    "secret must clear first"
+                );
+                Err("secret clear failed".to_owned())
+            }
+        }
+
+        let dir = TestDir::new();
+        tunnel_settings::save(&dir.0, &settings()).unwrap();
+        assert_eq!(
+            forget_saved_at(&dir.0, &FailingClear(&dir.0)),
+            Err("secret clear failed".to_owned())
+        );
+        assert!(!dir.0.join("tunnel.json").exists());
+        // If both clears fail, the secret error still takes precedence.
+        fs::create_dir(dir.0.join("tunnel.json")).unwrap();
+        assert_eq!(
+            forget_saved_at(&dir.0, &FailingClear(&dir.0)),
+            Err("secret clear failed".to_owned())
+        );
+    }
+
+    #[test]
+    fn forget_clears_credentials_even_when_route_removal_fails() {
+        let dir = TestDir::new();
+        let secrets = MemStore::default();
+        store::save(&dir.0, &secrets, &saved_tunnel()).unwrap();
+        fs::create_dir(dir.0.join("tunnel.json")).unwrap();
+        assert!(forget_saved_at(&dir.0, &secrets).is_err());
+        assert_eq!(secrets.get(), None);
+        assert!(!dir.0.join("server.json").exists());
     }
 
     #[test]

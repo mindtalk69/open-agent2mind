@@ -2442,6 +2442,8 @@ name = "oa2m-shell"
 version = "0.1.0"
 dependencies = [
  "a2m-connect",
+ "serde",
+ "sha2 0.10.9",
  "tauri",
  "tauri-build",
  "url",
