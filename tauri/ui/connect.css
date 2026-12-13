@@ -17,6 +17,7 @@ body {
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 14px;
   line-height: 1.5;
+  padding: 24px 0;
 }
 
 .card {
@@ -42,6 +43,18 @@ h1 {
 form {
   display: flex;
   flex-direction: column;
+}
+
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+legend {
+  margin-bottom: 12px;
+  color: #8394ab;
 }
 
 label {

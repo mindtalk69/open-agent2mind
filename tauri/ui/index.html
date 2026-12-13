@@ -11,8 +11,24 @@
 <h1>open-agent2mind</h1>
 <p class="subtitle">Connect to your agent2mind server.</p>
 <form id="connect-form">
+<div id="server-fields">
 <label for="server">Server</label>
 <input id="server" name="server" type="text" placeholder="http://mlk-server:3000" autocomplete="url" spellcheck="false">
+</div>
+<label class="remember" for="use-ssh"><input id="use-ssh" name="use-ssh" type="checkbox" aria-controls="ssh-fields" aria-expanded="false"> Connect through SSH</label>
+<fieldset id="ssh-fields" hidden disabled>
+<legend>SSH connection</legend>
+<label for="ssh-host">Host</label>
+<input id="ssh-host" name="ssh-host" type="text" placeholder="mlk-server" autocomplete="off" spellcheck="false">
+<label for="ssh-user">User</label>
+<input id="ssh-user" name="ssh-user" type="text" autocomplete="username" spellcheck="false">
+<label for="ssh-key-path">Key path (optional)</label>
+<input id="ssh-key-path" name="ssh-key-path" type="text" autocomplete="off" spellcheck="false">
+<label for="remote-port">Remote port</label>
+<input id="remote-port" name="remote-port" type="text" inputmode="numeric" value="3000" autocomplete="off" spellcheck="false">
+<label for="ssh-port">SSH port</label>
+<input id="ssh-port" name="ssh-port" type="text" inputmode="numeric" value="22" autocomplete="off" spellcheck="false">
+</fieldset>
 <label for="token">Token</label>
 <input id="token" name="token" type="password" autocomplete="current-password">
 <label class="remember" for="remember"><input id="remember" name="remember" type="checkbox" checked> Remember on this computer</label>
