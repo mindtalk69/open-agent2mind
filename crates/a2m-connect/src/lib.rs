@@ -3,3 +3,4 @@
 pub mod connect;
 pub mod store;
 pub mod tunnel;
+pub mod tunnel_settings;
