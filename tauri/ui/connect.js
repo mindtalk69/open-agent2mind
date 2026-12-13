@@ -89,8 +89,8 @@ window.addEventListener("DOMContentLoaded", async function () {
   }
   // A slow keychain lookup must not replace edits or start a second connection.
   if (userInteracted) return;
-  if (saved && saved.server) {
-    serverInput.value = saved.server;
+  if (saved && (saved.tunnel || saved.server)) {
+    serverInput.value = saved.tunnel ? "" : saved.server;
     if (saved.tunnel) {
       sshInput.checked = true;
       hostInput.value = saved.tunnel.host;
@@ -104,7 +104,7 @@ window.addEventListener("DOMContentLoaded", async function () {
   var params = new URLSearchParams(window.location.search);
   // Auto-connect only when launched without ?manual=1. The token stays in
   // the OS keychain: an empty token tells the Rust command to use the saved one.
-  if (saved && saved.server && !params.getAll("manual").includes("1")) {
+  if (saved && (saved.tunnel || saved.server) && !params.getAll("manual").includes("1")) {
     await doConnect();
   }
 });
