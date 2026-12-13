@@ -106,9 +106,30 @@ fn config_dir_or_err() -> Result<std::path::PathBuf, String> {
     store::config_dir().ok_or_else(|| NO_CONFIG_DIR.to_owned())
 }
 
-fn saved_token_for(server: &url::Url, saved: Option<Saved>) -> String {
+fn direct_server_url(server: &str) -> Result<url::Url, String> {
+    let server = normalize_server_url(server).map_err(|error| error.to_string())?;
+    if is_tunnel_identity(&server) {
+        return Err("Saved SSH tunnel identities cannot be used as direct servers; enable SSH and provide the tunnel settings".to_owned());
+    }
+    Ok(server)
+}
+
+fn is_tunnel_identity(server: &url::Url) -> bool {
+    server
+        .host_str()
+        .is_some_and(|host| host.trim_end_matches('.').ends_with(".tunnel.invalid"))
+}
+
+fn saved_token_for(
+    server: &url::Url,
+    tunnel: Option<&TunnelSettings>,
+    saved: Option<Saved>,
+) -> String {
     saved
-        .filter(|saved| saved.server == *server)
+        .filter(|saved| match tunnel {
+            Some(settings) => saved.server == tunnel_saved_identity(settings),
+            None => !is_tunnel_identity(&saved.server) && saved.server == *server,
+        })
         .map(|saved| saved.token)
         .unwrap_or_default()
 }
@@ -163,11 +184,24 @@ struct SavedServer {
 #[tauri::command]
 fn saved_server() -> Result<Option<SavedServer>, String> {
     let dir = config_dir_or_err()?;
-    Ok(store::load(&dir, &KeyringStore).map(|saved| SavedServer {
-        tunnel: tunnel_settings::load(&dir)
-            .filter(|settings| saved.server == tunnel_saved_identity(settings)),
-        server: saved.server.to_string(),
-    }))
+    Ok(saved_server_at(&dir, &KeyringStore))
+}
+
+fn saved_server_at(dir: &std::path::Path, secrets: &dyn SecretStore) -> Option<SavedServer> {
+    let saved = store::load(dir, secrets)?;
+    if is_tunnel_identity(&saved.server) {
+        let settings = tunnel_settings::load(dir)
+            .filter(|settings| saved.server == tunnel_saved_identity(settings))?;
+        Some(SavedServer {
+            server: String::new(),
+            tunnel: Some(settings),
+        })
+    } else {
+        Some(SavedServer {
+            server: saved.server.to_string(),
+            tunnel: None,
+        })
+    }
 }
 
 #[tauri::command]
@@ -200,7 +234,7 @@ async fn connect(
             tunnel_saved_identity(settings),
         )
     } else {
-        let server = normalize_server_url(&server).map_err(|error| error.to_string())?;
+        let server = direct_server_url(&server)?;
         (server.clone(), server)
     };
     let dir = if remember {
@@ -213,6 +247,7 @@ async fn connect(
     let effective_token = if token.is_empty() {
         saved_token_for(
             &saved_identity,
+            tunnel.as_ref(),
             dir.as_deref()
                 .and_then(|dir| store::load(dir, &KeyringStore)),
         )
@@ -404,6 +439,137 @@ mod tests {
     }
 
     #[test]
+    fn direct_mode_rejects_tunnel_identities_before_probing() {
+        for server in [
+            saved_tunnel().server.to_string(),
+            "https://SSH-0123456789ABCDEF.TUNNEL.INVALID:3000/".to_owned(),
+            "http://ssh-0123456789abcdef.tunnel.invalid.:3000/".to_owned(),
+        ] {
+            // This synchronous validation is the direct-mode gate in connect,
+            // before credential lookup or the first async network operation.
+            let error = direct_server_url(&server).unwrap_err();
+            assert!(error.contains("SSH"));
+        }
+        for server in [
+            "https://direct.example:3000/",
+            "http://127.0.0.1:3000/",
+            "https://tunnel.invalid.example/",
+        ] {
+            assert!(direct_server_url(server).is_ok());
+        }
+    }
+
+    #[test]
+    fn saved_token_mode_matrix() {
+        let settings = settings();
+        let other_settings = TunnelSettings {
+            host: "host-b.example".to_owned(),
+            ..settings.clone()
+        };
+        let direct = normalize_server_url("http://127.0.0.1:3000").unwrap();
+        let other_direct = normalize_server_url("http://other.example:3000").unwrap();
+        let tunnel = saved_tunnel();
+        let direct_saved = Saved {
+            server: direct.clone(),
+            token: "direct-secret".to_owned(),
+        };
+        for (server, request_tunnel, saved, expected) in [
+            (&direct, None, &direct_saved, "direct-secret"),
+            (&other_direct, None, &direct_saved, ""),
+            (&tunnel.server, None, &tunnel, ""),
+            (&direct, None, &tunnel, ""),
+            (&direct, Some(&settings), &tunnel, "saved-secret"),
+            (&direct, Some(&other_settings), &tunnel, ""),
+            (&direct, Some(&settings), &direct_saved, ""),
+            (&other_direct, Some(&other_settings), &direct_saved, ""),
+        ] {
+            assert_eq!(
+                saved_token_for(server, request_tunnel, Some(saved.clone())),
+                expected,
+                "server={server}, tunnel={request_tunnel:?}, saved={}",
+                saved.server,
+            );
+        }
+    }
+
+    #[test]
+    fn saved_server_hides_tunnel_identity_and_requires_matching_settings() {
+        let dir = TestDir::new();
+        let secrets = MemStore::default();
+        assert!(saved_server_at(&dir.0, &secrets).is_none());
+        store::save(&dir.0, &secrets, &saved_tunnel()).unwrap();
+        assert!(saved_server_at(&dir.0, &secrets).is_none());
+        fs::write(dir.0.join("tunnel.json"), "not json").unwrap();
+        assert!(saved_server_at(&dir.0, &secrets).is_none());
+        let other = TunnelSettings {
+            host: "host-b.example".to_owned(),
+            ..settings()
+        };
+        tunnel_settings::save(&dir.0, &other).unwrap();
+        assert!(saved_server_at(&dir.0, &secrets).is_none());
+        tunnel_settings::save(&dir.0, &settings()).unwrap();
+        let saved = saved_server_at(&dir.0, &secrets).unwrap();
+        assert_eq!(saved.server, "");
+        assert_eq!(saved.tunnel, Some(settings()));
+    }
+
+    #[test]
+    fn saved_server_keeps_direct_mode_with_or_without_stale_tunnel_settings() {
+        let dir = TestDir::new();
+        let secrets = MemStore::default();
+        let direct = Saved {
+            server: normalize_server_url("https://direct.example:3443").unwrap(),
+            token: "direct-secret".to_owned(),
+        };
+        store::save(&dir.0, &secrets, &direct).unwrap();
+        for stale_tunnel in [false, true] {
+            if stale_tunnel {
+                tunnel_settings::save(&dir.0, &settings()).unwrap();
+            }
+            let saved = saved_server_at(&dir.0, &secrets).unwrap();
+            assert_eq!(saved.server, "https://direct.example:3443/");
+            assert_eq!(saved.tunnel, None);
+        }
+    }
+
+    #[test]
+    fn failed_tunnel_commit_with_failed_secret_clear_leaves_nothing_loadable() {
+        struct FailingClear(MemStore);
+
+        impl SecretStore for FailingClear {
+            fn get(&self) -> Option<String> {
+                self.0.get()
+            }
+
+            fn set(&self, value: &str) -> Result<(), String> {
+                self.0.set(value)
+            }
+
+            fn clear(&self) -> Result<(), String> {
+                Err("secret clear failed".to_owned())
+            }
+        }
+
+        for previously_saved in [false, true] {
+            let dir = TestDir::new();
+            let secrets = FailingClear(MemStore::default());
+            if previously_saved {
+                commit_saved(&dir.0, &secrets, &saved_tunnel(), Some(&settings())).unwrap();
+            }
+            fs::create_dir(dir.0.join("tunnel.json.tmp")).unwrap();
+            let original_error = tunnel_settings::save(&dir.0, &settings()).unwrap_err();
+            assert_eq!(
+                commit_saved(&dir.0, &secrets, &saved_tunnel(), Some(&settings())),
+                Err(original_error),
+            );
+            assert!(secrets.get().is_some(), "the keychain clear really failed");
+            assert_eq!(store::load(&dir.0, &secrets), None);
+            assert!(!dir.0.join("server.json").exists());
+            assert!(!dir.0.join("tunnel.json").exists());
+        }
+    }
+
+    #[test]
     fn replacement_cancels_only_the_previous_attempt() {
         let attempts = ConnectionAttempts::default();
         let first = begin_connection(&attempts);
@@ -491,7 +657,11 @@ mod tests {
     fn saved_token_never_crosses_tunnel_destinations_or_direct_mode() {
         let saved = saved_tunnel();
         assert_eq!(
-            saved_token_for(&tunnel_saved_identity(&settings()), Some(saved.clone())),
+            saved_token_for(
+                &tunnel_saved_identity(&settings()),
+                Some(&settings()),
+                Some(saved.clone())
+            ),
             "saved-secret"
         );
         let other = TunnelSettings {
@@ -499,14 +669,19 @@ mod tests {
             ..settings()
         };
         assert_eq!(
-            saved_token_for(&tunnel_saved_identity(&other), Some(saved.clone())),
+            saved_token_for(
+                &tunnel_saved_identity(&other),
+                Some(&other),
+                Some(saved.clone())
+            ),
             ""
         );
         let direct = normalize_server_url("http://127.0.0.1:3000").unwrap();
-        assert_eq!(saved_token_for(&direct, Some(saved.clone())), "");
+        assert_eq!(saved_token_for(&direct, None, Some(saved.clone())), "");
         assert_eq!(
             saved_token_for(
                 &saved.server,
+                Some(&settings()),
                 Some(Saved {
                     server: direct,
                     token: "direct-secret".to_owned(),
@@ -634,7 +809,7 @@ mod tests {
         };
         for token in [
             "supplied-secret".to_owned(),
-            saved_token_for(&server, Some(saved)),
+            saved_token_for(&server, None, Some(saved)),
         ] {
             let url = dashboard_url(&server, &token, ProbeOutcome::Open);
             assert_eq!(url.as_str(), "https://h:3443/");
@@ -658,20 +833,23 @@ mod tests {
             server: server.clone(),
             token: "secret".to_owned(),
         };
-        assert_eq!(saved_token_for(&server, Some(saved.clone())), "secret");
+        assert_eq!(
+            saved_token_for(&server, None, Some(saved.clone())),
+            "secret"
+        );
         for address in [
             "http://other:3000",
             "https://saved:3000",
             "http://saved:4000",
         ] {
             let other = normalize_server_url(address).unwrap();
-            assert_eq!(saved_token_for(&other, Some(saved.clone())), "");
+            assert_eq!(saved_token_for(&other, None, Some(saved.clone())), "");
         }
     }
 
     #[test]
     fn missing_saved_connection_uses_an_empty_token() {
         let server = normalize_server_url("http://saved:3000").unwrap();
-        assert_eq!(saved_token_for(&server, None), "");
+        assert_eq!(saved_token_for(&server, None, None), "");
     }
 }

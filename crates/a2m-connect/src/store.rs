@@ -138,10 +138,62 @@ pub fn save(dir: &Path, secrets: &dyn SecretStore, s: &Saved) -> Result<(), Stri
 }
 
 pub fn forget(dir: &Path, secrets: &dyn SecretStore) -> Result<(), String> {
-    secrets.clear()?;
-    match fs::remove_file(dir.join(SERVER_FILE)) {
+    let secret_result = secrets.clear();
+    // Without the server identity, a token left in the keychain is inert.
+    let server_result = match fs::remove_file(dir.join(SERVER_FILE)) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.to_string()),
+    };
+    secret_result.and(server_result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_secret_clear_still_removes_server_file() {
+        struct FailingClear(MemStore);
+
+        impl SecretStore for FailingClear {
+            fn get(&self) -> Option<String> {
+                self.0.get()
+            }
+
+            fn set(&self, value: &str) -> Result<(), String> {
+                self.0.set(value)
+            }
+
+            fn clear(&self) -> Result<(), String> {
+                Err("secret clear failed".to_owned())
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let secrets = FailingClear(MemStore::default());
+        save(
+            dir.path(),
+            &secrets,
+            &Saved {
+                server: Url::parse("https://direct.example/").unwrap(),
+                token: "saved-secret".to_owned(),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            forget(dir.path(), &secrets),
+            Err("secret clear failed".to_owned()),
+        );
+        assert!(!dir.path().join(SERVER_FILE).exists());
+        assert_eq!(load(dir.path(), &secrets), None);
+        assert!(secrets.get().is_some());
+
+        // Even if removing server.json fails too, return the first error.
+        fs::create_dir(dir.path().join(SERVER_FILE)).unwrap();
+        assert_eq!(
+            forget(dir.path(), &secrets),
+            Err("secret clear failed".to_owned()),
+        );
     }
 }
