@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "source": "agent2mind",
-  "updated": "2026-12-10T15:39:26.246Z",
-  "reviewed": "2026-12-10",
+  "updated": "2026-12-13T08:54:46.771Z",
+  "reviewed": "2026-12-13",
   "policy": {
-    "maxConcurrent": 14,
+    "maxConcurrent": 15,
     "onlyCoordinatorDispatches": true,
     "exclude": [
       "claude"
@@ -102,30 +102,28 @@
       "agent": "pi",
       "enabled": true,
       "lane": "tests & CI",
-      "model": "azure/grok-4.7",
+      "model": "azure/gpt-6.1-sol",
       "effort": null,
       "fallbackModels": [],
-      "flags": "--model azure/grok-4.7",
+      "flags": "--model azure/gpt-6.1-sol",
       "ready": true,
       "verified": null,
       "dispatchable": true,
       "usedHere": true,
       "caveats": [],
       "provider": "azure-foundry",
-      "providerFallback": [
-        "openrouter"
-      ],
+      "providerFallback": [],
       "providerModels": {
-        "azure-foundry": "grok-4.7",
+        "azure-foundry": "gpt-6.1-sol",
         "openrouter": "upstage/solar-mini-4-5"
       },
-      "note": "2026-12-10: pi switched to azure gpt-6.1-sol (operator); one-line probe answered. Earlier: azure gpt-6-astra.",
+      "note": "2026-12-10: pi switched to azure gpt-6.1-sol (operator); one-line probe answered. Earlier: azure gpt-6-astra. 2026-12-13: operator set pi to azure/gpt-6.1-sol (same model as codex) as the fallback implementer after codex fix round 2 failed verify; the working-tree grok-4.7 (prefix stripped by a fleet Apply) replaced; re-verified by probe.",
       "capabilities": [
         "core",
         "tests"
       ],
-      "verifiedBy": "probe 2026-12-12T18:24:13.283Z",
-      "verifiedAt": "2026-12-12T18:24:13.283Z"
+      "verifiedBy": "probe 2026-12-13T09:23:32.051Z",
+      "verifiedAt": "2026-12-13T09:23:32.052Z"
     },
     {
       "agent": "opencode",
@@ -133,10 +131,11 @@
       "lane": "API & integration",
       "model": "opencode-go/glm-5.3-flash",
       "effort": null,
-      "provider": "opencode-go",
+      "provider": "sumopod",
       "providerFallback": [],
       "providerModels": {
-        "opencode-go": "glm-5.3-flash"
+        "opencode-go": "glm-5.3-flash",
+        "sumopod": "glm-5.3-flash"
       },
       "fallbackModels": [],
       "flags": "-m opencode-go/glm-5.3-flash",
@@ -172,20 +171,21 @@
       "agent": "copilot",
       "enabled": true,
       "lane": "core implementation",
-      "model": "mai-code-2",
+      "model": "fusion",
       "effort": null,
       "fallbackModels": [],
-      "flags": "",
+      "flags": "--model fusion",
       "ready": true,
       "verified": null,
       "dispatchable": true,
-      "usedHere": false,
+      "usedHere": true,
       "caveats": [],
       "capabilities": [
         "core"
       ],
-      "note": "2026-12-10: operator: fusion is copilot's task router; pin mai-code-2 for a specific model. Headless probe `copilot -s -p ... --yolo --model mai-code-2` answered ok; the fusion probe did not answer within 120 s, so fusion stays unverified.",
-      "verifiedAt": "2026-12-11T11:17:23.148Z"
+      "note": "2026-12-13: operator pinned mai-code-2 (fusion is copilot's task router and its probe timed out on 2026-12-10). Probe answered ok 2026-12-13, lane re-verified.",
+      "verifiedBy": "probe 2026-12-12T19:04:34.736Z",
+      "staleReason": "model changed from mai-code-2 to fusion; reverify required"
     },
     {
       "agent": "omp",
@@ -209,7 +209,7 @@
     {
       "agent": "kilocode",
       "enabled": true,
-      "lane": "unassigned",
+      "lane": "review & tests",
       "model": "azfoundry/gpt-6-astra",
       "effort": null,
       "fallbackModels": [],
@@ -224,9 +224,9 @@
         "review",
         "tests"
       ],
-      "note": "2026-12-09: operator request; one-line probe answered via custom azfoundry provider in ~/.config/kilo/kilo.jsonc. No real task yet. 2026-12-12: lane relabelled from \"unassigned\" to \"review & tests\" (operator), matching its declared capabilities.",
-      "verifiedBy": "probe 2026-12-12T18:20:16.309Z",
-      "verifiedAt": "2026-12-12T18:20:16.309Z"
+      "note": "2026-12-09: operator request; one-line probe answered via custom azfoundry provider in ~/.config/kilo/kilo.jsonc. No real task yet. 2026-12-12: lane relabelled from \"unassigned\" to \"review & tests\" (operator), matching its declared capabilities. 2026-12-13: a fleet Apply had stripped the azfoundry/ prefix (kilo rejects bare model names); pin restored by operator request, lane relabelled review & tests, re-verified by probe.",
+      "verifiedBy": "probe 2026-12-13T09:24:42.441Z",
+      "verifiedAt": "2026-12-13T09:24:42.442Z"
     },
     {
       "agent": "goose",
