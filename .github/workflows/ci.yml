@@ -140,7 +140,8 @@ jobs:
         working-directory: tauri
       - run: cargo test -p a2m-connect
       - name: Install Tauri CLI
-        run: cargo install tauri-cli --locked
+        # Pinned to the version CI verified; bump deliberately.
+        run: cargo install tauri-cli --version 2.13.1 --locked
       # Unsigned bundle: the operator removes quarantine with xattr -dr com.apple.quarantine <app>.
       - run: cargo tauri build --target x86_64-apple-darwin --bundles app,dmg
         working-directory: tauri
