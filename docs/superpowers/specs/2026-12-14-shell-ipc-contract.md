@@ -67,8 +67,11 @@ There are now **eight** commands. Nothing returns the token, the saved server UR
    that transport, so on Linux an embedded frame can be authorized as the current dashboard. Bound: the eight
    commands only, no token read; they act on the window and on access (log out, change server). Mitigation
    (T3, agent2mind side, mandatory acceptance criterion): the dashboard HTML response carries
-   `Content-Security-Policy: frame-src 'none'` (plus `frame-ancestors 'none'`) when served, so the page can embed
-   no frame at all. The residual risk stays written in the `window.rs` module comment. A regression test for the
+   `Content-Security-Policy: frame-src 'self'; frame-ancestors 'self'` on every response, so the page can embed no
+   cross-origin frame. **[r1.2a, 2026-12-14]** Corrected from `'none'`: the dashboard's Architecture tab embeds
+   same-origin `/characters/*-loop.html` frames (the server already sends `x-frame-options: SAMEORIGIN` for that),
+   and `'none'` would break them. A same-origin frame already carries the dashboard's own trust and passes the
+   ACL provenance check on every platform, so `'self'` adds no residual risk beyond the accepted one. The residual risk stays written in the `window.rs` module comment. A regression test for the
    stale-origin case stays. Do not disable the commands on Linux.
 
 ## Capability (added at connect time, replaced never)

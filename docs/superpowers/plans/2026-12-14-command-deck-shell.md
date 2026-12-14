@@ -87,7 +87,14 @@ Driven by the independent T2 reviews (reject twice; findings in `tasks/reviews/s
   title-bar guarantee; `u64` overlap; handler-level tests.
 - **T2 fix round 3:** `T2c` (codex: `window.rs`, `lib.rs`, `Cargo.toml`/`Cargo.lock` dev-feature only) and `T2d`
   (copilot: `geometry.rs`), both on base `agent/claude/t2-integration`; then a third independent review.
-- **T3 acceptance criteria added:** (1) the dashboard HTML is served with `Content-Security-Policy: frame-src 'none'; frame-ancestors 'none'`
+- **T3 acceptance criteria added:** (1) every dashboard response carries `Content-Security-Policy: frame-src 'self'; frame-ancestors 'self'` (r1.2a: not `'none'`, the Architecture tab embeds same-origin frames)
   (agent2mind server change, tested); (2) drag uses `data-oa2m-drag` and its own handlers, never
   `data-tauri-drag-region`; (3) calls `oa2m_chrome_ready` after every load; (4) the 78px macOS padding.
 - **Still open for everything Windows/macOS:** CI is blocked (GitHub billing); no Windows or macOS evidence exists yet.
+
+## T3 split (2026-12-14, operator: "T3 may continue")
+T3 is split into three agent2mind tasks, stacked on T1's branch: **T3a** `public/titlebar.js` + test (mount, window controls,
+drag, `oa2m_chrome_ready`, state sync, "Shell" menu items, native-title-bar fallback setting); **T3b** `public/titlebar.css` +
+`public/index.html` hook + CSS test; **T3c** `src/security-headers.mjs` + `src/server.mjs` call + test (the CSP). The
+Windows Snap Layouts decision (decorum vs native decorations) stays open and needs Windows evidence; T3a ships the safe
+fallback (a persisted "use native title bar" setting that never draws the custom bar).
