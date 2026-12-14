@@ -1,5 +1,7 @@
 //! open-agent2mind desktop shell: a local connect page, then the agent2mind dashboard served by the server.
 
+mod window;
+
 use a2m_connect::{
     connect::{ConnectError, ProbeOutcome, launch_url, normalize_server_url, probe},
     store::{self, KeyringStore, Saved, SecretStore},
@@ -9,14 +11,15 @@ use a2m_connect::{
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
-use tauri::{
-    Manager, WebviewWindow,
-    menu::{Menu, MenuItem, Submenu},
-};
+#[cfg(target_os = "macos")]
+use tauri::menu::{Menu, MenuItem, Submenu};
+use tauri::{Manager, WebviewWindow, WebviewWindowBuilder};
 
 const NO_CONFIG_DIR: &str = "No config directory on this system";
 const MAIN_WINDOW: &str = "main";
+#[cfg(target_os = "macos")]
 const CHANGE_SERVER_ID: &str = "change-server";
+#[cfg(target_os = "macos")]
 const FORGET_TOKEN_ID: &str = "forget-saved-token";
 
 /// The bundled connect page URL, captured at setup before any navigation away.
@@ -78,6 +81,7 @@ fn disconnect(app: &tauri::AppHandle) {
             .unwrap_or_else(|error| error.into_inner())
             .cancel();
     }
+    app.state::<window::DashboardAccess>().clear();
     *app.state::<ActiveTunnel>()
         .0
         .lock()
@@ -288,11 +292,13 @@ async fn connect(
     let main = window.get_webview_window(MAIN_WINDOW).ok_or_else(|| {
         ConnectError::Unreachable("The main window is unavailable".to_owned()).to_string()
     })?;
+    let origin = window::grant_dashboard(window.app_handle(), &url)?;
     // Native navigation errors may include the token-bearing URL. Never expose them.
     main.navigate(url).map_err(|_| {
         ConnectError::Unreachable("Could not open the server in the main window".to_owned())
             .to_string()
     })?;
+    window.state::<window::DashboardAccess>().record(origin);
     *window
         .state::<ActiveTunnel>()
         .0
@@ -324,9 +330,30 @@ fn show_connect_page(app: &tauri::AppHandle) -> Result<(), String> {
 
 /// Start the app with the `main` window on the bundled connect page.
 pub fn run() {
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(main) = app.get_webview_window(MAIN_WINDOW) {
+                let _ = main.show();
+                let _ = main.unminimize();
+                let _ = main.set_focus();
+            }
+        }))
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                // POSITION restores only if the saved rectangle intersects a
+                // current monitor; otherwise the OS chooses a visible position.
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
+                )
+                .build(),
+        )
+        .manage(window::DashboardAccess::default())
         .manage(ActiveTunnel::default())
-        .manage(ConnectionAttempts::default())
+        .manage(ConnectionAttempts::default());
+    #[cfg(target_os = "macos")]
+    let builder = builder
         .menu(|app| {
             let change_server =
                 MenuItem::with_id(app, CHANGE_SERVER_ID, "Change server", true, None::<&str>)?;
@@ -357,20 +384,45 @@ pub fn run() {
                     eprintln!("Could not change server: {error}");
                 }
             }
-        })
+        });
+    let app = builder
         .setup(|app| {
+            let platform = match std::env::consts::OS {
+                "windows" => "windows",
+                "macos" => "macos",
+                "linux" => "linux",
+                _ => return Err(std::io::Error::other("Unsupported shell platform").into()),
+            };
+            // Config sets create:false so this script is installed before the
+            // first bundled page, and runs again on every remote navigation.
+            let config = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|window| window.label == MAIN_WINDOW)
+                .ok_or_else(|| std::io::Error::other("The main window is not configured"))?;
+            let main = WebviewWindowBuilder::from_config(app, config)?
+                .initialization_script(format!(
+                    "window.__OA2M__ = {{ shell: true, platform: \"{platform}\" }};"
+                ))
+                .build()?;
             // Remember the bundled page URL now: after navigating to the
             // dashboard the window URL is remote and no longer usable here.
-            let main = app
-                .get_webview_window(MAIN_WINDOW)
-                .ok_or_else(|| std::io::Error::other("The main window is unavailable"))?;
             app.manage(ConnectPageUrl(main.url()?));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             saved_server,
             connect,
-            forget_saved
+            forget_saved,
+            window::oa2m_window_minimize,
+            window::oa2m_window_toggle_maximize,
+            window::oa2m_window_close,
+            window::oa2m_window_start_drag,
+            window::oa2m_window_state,
+            window::oa2m_change_server,
+            window::oa2m_forget_saved
         ])
         .build(tauri::generate_context!());
     match app {

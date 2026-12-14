@@ -1,0 +1,12 @@
+[[set]]
+identifier = "allow-oa2m-window"
+description = "The seven origin-checked dashboard window and server actions."
+permissions = [
+  "allow-oa2m-window-minimize",
+  "allow-oa2m-window-toggle-maximize",
+  "allow-oa2m-window-close",
+  "allow-oa2m-window-start-drag",
+  "allow-oa2m-window-state",
+  "allow-oa2m-change-server",
+  "allow-oa2m-forget-saved",
+]
