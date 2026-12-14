@@ -58,7 +58,6 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 
 ## Not yet specified
 
-- **Native-login lanes in sandboxes:** a path for subscription/OAuth CLIs (codex, claude and others with `provider: null`) to run isolated without mounting their login; waits on OpenShell support or a decision to move them to API keys.
 
 
 - **Orchestration schema and validator:** the exact `orchestration.json` fields, how the Core derives Full from `fleet.json`/`roles.json`/`strategy.json`, and the invariant checks (specify when the Core's data model is drafted).
