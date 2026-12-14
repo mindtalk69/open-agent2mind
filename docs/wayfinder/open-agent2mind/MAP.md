@@ -49,12 +49,15 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 - [Desktop client layout prototype](08-client-layout-prototype.md): sidebar with five destinations and master-detail views; log under the runs table; no DockArea in Phase 1 (PRD R14 revised). Design in `docs/spec/ui-design.md`.
 - [Plugin and add-in hosts](10-plugin-and-addin-hosts.md): a headless Rust Core is the product; the desktop app and web plugins (Orca, then VS Code; T3 parked) are front-ends. Spec records constraints only; plugins follow desktop Phase 1. Orchestrations become user-defined per project ([Generic orchestration model](13-generic-orchestration-model.md)).
 
+- [Dispatch-to-sandbox execution model](06-sandbox-execution-model.md): one throwaway sandbox per Dispatch; host worktree bind-mounted as 999:988, gate/push/merge on the host; wrap `agent-dispatch` lane by lane; Provider key via the gateway's default store (vault driver later), fallbacks as new attempts; Core enforces timeout by deleting the sandbox and reports `worker_done` itself; no sandbox-to-agent2mind path.
 - [OpenShell first-sandbox spike](09-openshell-sandbox-spike.md): sandboxes launch fine and a 999:988 bind-mounted worktree commits; node CLIs are matched as `node`; agent2mind's ports are unreachable from a sandbox as deployed; the gateway needs mTLS + JWT keys; credential driver untested.
 - [Generic orchestration model](13-generic-orchestration-model.md): per-project, versioned, Core-owned `docs/agents/orchestration.json` over the Strategy roster (Full derived from today's files if absent); light templates drop optional role kinds; in-flight dispatches finish on their old revision; prices from external evidence, unknown stays unknown; read-only in Phase 1, file edits now, UI after scoped tokens.
 
 - **UI direction change (operator, 2026-12-12).** The desktop UI becomes a **Tauri 2 shell** that loads the agent2mind web dashboard from the server (no copy of `public/`); gpui `app/` is **frozen** (kept, not extended). This reverses the earlier "Rejected: WebView embed" and the gpui-kit-only stance. Pure connect/storage logic lives in the Tauri-free crate `crates/a2m-connect`. Design: [spec](../../superpowers/specs/2026-12-12-tauri-shell-design.md), plan: [plan](../../superpowers/plans/2026-12-12-tauri-shell.md).
 
 ## Not yet specified
+
+- **Worker image and sandbox policy generation:** the baked image per lane (agent CLI, git, node, UID 999:988), how the Core generates each Dispatch's policy from the Lane and Provider, and the sandbox gateway's own setup on mlk-server (mTLS, JWT keys, systemd user service, how a headless client connects).
 
 - **Orchestration schema and validator:** the exact `orchestration.json` fields, how the Core derives Full from `fleet.json`/`roles.json`/`strategy.json`, and the invariant checks (specify when the Core's data model is drafted).
 - **Spend recording:** where per-Dispatch token counts are captured (agent2mind logs today vs OpenShell supervisor hooks); ties to Observation parity.
