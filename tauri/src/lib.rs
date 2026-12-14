@@ -332,7 +332,6 @@ fn show_connect_page(app: &tauri::AppHandle) -> Result<(), String> {
     let window = app
         .get_webview_window(MAIN_WINDOW)
         .ok_or_else(|| "The main window is unavailable".to_owned())?;
-    window::set_chrome_ready(&window, false)?;
     // Native navigation errors may include the token-bearing URL. Never expose them.
     window
         .navigate(url)
