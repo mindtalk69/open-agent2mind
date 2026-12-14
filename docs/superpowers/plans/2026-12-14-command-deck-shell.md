@@ -79,3 +79,15 @@ time in agent2mind, or are split into separate files first (T1 reserves the file
 - agent2mind-side tasks (T1, T3–T6) use this project's lanes, each in a fresh worktree of
   `/home/orca/projects/agent2mind` off a clean base; agent2mind's uncommitted files are never touched, and
   merges there are the operator's.
+
+## Amendment r1.2 (2026-12-14, operator-approved)
+Driven by the independent T2 reviews (reject twice; findings in `tasks/reviews/shell-window-layer-*.verdict.json`).
+- **Contract** is now r1.2 (`docs/superpowers/specs/2026-12-14-shell-ipc-contract.md`): Linux transport risk accepted
+  (option A) with a mandatory dashboard mitigation; navigation-bound chrome readiness; maximized clamp; full-width
+  title-bar guarantee; `u64` overlap; handler-level tests.
+- **T2 fix round 3:** `T2c` (codex: `window.rs`, `lib.rs`, `Cargo.toml`/`Cargo.lock` dev-feature only) and `T2d`
+  (copilot: `geometry.rs`), both on base `agent/claude/t2-integration`; then a third independent review.
+- **T3 acceptance criteria added:** (1) the dashboard HTML is served with `Content-Security-Policy: frame-src 'none'; frame-ancestors 'none'`
+  (agent2mind server change, tested); (2) drag uses `data-oa2m-drag` and its own handlers, never
+  `data-tauri-drag-region`; (3) calls `oa2m_chrome_ready` after every load; (4) the 78px macOS padding.
+- **Still open for everything Windows/macOS:** CI is blocked (GitHub billing); no Windows or macOS evidence exists yet.

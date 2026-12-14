@@ -3,7 +3,11 @@
 Status: authorized with plan `command-deck-shell` r1 (2026-12-14). **Amended r1.1 (2026-12-14)** after the independent
 review of T2 (`tasks/reviews/shell-window-layer-review-2026-12-14.verdict.json`, branch
 `agent/kilocode/shell-window-layer-review`): caller-check provenance (B1), drag marker (B2), connect-page chrome (S1),
-window clamp (S2), debug-build note (S3). Amendments are marked **[r1.1]**. Owner: orchestrator. Security-sensitive:
+window clamp (S2), debug-build note (S3). Amendments are marked **[r1.1]**. **Amended r1.2 (2026-12-14)** after the
+re-review of the integrated head (`tasks/reviews/shell-window-layer-rereview-2026-12-14.verdict.json`, branch
+`agent/kilocode/shell-window-layer-rereview`): the Linux transport decision (B1, operator accepted option A),
+navigation-bound chrome readiness (S1), maximized clamp (S2), full-width title-bar guarantee (S4), overflow (S5),
+handler-level tests (S6). Amendments are marked **[r1.2]**. Owner: orchestrator. Security-sensitive:
 workers implement this exactly and may not widen it; changes come back to the orchestrator.
 
 ## Goal
@@ -59,6 +63,13 @@ There are now **eight** commands. Nothing returns the token, the saved server UR
    2.13 and wry 0.58 sources whether that path can be disabled or restricted for these commands. If not, it
    records the residual risk (and the blast radius: the eight commands only, no token) in the PR and returns the
    decision to the orchestrator. It does not invent a page-supplied secret.
+   **[r1.2] Decision (operator, 2026-12-14): option A, accept.** Tauri 2.13 and wry 0.58.2 offer no switch for
+   that transport, so on Linux an embedded frame can be authorized as the current dashboard. Bound: the eight
+   commands only, no token read; they act on the window and on access (log out, change server). Mitigation
+   (T3, agent2mind side, mandatory acceptance criterion): the dashboard HTML response carries
+   `Content-Security-Policy: frame-src 'none'` (plus `frame-ancestors 'none'`) when served, so the page can embed
+   no frame at all. The residual risk stays written in the `window.rs` module comment. A regression test for the
+   stale-origin case stays. Do not disable the commands on Linux.
 
 ## Capability (added at connect time, replaced never)
 After a successful connect the shell calls `app.add_capability(...)` for identifier
@@ -73,6 +84,12 @@ permission, no `fs`, `shell`, `http`, `opener` or `dialog`. Adding the same iden
 - An `initialization_script` sets `window.__OA2M__ = { shell: true, platform: "windows"|"macos"|"linux" }`
   on the main window before page scripts run. The platform comes from `std::env::consts::OS`.
   The dashboard shows its chrome only when `window.__OA2M__?.shell === true`.
+- **[r1.2, S1]** Chrome readiness belongs to the **document**, not the window. Native decorations are turned back on
+  whenever the main webview starts a top-level navigation or loads a document that is not the recorded dashboard
+  origin (including the bundled connect page reached by history, reload or `?manual=1`), through a native
+  navigation / page-load hook (verify in tauri 2.13: `on_navigation`, `on_page_load`), not only on the explicit
+  Change server / Forget paths. A failed `set_decorations` call is logged without URLs and is never reported as a
+  successful return. The dashboard calls `oa2m_chrome_ready` again after every load.
 - macOS: `titleBarStyle: "Overlay"`, `hiddenTitle: true`, native traffic lights stay, dashboard leaves 78px
   of left padding. Windows and Linux: **[r1.1]** native decorations are **on** by default and turned off only
   after the dashboard calls `oa2m_chrome_ready`. The bundled connect page, a failed connect and any server whose
@@ -103,10 +120,22 @@ dashboard, not the shell). macOS keeps a native app menu including Server.
   input, recorded origin)` so this is testable without a webview.
 - **[r1.1]** `oa2m_chrome_ready` turns decorations off only on Windows and Linux, and showing the connect page
   turns them on again.
+- **[r1.2, S6]** Handler-level tests: use Tauri's mock runtime (`tauri::test`, feature `test` as a
+  dev-dependency feature only, no new crate) so that for **each of the eight commands** a call through the real
+  invoke handler with a stale-origin, `Local`, missing-ACL or cleared-origin request returns `forbidden` and has no
+  side effect (window state unchanged, origin unchanged). Removing the guard from any one command must turn a test
+  red. If the mock runtime cannot express the ACL resolution, say so and keep the pure predicate tests plus the
+  strongest feasible handler test; do not claim coverage that is not there. Also a navigation-hook test for S1.
 
-## Window geometry **[r1.1]**
+## Window geometry **[r1.1, r1.2]**
 After window-state restores a position, the shell keeps the title-bar region (the top 40 logical px of the window,
-full width) inside an available monitor work area, using the pure function `clamp_titlebar_visible` in
+full width) inside an available monitor work area. **[r1.2, S4]** The caller must request the **full width** (pass
+`min_visible_w` at least the window width), so a window at `x = 1800` on a 1920 work area is moved, not left with
+its right-side controls off screen; there is no separate 120 px rule. **[r1.2, S2]** Clamp the restored **normal**
+rectangle before applying the saved maximized state, or skip the clamp when the window is maximized: the invisible
+border of an already-maximized native window (for example `(-8,-8,1936,1056)` around a `(0,0,1920,1040)` work area)
+is not an off-screen window. **[r1.2, S5]** Overlap areas are computed in `u64` (or wider); no panic or wrap for
+dimensions up to `u32::MAX`. Add maximum-dimension boundary tests. The pure function is `clamp_titlebar_visible` in
 `tauri/src/geometry.rs` (signature fixed; the orchestrator committed the skeleton). Covered cases: monitor
 removed, negative coordinates, window larger than the work area, DPI scale changes (the caller converts to
 physical pixels).
