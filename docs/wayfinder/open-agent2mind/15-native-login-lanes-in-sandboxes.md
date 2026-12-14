@@ -1,6 +1,6 @@
 # Native-login lanes in sandboxes
 
-Type: `wayfinder:research` · Status: open · Assignee: — · Blocked by: —
+Type: `wayfinder:research` · Status: open · Assignee: claude · Blocked by: —
 Map: [open-agent2mind](MAP.md)
 
 ## Question
