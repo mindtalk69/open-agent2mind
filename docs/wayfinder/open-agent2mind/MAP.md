@@ -57,7 +57,6 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 
 ## Not yet specified
 
-- **Worker image and sandbox policy generation:** the baked image per lane (agent CLI, git, node, UID 999:988), how the Core generates each Dispatch's policy from the Lane and Provider, and the sandbox gateway's own setup on mlk-server (mTLS, JWT keys, systemd user service, how a headless client connects).
 
 - **Orchestration schema and validator:** the exact `orchestration.json` fields, how the Core derives Full from `fleet.json`/`roles.json`/`strategy.json`, and the invariant checks (specify when the Core's data model is drafted).
 - **Spend recording:** where per-Dispatch token counts are captured (agent2mind logs today vs OpenShell supervisor hooks); ties to Observation parity.
