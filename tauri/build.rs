@@ -11,6 +11,7 @@ fn main() {
             "oa2m_window_state",
             "oa2m_change_server",
             "oa2m_forget_saved",
+            "oa2m_chrome_ready",
         ]));
     if let Err(error) = tauri_build::try_build(attributes) {
         eprintln!("tauri build script failed: {error}");

@@ -8,8 +8,7 @@
         "title": "open-agent2mind",
         "url": "index.html",
         "width": 1440,
-        "height": 900,
-        "decorations": false
+        "height": 900
       }
     ]
   }

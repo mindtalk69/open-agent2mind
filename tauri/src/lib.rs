@@ -15,9 +15,13 @@ use std::sync::{Arc, Mutex};
 #[cfg(target_os = "macos")]
 use tauri::menu::{Menu, MenuItem, Submenu};
 use tauri::{Manager, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_window_state::{StateFlags, WindowExt};
 
 const NO_CONFIG_DIR: &str = "No config directory on this system";
 const MAIN_WINDOW: &str = "main";
+const WINDOW_STATE_FLAGS: StateFlags = StateFlags::SIZE
+    .union(StateFlags::POSITION)
+    .union(StateFlags::MAXIMIZED);
 #[cfg(target_os = "macos")]
 const CHANGE_SERVER_ID: &str = "change-server";
 #[cfg(target_os = "macos")]
@@ -83,6 +87,11 @@ fn disconnect(app: &tauri::AppHandle) {
             .cancel();
     }
     app.state::<window::DashboardAccess>().clear();
+    if let Some(main) = app.get_webview_window(MAIN_WINDOW)
+        && let Err(error) = window::set_chrome_ready(&main, false)
+    {
+        eprintln!("{error}");
+    }
     *app.state::<ActiveTunnel>()
         .0
         .lock()
@@ -323,10 +332,66 @@ fn show_connect_page(app: &tauri::AppHandle) -> Result<(), String> {
     let window = app
         .get_webview_window(MAIN_WINDOW)
         .ok_or_else(|| "The main window is unavailable".to_owned())?;
+    window::set_chrome_ready(&window, false)?;
     // Native navigation errors may include the token-bearing URL. Never expose them.
     window
         .navigate(url)
         .map_err(|_| "Could not open the connect page".to_owned())
+}
+
+fn clamp_main_geometry(window: &WebviewWindow) -> tauri::Result<()> {
+    let position = window.outer_position()?;
+    let outer = window.outer_size()?;
+    let before = geometry::Rect {
+        x: position.x,
+        y: position.y,
+        w: outer.width,
+        h: outer.height,
+    };
+    let mut monitors = window.available_monitors()?;
+    // The geometry contract uses the first area as the fallback primary.
+    if let Some(primary) = window.primary_monitor()?
+        && let Some(index) = monitors.iter().position(|monitor| {
+            monitor.position() == primary.position() && monitor.size() == primary.size()
+        })
+    {
+        monitors.swap(0, index);
+    }
+    // Verified in Tauri 2.13.0: Monitor::work_area() returns
+    // &PhysicalRect<i32, u32>, rather than the full monitor bounds.
+    let work_areas: Vec<_> = monitors
+        .iter()
+        .map(|monitor| {
+            let area = monitor.work_area();
+            geometry::Rect {
+                x: area.position.x,
+                y: area.position.y,
+                w: area.size.width,
+                h: area.size.height,
+            }
+        })
+        .collect();
+    let metrics = tauri::LogicalSize::new(120.0, 40.0).to_physical::<u32>(window.scale_factor()?);
+    let after =
+        geometry::clamp_titlebar_visible(before, &work_areas, metrics.height, metrics.width);
+    if (after.w, after.h) != (before.w, before.h) {
+        // Geometry includes native borders; set_size takes a client-area size.
+        let inner = window.inner_size()?;
+        window.set_size(tauri::PhysicalSize::new(
+            after
+                .w
+                .saturating_sub(outer.width.saturating_sub(inner.width))
+                .max(1),
+            after
+                .h
+                .saturating_sub(outer.height.saturating_sub(inner.height))
+                .max(1),
+        ))?;
+    }
+    if (after.x, after.y) != (before.x, before.y) {
+        window.set_position(tauri::PhysicalPosition::new(after.x, after.y))?;
+    }
+    Ok(())
 }
 
 /// Start the app with the `main` window on the bundled connect page.
@@ -341,13 +406,11 @@ pub fn run() {
         }))
         .plugin(
             tauri_plugin_window_state::Builder::default()
-                // POSITION restores only if the saved rectangle intersects a
-                // current monitor; otherwise the OS chooses a visible position.
-                .with_state_flags(
-                    tauri_plugin_window_state::StateFlags::SIZE
-                        | tauri_plugin_window_state::StateFlags::POSITION
-                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
-                )
+                .with_state_flags(WINDOW_STATE_FLAGS)
+                // 2.5.1 normally restores in on_window_ready, which Tauri can
+                // queue on the main thread. Restore main explicitly below so
+                // the clamp always follows it and no queued restore undoes it.
+                .skip_initial_state(MAIN_WINDOW)
                 .build(),
         )
         .manage(window::DashboardAccess::default())
@@ -408,6 +471,8 @@ pub fn run() {
                     "window.__OA2M__ = {{ shell: true, platform: \"{platform}\" }};"
                 ))
                 .build()?;
+            main.restore_state(WINDOW_STATE_FLAGS)?;
+            clamp_main_geometry(&main)?;
             // Remember the bundled page URL now: after navigating to the
             // dashboard the window URL is remote and no longer usable here.
             app.manage(ConnectPageUrl(main.url()?));
@@ -423,7 +488,8 @@ pub fn run() {
             window::oa2m_window_start_drag,
             window::oa2m_window_state,
             window::oa2m_change_server,
-            window::oa2m_forget_saved
+            window::oa2m_forget_saved,
+            window::oa2m_chrome_ready
         ])
         .build(tauri::generate_context!());
     match app {

@@ -1,6 +1,6 @@
 [[set]]
 identifier = "allow-oa2m-window"
-description = "The seven origin-checked dashboard window and server actions."
+description = "The eight origin-checked dashboard window and server actions."
 permissions = [
   "allow-oa2m-window-minimize",
   "allow-oa2m-window-toggle-maximize",
@@ -9,4 +9,5 @@ permissions = [
   "allow-oa2m-window-state",
   "allow-oa2m-change-server",
   "allow-oa2m-forget-saved",
+  "allow-oa2m-chrome-ready",
 ]

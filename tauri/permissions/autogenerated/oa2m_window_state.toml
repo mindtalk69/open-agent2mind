@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-oa2m-window-state"
+description = "Enables the oa2m_window_state command without any pre-configured scope."
+commands.allow = ["oa2m_window_state"]
+
+[[permission]]
+identifier = "deny-oa2m-window-state"
+description = "Denies the oa2m_window_state command without any pre-configured scope."
+commands.deny = ["oa2m_window_state"]
