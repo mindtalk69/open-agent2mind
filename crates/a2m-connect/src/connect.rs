@@ -6,7 +6,7 @@ use url::Url;
 
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum ConnectError {
-    #[error("Enter a server address like http://host:3000")]
+    #[error("Enter a server address like http://host:7317")]
     InvalidUrl,
     #[error("Cannot reach the server: {0}")]
     Unreachable(String),
@@ -72,12 +72,12 @@ pub async fn probe(server: &Url, token: &str) -> Result<ProbeOutcome, ConnectErr
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(5))
         .build()
-        .map_err(unreachable)?;
+        .map_err(|error| unreachable(error, server))?;
     let response = client
         .get(launch_url(server, token))
         .send()
         .await
-        .map_err(unreachable)?;
+        .map_err(|error| unreachable(error, server))?;
 
     match response.status().as_u16() {
         302 => Ok(ProbeOutcome::Authenticated),
@@ -88,7 +88,11 @@ pub async fn probe(server: &Url, token: &str) -> Result<ProbeOutcome, ConnectErr
     }
 }
 
-fn unreachable(error: reqwest::Error) -> ConnectError {
+fn unreachable(error: reqwest::Error, server: &Url) -> ConnectError {
     // Request errors can include the full URL, including the login token.
-    ConnectError::Unreachable(error.without_url().to_string())
+    ConnectError::Unreachable(format!(
+        "{} ({})",
+        error.without_url(),
+        server.origin().ascii_serialization()
+    ))
 }

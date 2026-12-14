@@ -156,16 +156,43 @@ async fn probe_unreachable_when_nothing_listens() {
     let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
     drop(listener);
     let error = probe(&url, "sekret").await.unwrap_err();
-    assert!(matches!(&error, ConnectError::Unreachable(message) if !message.is_empty()));
-    assert!(!error.to_string().contains("sekret"));
+    assert!(
+        matches!(&error, ConnectError::Unreachable(message) if message.ends_with(&format!(" ({})", url.origin().ascii_serialization())))
+    );
+    let message = error.to_string();
+    assert!(!message.contains("sekret"));
+    assert!(!message.contains("token="));
+    assert!(!message.contains('?'));
+}
+
+#[tokio::test]
+async fn probe_unreachable_shows_only_origin() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let url = Url::parse(&format!(
+        "{origin}/private-path?existing=private-query#private-fragment"
+    ))
+    .unwrap();
+    drop(listener);
+    let error = probe(&url, "sekret").await.unwrap_err();
+    assert!(
+        matches!(&error, ConnectError::Unreachable(message) if message.ends_with(&format!(" ({origin})")))
+    );
+    let message = error.to_string();
+    assert!(!message.contains("sekret"));
+    assert!(!message.contains("token="));
+    assert!(!message.contains('?'));
+    assert!(!message.contains("private-path"));
+    assert!(!message.contains("private-query"));
+    assert!(!message.contains("private-fragment"));
 }
 
 #[tokio::test]
 async fn probe_unreachable_on_500() {
     let (url, task) = server("500 Internal Server Error").await;
     let error = probe(&url, "sekret").await.unwrap_err();
-    assert!(matches!(&error, ConnectError::Unreachable(message) if message.contains("500")));
-    assert!(!error.to_string().contains("sekret"));
+    assert!(matches!(&error, ConnectError::Unreachable(message) if message == "HTTP 500"));
+    assert!(error.to_string() == "Cannot reach the server: HTTP 500");
     task.await.unwrap();
 }
 
