@@ -94,10 +94,8 @@ fn child_fixture() {
         "ssh" => fs::write(&file, ssh_agent_available().to_string()).unwrap(),
         #[cfg(windows)]
         "args" => {
-            let args: Vec<_> = std::env::args_os()
-                .skip_while(|arg| arg != "--")
-                .skip(1)
-                .collect();
+            let tail: Vec<_> = std::env::args_os().skip_while(|arg| arg != "--").collect();
+            let args = tail.get(1..).unwrap_or_default();
             fs::write(&file, format!("{args:?}")).unwrap();
             println!("A2M_ARGS={args:?}");
         }
