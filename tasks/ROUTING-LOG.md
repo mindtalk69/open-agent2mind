@@ -138,3 +138,4 @@ date | agent | lane | files | result (merged / fixed / dropped) | note
 2026-12-13 | codex | core | Cargo.lock, tauri/Cargo.lock, crates/a2m-connect/Cargo.toml, tauri/tauri.conf.json, tauri/icons/icon.icns, .github/workflows/ci.yml | merged | macOS Intel support: keyring apple-native, app/dmg bundle, icns, tauri-macos CI job (cross-build x86_64); macOS job proven only by CI
 2026-12-13 | codebuddy->opencode+kilocode | review | tasks/reviews/macos-support-*.verdict.json | merged | codebuddy 429 credits again; kilocode and opencode both accept, one non-blocking item: pin tauri-cli (follow-up)
 2026-12-14 | opencode | tail | .github/workflows/ci.yml | merged | pin tauri-cli 2.13.1; codebuddy review accept
+2026-12-14 | codex | core | crates/a2m-connect/src/connect.rs, crates/a2m-connect/tests/connect.rs, tauri/ui/index.html | merged | unreachable error shows origin only (token never), default port 7317; kilocode+codebuddy accept; override authorized by operator
