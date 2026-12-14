@@ -49,6 +49,18 @@ jobs:
         if: always()
         run: df -h .
 
+  a2m-platform-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check -p a2m-platform
+      - run: cargo clippy -p a2m-platform --all-targets -- -D warnings
+      - run: cargo test -p a2m-platform
+
   msrv:
     runs-on: ubuntu-latest
     steps:

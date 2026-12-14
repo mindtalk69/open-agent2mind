@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/a2m-api", "crates/a2m-client", "crates/a2m-model", "crates/a2m-geo", "crates/a2m-connect", "app"]
+members = ["crates/a2m-api", "crates/a2m-client", "crates/a2m-model", "crates/a2m-geo", "crates/a2m-connect", "crates/a2m-platform", "app"]
 exclude = ["tauri"]
 
 [workspace.package]
