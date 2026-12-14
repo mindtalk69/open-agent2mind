@@ -129,16 +129,17 @@
       "agent": "opencode",
       "enabled": true,
       "lane": "API & integration",
-      "model": "opencode-go/glm-5.3-flash",
+      "model": "opencode/subq-savant-1.4-free",
       "effort": null,
-      "provider": "sumopod",
+      "provider": "native",
       "providerFallback": [],
       "providerModels": {
         "opencode-go": "glm-5.3-flash",
-        "sumopod": "glm-5.3-flash"
+        "sumopod": "glm-5.3-flash",
+        "native": "opencode/subq-savant-1.4-free"
       },
       "fallbackModels": [],
-      "flags": "-m opencode-go/glm-5.3-flash",
+      "flags": "-m opencode/subq-savant-1.4-free",
       "ready": true,
       "verified": "2026-12-05",
       "dispatchable": true,
@@ -147,7 +148,7 @@
       "capabilities": [
         "api"
       ],
-      "verifiedAt": "2026-12-11T07:28:31.516Z"
+      "verifiedAt": "2026-12-14T14:10:02.645Z"
     },
     {
       "agent": "codebuddy",
@@ -171,10 +172,10 @@
       "agent": "copilot",
       "enabled": true,
       "lane": "core implementation",
-      "model": "fusion",
+      "model": "mai-code-2",
       "effort": null,
       "fallbackModels": [],
-      "flags": "--model fusion",
+      "flags": "--model mai-code-2",
       "ready": true,
       "verified": null,
       "dispatchable": true,
@@ -184,8 +185,8 @@
         "core"
       ],
       "note": "2026-12-13: operator pinned mai-code-2 (fusion is copilot's task router and its probe timed out on 2026-12-10). Probe answered ok 2026-12-13, lane re-verified.",
-      "verifiedBy": "probe 2026-12-12T19:04:34.736Z",
-      "staleReason": "model changed from mai-code-2 to fusion; reverify required"
+      "verifiedBy": "probe 2026-12-14T10:01:10.102Z",
+      "verifiedAt": "2026-12-14T10:01:10.103Z"
     },
     {
       "agent": "omp",
