@@ -1,6 +1,6 @@
 # OpenShell first-sandbox spike on mlk-server
 
-Type: `wayfinder:task` (HITL: changes the host; operator approved 2026-12-06) · Status: open · Assignee: — · Blocked by: —
+Type: `wayfinder:task` (HITL: changes the host; operator approved 2026-12-06) · Status: open · Assignee: claude · Blocked by: —
 Map: [open-agent2mind](MAP.md)
 
 ## Question
@@ -20,3 +20,16 @@ facts that the [Dispatch-to-sandbox execution model](06-sandbox-execution-model.
 Needs operator approval first: it installs the OpenShell gateway as an `orca` user service and
 enables bind mounts. Use a throwaway repo and a low-cost provider key; no production worktree.
 Record what was done, every setting changed, and how it was removed.
+
+## Progress (2026-12-14, in progress, claimed by claude)
+
+Host changes so far: none persistent. Scratch dir only (`os-spike/gw.toml`, a throwaway gateway config);
+no service installed, no containers created, nothing listening.
+
+- `openshell doctor check`: Docker 29.1.3 ok. `openshell` and `openshell-gateway` 0.1.11 are already in `/usr/bin`.
+- A schema-2 gateway config with the Docker driver, `enable_bind_mounts`, `allow_driver_config` and
+  resource admission off passes `openshell-gateway config preflight`.
+- The gateway refuses to start without a user-auth mode. For a loopback-only throwaway the options are
+  `[openshell.gateway.auth] allow_unauthenticated_users = true`, or mTLS/OIDC/gateway_jwt. **Open decision
+  for the operator:** allow unauthenticated users on 127.0.0.1:17670 for the spike's duration (this host
+  is shared and Docker access is root-equivalent), or set up mTLS first.
