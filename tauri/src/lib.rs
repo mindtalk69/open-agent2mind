@@ -1,5 +1,8 @@
 //! open-agent2mind desktop shell: a local connect page, then the agent2mind dashboard served by the server.
 
+mod geometry;
+mod window;
+
 use a2m_connect::{
     connect::{ConnectError, ProbeOutcome, launch_url, normalize_server_url, probe},
     store::{self, KeyringStore, Saved, SecretStore},
@@ -9,14 +12,19 @@ use a2m_connect::{
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
-use tauri::{
-    Manager, WebviewWindow,
-    menu::{Menu, MenuItem, Submenu},
-};
+#[cfg(target_os = "macos")]
+use tauri::menu::{Menu, MenuItem, Submenu};
+use tauri::{Manager, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_window_state::{StateFlags, WindowExt};
 
 const NO_CONFIG_DIR: &str = "No config directory on this system";
 const MAIN_WINDOW: &str = "main";
+const WINDOW_STATE_FLAGS: StateFlags = StateFlags::SIZE
+    .union(StateFlags::POSITION)
+    .union(StateFlags::MAXIMIZED);
+#[cfg(target_os = "macos")]
 const CHANGE_SERVER_ID: &str = "change-server";
+#[cfg(target_os = "macos")]
 const FORGET_TOKEN_ID: &str = "forget-saved-token";
 
 /// The bundled connect page URL, captured at setup before any navigation away.
@@ -67,7 +75,7 @@ fn begin_connection(attempts: &ConnectionAttempts) -> PendingConnection {
     PendingConnection(pending)
 }
 
-fn disconnect(app: &tauri::AppHandle) {
+fn disconnect<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(), String> {
     let attempts = app.state::<ConnectionAttempts>();
     let mut current = attempts.0.lock().unwrap_or_else(|error| error.into_inner());
     if let Some(pending) = current.take() {
@@ -78,10 +86,16 @@ fn disconnect(app: &tauri::AppHandle) {
             .unwrap_or_else(|error| error.into_inner())
             .cancel();
     }
+    app.state::<window::DashboardAccess>().clear();
+    let decorations = app
+        .get_webview_window(MAIN_WINDOW)
+        .map(|main| window::set_chrome_ready(&main, false))
+        .unwrap_or(Ok(()));
     *app.state::<ActiveTunnel>()
         .0
         .lock()
         .unwrap_or_else(|error| error.into_inner()) = None;
+    decorations
 }
 
 fn tunnel_saved_identity(settings: &TunnelSettings) -> url::Url {
@@ -288,11 +302,13 @@ async fn connect(
     let main = window.get_webview_window(MAIN_WINDOW).ok_or_else(|| {
         ConnectError::Unreachable("The main window is unavailable".to_owned()).to_string()
     })?;
+    let origin = window::grant_dashboard(window.app_handle(), &url)?;
     // Native navigation errors may include the token-bearing URL. Never expose them.
     main.navigate(url).map_err(|_| {
         ConnectError::Unreachable("Could not open the server in the main window".to_owned())
             .to_string()
     })?;
+    window.state::<window::DashboardAccess>().record(origin);
     *window
         .state::<ActiveTunnel>()
         .0
@@ -303,14 +319,15 @@ async fn connect(
 
 #[tauri::command]
 fn forget_saved(app: tauri::AppHandle) -> Result<(), String> {
-    disconnect(&app);
-    forget_saved_inner()
+    let disconnected = disconnect(&app);
+    let forgotten = forget_saved_inner();
+    disconnected.and(forgotten)
 }
 
 /// Navigate the main window back to the bundled connect page.
 /// `?manual=1` prevents another automatic connection.
-fn show_connect_page(app: &tauri::AppHandle) -> Result<(), String> {
-    disconnect(app);
+fn show_connect_page<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(), String> {
+    disconnect(app)?;
     let mut url = app.state::<ConnectPageUrl>().0.clone();
     url.set_query(Some("manual=1"));
     let window = app
@@ -322,11 +339,101 @@ fn show_connect_page(app: &tauri::AppHandle) -> Result<(), String> {
         .map_err(|_| "Could not open the connect page".to_owned())
 }
 
+fn titlebar_clamp_args(maximized: bool, outer_width: u32, scale: f64) -> Option<(u32, u32)> {
+    if maximized {
+        return None;
+    }
+    let height = tauri::LogicalSize::new(0.0, 40.0)
+        .to_physical::<u32>(scale)
+        .height;
+    Some((height, outer_width))
+}
+
+fn clamp_main_geometry(window: &WebviewWindow) -> tauri::Result<()> {
+    let outer = window.outer_size()?;
+    // window-state 2.5.1 restores MAXIMIZED before returning. Skip that native
+    // rectangle: its invisible borders can extend outside the work area, and
+    // Windows size/position setters would clear maximization.
+    let Some((titlebar_h, min_visible_w)) =
+        titlebar_clamp_args(window.is_maximized()?, outer.width, window.scale_factor()?)
+    else {
+        return Ok(());
+    };
+    let position = window.outer_position()?;
+    let before = geometry::Rect {
+        x: position.x,
+        y: position.y,
+        w: outer.width,
+        h: outer.height,
+    };
+    let mut monitors = window.available_monitors()?;
+    // The geometry contract uses the first area as the fallback primary.
+    if let Some(primary) = window.primary_monitor()?
+        && let Some(index) = monitors.iter().position(|monitor| {
+            monitor.position() == primary.position() && monitor.size() == primary.size()
+        })
+    {
+        monitors.swap(0, index);
+    }
+    // Verified in Tauri 2.13.0: Monitor::work_area() returns
+    // &PhysicalRect<i32, u32>, rather than the full monitor bounds.
+    let work_areas: Vec<_> = monitors
+        .iter()
+        .map(|monitor| {
+            let area = monitor.work_area();
+            geometry::Rect {
+                x: area.position.x,
+                y: area.position.y,
+                w: area.size.width,
+                h: area.size.height,
+            }
+        })
+        .collect();
+    let after = geometry::clamp_titlebar_visible(before, &work_areas, titlebar_h, min_visible_w);
+    if (after.w, after.h) != (before.w, before.h) {
+        // Geometry includes native borders; set_size takes a client-area size.
+        let inner = window.inner_size()?;
+        window.set_size(tauri::PhysicalSize::new(
+            after
+                .w
+                .saturating_sub(outer.width.saturating_sub(inner.width))
+                .max(1),
+            after
+                .h
+                .saturating_sub(outer.height.saturating_sub(inner.height))
+                .max(1),
+        ))?;
+    }
+    if (after.x, after.y) != (before.x, before.y) {
+        window.set_position(tauri::PhysicalPosition::new(after.x, after.y))?;
+    }
+    Ok(())
+}
+
 /// Start the app with the `main` window on the bundled connect page.
 pub fn run() {
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(main) = app.get_webview_window(MAIN_WINDOW) {
+                let _ = main.show();
+                let _ = main.unminimize();
+                let _ = main.set_focus();
+            }
+        }))
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(WINDOW_STATE_FLAGS)
+                // 2.5.1 normally restores in on_window_ready, which Tauri can
+                // queue on the main thread. Restore main explicitly below so
+                // the clamp always follows it and no queued restore undoes it.
+                .skip_initial_state(MAIN_WINDOW)
+                .build(),
+        )
+        .manage(window::DashboardAccess::default())
         .manage(ActiveTunnel::default())
-        .manage(ConnectionAttempts::default())
+        .manage(ConnectionAttempts::default());
+    #[cfg(target_os = "macos")]
+    let builder = builder
         .menu(|app| {
             let change_server =
                 MenuItem::with_id(app, CHANGE_SERVER_ID, "Change server", true, None::<&str>)?;
@@ -349,7 +456,7 @@ pub fn run() {
                     eprintln!("Could not change server: {error}");
                 }
             } else if event.id() == FORGET_TOKEN_ID {
-                disconnect(app);
+                let _ = disconnect(app); // Decoration failures are logged at the setter.
                 if let Err(error) = forget_saved_inner() {
                     eprintln!("Could not forget saved token: {error}");
                 }
@@ -357,26 +464,74 @@ pub fn run() {
                     eprintln!("Could not change server: {error}");
                 }
             }
-        })
+        });
+    let app = builder
         .setup(|app| {
+            let platform = match std::env::consts::OS {
+                "windows" => "windows",
+                "macos" => "macos",
+                "linux" => "linux",
+                _ => return Err(std::io::Error::other("Unsupported shell platform").into()),
+            };
+            // Config sets create:false so this script is installed before the
+            // first bundled page, and runs again on every remote navigation.
+            let config = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|window| window.label == MAIN_WINDOW)
+                .ok_or_else(|| std::io::Error::other("The main window is not configured"))?;
+            let main = WebviewWindowBuilder::from_config(app, config)?
+                .initialization_script(format!(
+                    "window.__OA2M__ = {{ shell: true, platform: \"{platform}\" }};"
+                ))
+                // Tauri 2.13.0 webview_window.rs:266,421 forwards these native
+                // hooks. Navigation restores before leaving (and can cancel on
+                // failure); page-load start also covers reload/history. On
+                // WebKitGTK Started is emitted at commit, so use both hooks.
+                .on_navigation({
+                    let app = app.handle().clone();
+                    move |url| {
+                        app.get_webview_window(MAIN_WINDOW)
+                            .is_none_or(|main| window::document_chrome(&main, url, true).is_ok())
+                    }
+                })
+                .on_page_load(|main, payload| {
+                    // Do not undo a dashboard handshake at Finished. Foreign
+                    // and bundled documents must retain native controls then.
+                    let _ = window::document_chrome(
+                        &main,
+                        payload.url(),
+                        payload.event() == tauri::webview::PageLoadEvent::Started,
+                    ); // Setter logs sanitized failures; callback has no result.
+                })
+                .build()?;
+            main.restore_state(WINDOW_STATE_FLAGS)?;
+            clamp_main_geometry(&main)?;
             // Remember the bundled page URL now: after navigating to the
             // dashboard the window URL is remote and no longer usable here.
-            let main = app
-                .get_webview_window(MAIN_WINDOW)
-                .ok_or_else(|| std::io::Error::other("The main window is unavailable"))?;
             app.manage(ConnectPageUrl(main.url()?));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             saved_server,
             connect,
-            forget_saved
+            forget_saved,
+            window::oa2m_window_minimize,
+            window::oa2m_window_toggle_maximize,
+            window::oa2m_window_close,
+            window::oa2m_window_start_drag,
+            window::oa2m_window_state,
+            window::oa2m_change_server,
+            window::oa2m_forget_saved,
+            window::oa2m_chrome_ready
         ])
         .build(tauri::generate_context!());
     match app {
         Ok(app) => app.run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
-                disconnect(app);
+                let _ = disconnect(app); // Decoration failures are logged at the setter.
             }
         }),
         Err(error) => {
@@ -395,6 +550,54 @@ mod tests {
         path::PathBuf,
         sync::atomic::{AtomicU64, Ordering},
     };
+
+    #[test]
+    fn maximized_borders_are_not_clamped_at_any_dpi() {
+        for (width, scale) in [(1936, 1.0), (2904, 1.5), (3872, 2.0)] {
+            assert_eq!(titlebar_clamp_args(true, width, scale), None);
+        }
+    }
+
+    #[test]
+    fn clamp_requests_full_outer_width_and_physical_titlebar_height() {
+        assert_eq!(titlebar_clamp_args(false, 1440, 1.0), Some((40, 1440)));
+        assert_eq!(titlebar_clamp_args(false, 2160, 1.5), Some((60, 2160)));
+        let before = geometry::Rect {
+            x: 1800,
+            y: 0,
+            w: 1440,
+            h: 900,
+        };
+        let work = geometry::Rect {
+            x: 0,
+            y: 0,
+            w: 1920,
+            h: 1040,
+        };
+        let (height, width) = titlebar_clamp_args(false, before.w, 1.0).unwrap();
+        assert_eq!(
+            geometry::clamp_titlebar_visible(before, &[work], height, width),
+            geometry::Rect { x: 480, ..before }
+        );
+        // After a subsequent normal restore, account for a top taskbar and DPI.
+        let before = geometry::Rect {
+            x: -8,
+            y: -8,
+            w: 1936,
+            h: 1056,
+        };
+        let work = geometry::Rect {
+            x: 0,
+            y: 60,
+            w: 1920,
+            h: 980,
+        };
+        let (height, width) = titlebar_clamp_args(false, before.w, 1.5).unwrap();
+        assert_eq!(
+            geometry::clamp_titlebar_visible(before, &[work], height, width),
+            work
+        );
+    }
 
     struct TestDir(PathBuf);
 
