@@ -58,7 +58,7 @@ pub(crate) fn clamp_titlebar_visible(
     }
 
     let mut chosen: Option<Rect> = None;
-    let mut largest_overlap = 0_i64;
+    let mut largest_overlap = 0_u64;
 
     for &work_area in work_areas {
         if work_area.w == 0 || work_area.h == 0 {
@@ -75,7 +75,7 @@ pub(crate) fn clamp_titlebar_visible(
         let work_bottom = work_y + i64::from(work_area.h);
         let overlap_w = (window_right.min(work_right) - window_x.max(work_x)).max(0);
         let overlap_h = (window_bottom.min(work_bottom) - window_y.max(work_y)).max(0);
-        let overlap = overlap_w * overlap_h;
+        let overlap = overlap_w as u64 * overlap_h as u64;
 
         if overlap > largest_overlap {
             chosen = Some(work_area);
@@ -390,6 +390,104 @@ mod tests {
         assert_eq!(
             clamp_titlebar_visible(window, &[empty, PRIMARY], 48, 200),
             Rect { x: 480, ..window }
+        );
+    }
+
+    #[test]
+    fn huge_dimensions_do_not_overflow_when_computing_overlap() {
+        let window = Rect {
+            x: 0,
+            y: -1,
+            w: u32::MAX,
+            h: u32::MAX,
+        };
+        let work_area = Rect {
+            x: 0,
+            y: 0,
+            w: u32::MAX,
+            h: u32::MAX,
+        };
+
+        assert_eq!(
+            clamp_titlebar_visible(window, &[work_area], 40, 120),
+            Rect { y: 0, ..window }
+        );
+    }
+
+    #[test]
+    fn different_huge_overlaps_choose_the_larger_area() {
+        let window = Rect {
+            x: 0,
+            y: -1,
+            w: u32::MAX,
+            h: u32::MAX,
+        };
+        let smaller_overlap = Rect {
+            x: 0,
+            y: 0,
+            w: u32::MAX - 1,
+            h: u32::MAX,
+        };
+        let larger_overlap = Rect {
+            x: 0,
+            y: 0,
+            w: u32::MAX,
+            h: u32::MAX,
+        };
+
+        assert_eq!(
+            clamp_titlebar_visible(window, &[smaller_overlap, larger_overlap], 40, 120),
+            larger_overlap
+        );
+    }
+
+    #[test]
+    fn i32_coordinate_extremes_are_clamped_when_representable() {
+        let minimum = Rect {
+            x: i32::MIN,
+            y: i32::MIN,
+            w: 50,
+            h: 50,
+        };
+        let maximum = Rect {
+            x: i32::MAX,
+            y: i32::MAX,
+            w: 50,
+            h: 50,
+        };
+
+        assert_eq!(
+            clamp_titlebar_visible(
+                Rect {
+                    x: i32::MAX,
+                    y: i32::MAX,
+                    w: 100,
+                    h: 100,
+                },
+                &[minimum],
+                40,
+                20,
+            ),
+            minimum
+        );
+        assert_eq!(
+            clamp_titlebar_visible(
+                Rect {
+                    x: i32::MIN,
+                    y: i32::MIN,
+                    w: 25,
+                    h: 25,
+                },
+                &[maximum],
+                20,
+                20,
+            ),
+            Rect {
+                x: i32::MAX,
+                y: i32::MAX,
+                w: 25,
+                h: 25,
+            }
         );
     }
 }
