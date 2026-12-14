@@ -47,8 +47,7 @@ pub(crate) fn clamp_titlebar_visible(
         let work_y = i64::from(work_area.y);
         let work_right = work_x + i64::from(work_area.w);
         let work_bottom = work_y + i64::from(work_area.h);
-        let horizontal_overlap =
-            (window_right.min(work_right) - window_x.max(work_x)).max(0);
+        let horizontal_overlap = (window_right.min(work_right) - window_x.max(work_x)).max(0);
 
         if window_y >= work_y
             && window_y + strip_h <= work_bottom
@@ -130,10 +129,7 @@ mod tests {
             h: 900,
         };
 
-        assert_eq!(
-            clamp_titlebar_visible(window, &[PRIMARY], 48, 200),
-            window
-        );
+        assert_eq!(clamp_titlebar_visible(window, &[PRIMARY], 48, 200), window);
     }
 
     #[test]
@@ -145,10 +141,7 @@ mod tests {
             h: 500,
         };
 
-        assert_eq!(
-            clamp_titlebar_visible(window, &[PRIMARY], 48, 100),
-            window
-        );
+        assert_eq!(clamp_titlebar_visible(window, &[PRIMARY], 48, 100), window);
     }
 
     #[test]
@@ -162,10 +155,7 @@ mod tests {
 
         assert_eq!(
             clamp_titlebar_visible(window, &[PRIMARY], 48, 100),
-            Rect {
-                x: 1420,
-                ..window
-            }
+            Rect { x: 1420, ..window }
         );
     }
 
@@ -208,10 +198,7 @@ mod tests {
             h: 200,
         };
 
-        assert_eq!(
-            clamp_titlebar_visible(window, &[PRIMARY], 48, 200),
-            window
-        );
+        assert_eq!(clamp_titlebar_visible(window, &[PRIMARY], 48, 200), window);
     }
 
     #[test]
@@ -267,10 +254,7 @@ mod tests {
 
         assert_eq!(
             clamp_titlebar_visible(window, &[PRIMARY, secondary], 48, 1000),
-            Rect {
-                x: -1000,
-                ..window
-            }
+            Rect { x: -1000, ..window }
         );
     }
 
@@ -308,10 +292,7 @@ mod tests {
             h: 1440,
         };
 
-        assert_eq!(
-            clamp_titlebar_visible(window, &[PRIMARY], 48, 200),
-            PRIMARY
-        );
+        assert_eq!(clamp_titlebar_visible(window, &[PRIMARY], 48, 200), PRIMARY);
     }
 
     #[test]
@@ -364,10 +345,7 @@ mod tests {
             h: 600,
         };
 
-        assert_eq!(
-            clamp_titlebar_visible(window, &[], 48, 200),
-            window
-        );
+        assert_eq!(clamp_titlebar_visible(window, &[], 48, 200), window);
     }
 
     #[test]
@@ -379,10 +357,7 @@ mod tests {
             h: 500,
         };
 
-        assert_eq!(
-            clamp_titlebar_visible(window, &[PRIMARY], 48, 500),
-            window
-        );
+        assert_eq!(clamp_titlebar_visible(window, &[PRIMARY], 48, 500), window);
     }
 
     #[test]
@@ -394,10 +369,7 @@ mod tests {
             h: 50,
         };
 
-        assert_eq!(
-            clamp_titlebar_visible(window, &[PRIMARY], 100, 200),
-            window
-        );
+        assert_eq!(clamp_titlebar_visible(window, &[PRIMARY], 100, 200), window);
     }
 
     #[test]
