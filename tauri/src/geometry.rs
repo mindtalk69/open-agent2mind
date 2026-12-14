@@ -1,5 +1,6 @@
 //! Keeps the window's title-bar region reachable after window-state restores a saved position.
 //! Pure geometry in physical pixels; the caller converts logical sizes and supplies monitor work areas.
+#![allow(dead_code)] // the shell wires `clamp_titlebar_visible` in a separate change
 
 /// An axis-aligned rectangle in physical pixels. `x`/`y` may be negative (monitors left of or above the primary).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

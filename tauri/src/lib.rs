@@ -1,5 +1,6 @@
 //! open-agent2mind desktop shell: a local connect page, then the agent2mind dashboard served by the server.
 
+mod geometry;
 mod window;
 
 use a2m_connect::{
