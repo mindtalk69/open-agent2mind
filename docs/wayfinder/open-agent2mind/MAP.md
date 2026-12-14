@@ -64,7 +64,6 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 - **Orchestration schema and validator:** the exact `orchestration.json` fields, how the Core derives Full from `fleet.json`/`roles.json`/`strategy.json`, and the invariant checks (specify when the Core's data model is drafted).
 - **Spend recording:** where per-Dispatch token counts are captured (agent2mind logs today vs OpenShell supervisor hooks); ties to Observation parity.
 
-- **Cutover criteria:** when the Rust core replaces the Node service, and how to roll back.
 - **Coordinators in the Rust core:** how Hermes, JEV and the assessment and plan gates talk to the
   Rust core (port them, or call the Node or MCP surface).
 - **Policy approvals:** whether OpenShell's policy prover and human-review step for new credentialed
