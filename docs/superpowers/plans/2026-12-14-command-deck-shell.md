@@ -66,6 +66,12 @@ reads `~/.agents/skills/tauri-window/SKILL.md` as a file when its session does n
 no copy under `~/.codex/skills`), and reports which skills it loaded. The skill is mostly pointers to the Tauri v2 window
 docs, so the brief still tells the worker to check Tauri 2.13.0 through Context7 and to use the current key names.
 
+Other Tauri tasks use the `tauri` index skill only where the task needs it, and name the matching sub-skill instead of the
+index (operator, 2026-12-17: "if needed"). Mapping: T8 `tauri-app-system-tray`, `tauri-app-notification`,
+`tauri-app-autostart`, `tauri-app-deep-linking`, `tauri-app-global-shortcut`, `tauri-app-plugin-permissions`,
+`tauri-security`; T9 `tauri-build`, `tauri-app-updater`, `tauri-config`; T2 follow-ups `tauri-app-window-state` with
+`tauri-window`; T10 `tauri-app-develop`. Browser-only work in `agent2mind` (T4 to T6) names none.
+
 ## Gates and risks
 
 - **Security (never delegated):** T0 and the capability code in T2 are reviewed line by line by me and by a
