@@ -121,4 +121,25 @@ git diff --stat origin/HEAD... 2>/dev/null || git diff --stat main...
 - Head or immutable artifact: fill at review handoff.
 
 ## Review evidence
-Fill at review handoff.
+- Base: `agent/claude/t1b-base` (main plus vendored tokens.css + lock). Head: `agent/muse/t1b-connect-tokens`.
+- Implementer: `muse` (this session). Reviewer: pending — needs a different agent, separate session and task.
+- `node --test "tools/**/*.test.mjs"`: 14/14 pass (exit 0). Covers checkLocal on the
+  committed pair, 1-byte mutation (function + CLI exit 1), checkUpstream pass/fail/reject/non-OK,
+  update round-trip + sha validation, index.html link order, no-hex/no-rgb in connect.css,
+  token-declaration coverage, and WCAG >= 4.5:1 on all six text/background pairs.
+- `node tools/check-tokens.mjs`: exit 0 on the committed pair.
+- `node tools/check-tokens.mjs --upstream`: exit 0 against live agent2mind main (sandbox had
+  network access; vendored copy is current as of this run).
+- Mutation check: 1 byte changed in a /tmp scratch copy of the repo (branch untouched) ->
+  offline check exits 1 (both hashes, lock commit, resync command printed); scratch removed.
+- `grep -nE '#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(' tauri/ui/connect.css`: no output (exit 1).
+- Diff touches only: `tools/check-tokens.mjs`, `tools/check-tokens.test.mjs`,
+  `tauri/ui/connect.css`, `tauri/ui/index.html`, `.github/workflows/ci.yml`,
+  `tasks/agent-t1b-connect-tokens.md`. No Rust changed; cargo unaffected (not run).
+- Deviation from §4, documented in ci.yml: the first tokens step runs
+  `node --test "tools/**/*.test.mjs"` instead of `node --test tools/`, because the bare
+  directory form exits 1 on the Node 22 line in this environment (22.23.3 and 22.23.4 both
+  execute the directory as a file; reproduced in an empty scratch project, so it is not
+  repo-specific). File and quoted-glob forms pass. The glob is quoted so node, not the
+  shell, expands it on every runner.
+- Rendered page unchecked: no browser was available, as the brief anticipates.
