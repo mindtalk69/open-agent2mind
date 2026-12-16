@@ -59,6 +59,13 @@ Parallel waves: **W1** T0 (me) · **W2** T1, T2, T7 · **W3** T3, T4, T8, T9 · 
 Serialize on shared files: T3/T4/T5/T6 all touch `public/index.html` and `style.css`, so they run one at a
 time in agent2mind, or are split into separate files first (T1 reserves the files).
 
+**Skills for workers (operator, 2026-12-17).** Any task about windows, the title bar, frameless or multi-window behaviour,
+window lifecycle or window effects names the `tauri-window` skill under "Skills to load": T8, T9, T10, and the two T2
+follow-ups (restore the window rectangle after a monitor is removed; the `show_connect_page` early return). The worker
+reads `~/.agents/skills/tauri-window/SKILL.md` as a file when its session does not list the skill (the `codex` lane has
+no copy under `~/.codex/skills`), and reports which skills it loaded. The skill is mostly pointers to the Tauri v2 window
+docs, so the brief still tells the worker to check Tauri 2.13.0 through Context7 and to use the current key names.
+
 ## Gates and risks
 
 - **Security (never delegated):** T0 and the capability code in T2 are reviewed line by line by me and by a
