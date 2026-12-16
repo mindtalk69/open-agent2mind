@@ -58,6 +58,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "a2m-platform"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "which",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "accesskit"
 version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
