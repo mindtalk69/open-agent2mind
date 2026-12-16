@@ -2,18 +2,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkLocal, checkUpstream, sha256Hex, update } from './check-tokens.mjs';
+import { checkLocal, checkUpstream, sha256Hex, update, upstreamUrl } from './check-tokens.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const UI_DIR = join(ROOT, 'tauri/ui');
 const SCRIPT = join(ROOT, 'tools/check-tokens.mjs');
 
 function scratchCopy() {
-  const dir = mkdtempSync(join(tmpdir(), 'check-tokens-'));
+  const root = mkdtempSync(join(tmpdir(), 'check-tokens-'));
+  const dir = join(root, 'tauri/ui');
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(join(root, 'tools'));
+  cpSync(SCRIPT, join(root, 'tools/check-tokens.mjs'));
   cpSync(join(UI_DIR, 'tokens.css'), join(dir, 'tokens.css'));
   cpSync(join(UI_DIR, 'tokens.lock.json'), join(dir, 'tokens.lock.json'));
   return dir;
@@ -48,7 +52,7 @@ test('one flipped byte fails checkLocal, and the CLI exits 1 on that copy', () =
   flipOneByte(dir);
   assert.equal(checkLocal({ dir }).ok, false);
 
-  const run = spawnSync(process.execPath, [SCRIPT, '--dir', dir], { encoding: 'utf8' });
+  const run = spawnSync(process.execPath, [join(dir, '../../tools/check-tokens.mjs')], { encoding: 'utf8' });
   assert.equal(run.status, 1);
   assert.match(run.stderr, /local check failed/);
   assert.match(run.stderr, /resync: node tools\/check-tokens\.mjs --update /);
@@ -56,9 +60,60 @@ test('one flipped byte fails checkLocal, and the CLI exits 1 on that copy', () =
 
 test('an intact scratch copy passes the CLI with exit 0', () => {
   const dir = scratchCopy();
-  const run = spawnSync(process.execPath, [SCRIPT, '--dir', dir], { encoding: 'utf8' });
+  const run = spawnSync(process.execPath, [join(dir, '../../tools/check-tokens.mjs')], { encoding: 'utf8' });
   assert.equal(run.status, 0);
   assert.match(run.stdout, /tokens ok/);
+});
+
+test('the CLI rejects --dir as an unknown argument without touching its target', () => {
+  const target = '/tmp/x';
+  const before = existsSync(target) ? lstatSync(target) : null;
+  const run = spawnSync(process.execPath, [SCRIPT, '--dir', target], { encoding: 'utf8' });
+  assert.equal(run.status, 2);
+  assert.match(run.stderr, /unknown argument "--dir"/);
+  assert.doesNotMatch(run.stderr, /\[--dir/);
+  assert.deepEqual(existsSync(target) ? lstatSync(target) : null, before);
+});
+
+test('checkLocal rejects empty tokens.css even when its lock matches', () => {
+  const dir = scratchCopy();
+  writeFileSync(join(dir, 'tokens.css'), '');
+  const lock = JSON.parse(readFileSync(join(dir, 'tokens.lock.json'), 'utf8'));
+  lock.sha256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+  writeFileSync(join(dir, 'tokens.lock.json'), JSON.stringify(lock));
+  assert.deepEqual(checkLocal({ dir }), { ok: false, expected: lock.sha256, actual: lock.sha256 });
+  const run = spawnSync(process.execPath, [join(dir, '../../tools/check-tokens.mjs')], { encoding: 'utf8' });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /local check failed/);
+});
+
+test('upstreamUrl accepts main and a 40-hex sha under the fixed repository', () => {
+  for (const ref of ['main', 'a'.repeat(40)]) {
+    assert.equal(upstreamUrl(ref), `https://raw.githubusercontent.com/mindtalk69/agent2mind/${ref}/public/tokens.css`);
+  }
+});
+
+test('upstreamUrl rejects unsafe or invalid refs and names the rejected ref', () => {
+  for (const ref of ['../../../../attacker/x', 'main/../x', '', 'MAIN', 'a'.repeat(39)]) {
+    assert.throws(() => upstreamUrl(ref), (err) => {
+      assert.ok(err instanceof Error);
+      assert.ok(err.message.includes(JSON.stringify(ref)), `error should name ${JSON.stringify(ref)}`);
+      return true;
+    });
+  }
+});
+
+test('checkUpstream rejects an invalid ref without fetching', async () => {
+  let calls = 0;
+  await assert.rejects(checkUpstream({
+    dir: UI_DIR,
+    ref: '../x',
+    fetchText: async () => {
+      calls += 1;
+      return localText();
+    },
+  }), /invalid ref/);
+  assert.equal(calls, 0);
 });
 
 test('checkUpstream passes when the injected text equals the local copy', async () => {
@@ -94,6 +149,31 @@ test('checkUpstream throws on a non-OK fetch result', async () => {
     checkUpstream({ dir: UI_DIR, fetchText: async () => ({ ok: false, status: 404 }) }),
     /404/,
   );
+});
+
+test('checkUpstream rejects an empty upstream body', async () => {
+  for (const body of ['', Buffer.alloc(0), { ok: true, text: async () => '' },
+    { ok: true, arrayBuffer: async () => new ArrayBuffer(0) }]) {
+    await assert.rejects(
+      checkUpstream({ dir: UI_DIR, fetchText: async () => body }),
+      { message: 'upstream tokens.css is empty' },
+    );
+  }
+});
+
+test('update rejects an empty upstream body without changing either file', async () => {
+  const dir = scratchCopy();
+  const cssBefore = readFileSync(join(dir, 'tokens.css'));
+  const lockBefore = readFileSync(join(dir, 'tokens.lock.json'));
+  for (const body of ['', Buffer.alloc(0), { ok: true, text: async () => '' },
+    { ok: true, arrayBuffer: async () => new ArrayBuffer(0) }]) {
+    await assert.rejects(
+      update({ dir, sha: 'a'.repeat(40), fetchText: async () => body }),
+      { message: 'upstream tokens.css is empty' },
+    );
+    assert.deepEqual(readFileSync(join(dir, 'tokens.css')), cssBefore);
+    assert.deepEqual(readFileSync(join(dir, 'tokens.lock.json')), lockBefore);
+  }
 });
 
 test('update writes a byte-identical copy and a matching lock', async () => {

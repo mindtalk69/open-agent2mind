@@ -22,6 +22,9 @@ export const UPSTREAM_PATH = 'public/tokens.css';
 export const SHA_RE = /^[0-9a-f]{40}$/;
 
 export function upstreamUrl(ref) {
+  if (ref !== 'main' && !SHA_RE.test(ref)) {
+    throw new Error(`invalid ref ${JSON.stringify(ref)}: expected main or 40 lowercase hex chars`);
+  }
   return `https://raw.githubusercontent.com/${UPSTREAM_REPO}/${ref}/${UPSTREAM_PATH}`;
 }
 
@@ -40,8 +43,9 @@ function readLocalBytes(dir) {
 export function checkLocal({ dir }) {
   const lock = readLock(dir);
   const expected = lock.sha256;
-  const actual = sha256Hex(readLocalBytes(dir));
-  return { ok: actual === expected, expected, actual };
+  const bytes = readLocalBytes(dir);
+  const actual = sha256Hex(bytes);
+  return { ok: bytes.length > 0 && actual === expected, expected, actual };
 }
 
 // Default fetchText: global fetch with 3 attempts (1 s then 2 s waits).
@@ -65,16 +69,21 @@ async function defaultFetchText(url) {
 // (a Response-like with ok/text()/arrayBuffer()).
 async function fetchUpstreamBytes(fetchText, url) {
   const res = await fetchText(url);
-  if (typeof res === 'string') return Buffer.from(res, 'utf8');
-  if (res instanceof Uint8Array) return Buffer.from(res);
-  if (res && typeof res === 'object') {
+  let bytes;
+  if (typeof res === 'string') {
+    bytes = Buffer.from(res, 'utf8');
+  } else if (res instanceof Uint8Array) {
+    bytes = Buffer.from(res);
+  } else if (res && typeof res === 'object') {
     if ('ok' in res && !res.ok) {
       throw new Error(`fetch ${url} failed: HTTP ${res.status}`);
     }
-    if (typeof res.arrayBuffer === 'function') return Buffer.from(await res.arrayBuffer());
-    if (typeof res.text === 'function') return Buffer.from(await res.text(), 'utf8');
+    if (typeof res.arrayBuffer === 'function') bytes = Buffer.from(await res.arrayBuffer());
+    else if (typeof res.text === 'function') bytes = Buffer.from(await res.text(), 'utf8');
   }
-  throw new Error(`fetchText returned an unsupported value for ${url}`);
+  if (!bytes) throw new Error(`fetchText returned an unsupported value for ${url}`);
+  if (bytes.length === 0) throw new Error('upstream tokens.css is empty');
+  return bytes;
 }
 
 export async function checkUpstream({ dir, fetchText = defaultFetchText, ref = 'main' }) {
@@ -111,28 +120,20 @@ const DEFAULT_DIR = fileURLToPath(new URL('../tauri/ui/', import.meta.url));
 function usage() {
   return [
     'usage:',
-    '  node tools/check-tokens.mjs [--dir <path>]',
-    '  node tools/check-tokens.mjs --upstream [--dir <path>]',
-    '  node tools/check-tokens.mjs --update <40-hex-sha> [--dir <path>]',
+    '  node tools/check-tokens.mjs',
+    '  node tools/check-tokens.mjs --upstream',
+    '  node tools/check-tokens.mjs --update <40-hex-sha>',
   ].join('\n');
 }
 
 async function main(argv) {
-  let dir = DEFAULT_DIR;
+  const dir = DEFAULT_DIR;
   let mode = 'local';
   let updateSha;
   const args = [...argv];
   while (args.length > 0) {
     const arg = args.shift();
-    if (arg === '--dir') {
-      const value = args.shift();
-      if (!value) {
-        console.error(`tokens error: --dir needs a path\n${usage()}`);
-        process.exitCode = 2;
-        return;
-      }
-      dir = value;
-    } else if (arg === '--upstream') {
+    if (arg === '--upstream') {
       if (mode !== 'local') {
         console.error(`tokens error: --upstream cannot be combined with --update\n${usage()}`);
         process.exitCode = 2;
