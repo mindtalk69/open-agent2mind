@@ -46,7 +46,7 @@ dispatch. Reviewer is always a different lane than the implementer.
 | T2 | Shell window layer: `decorations:false` (Win/Linux), macOS Overlay + hidden title, window commands, dynamic capability at connect, move menu items to app commands, `window-state` + `single-instance` | here | `tauri/src/lib.rs`, `tauri/src/window.rs`, `tauri/tauri.conf.json`, `tauri/capabilities/*`, `tauri/Cargo.toml` | core (codex) | T0 |
 | T3 | Dashboard title bar (40px), workspace switcher, window controls, "⋯" menu, drag regions, macOS 78px inset; Windows Snap Layouts decision (decorum vs native-decorations fallback setting) | agent2mind (+ here for decorum) | `public/titlebar.js, public/titlebar.css, public/index.html` | ui | T1, T2 |
 | T4 | Tab rail: sliding indicator tuned to motion tokens, mono badges, `Ctrl/⌘+1…7`; contextual action bar on Projects; lanes segmented bar | agent2mind | `public/app.js, public/style.css, public/index.html` (+ new view files) | ui | T1 |
-| T5 | Command palette (`Ctrl/⌘+K`): fuzzy search over tabs, projects, agents, actions; recents | agent2mind | `public/palette.js, public/palette.css, public/index.html` | ui | T3, T4 |
+| T5 | Command palette (`Ctrl/⌘+K`): fuzzy search over tabs, projects, agents, actions; recents. **Split in r1.3:** T5a sections, sub-sections, icons, status, recents; T5b projects, agents, actions | agent2mind | `public/palette.js, public/palette.css, public/index.html` | ui | T3, T4 |
 | T6 | Motion + states + a11y pass: reduced motion, `backdrop-filter` feature detection, focus rings, loading/success/error states, table virtualization, rAF batching, 4.5:1 contrast check | agent2mind | `public/*.css, public/app.js` | ui | T4, T5 |
 | T7 | Platform process layer (Rust): `which`/PATHEXT resolve, `.cmd` shim spawn, `CREATE_NO_WINDOW`, Job Object / process-group `stop_run()`, UTF-8/CRLF streams, local vs remote path types, Windows OpenSSH + agent pipe, app dirs; unit tests | here | `crates/a2m-platform/**` (new crate), `Cargo.toml` | core (codex) | none |
 | T8 | Shell integration plugins: tray + run status, notification, autostart (opt-in), deep-link (optional), shortcut helper, release-build hardening (context menu, reload, devtools off) | here | `tauri/src/*.rs, tauri/Cargo.toml, tauri/capabilities/*` | core | T2, T7 |
@@ -111,3 +111,17 @@ drag, `oa2m_chrome_ready`, state sync, "Shell" menu items, native-title-bar fall
 `public/index.html` hook + CSS test; **T3c** `src/security-headers.mjs` + `src/server.mjs` call + test (the CSP). The
 Windows Snap Layouts decision (decorum vs native decorations) stays open and needs Windows evidence; T3a ships the safe
 fallback (a persisted "use native title bar" setting that never draws the custom bar).
+
+## Amendment r1.3 (2026-12-18, operator)
+The operator asked for a futuristic menu that jumps to each part of the dashboard, shows each part's status, and has
+well-designed icons. Decided:
+- **It is T5, built in the dashboard** (decision 1 stands). The Rust shell gets nothing new for it; a system-wide hotkey that
+  brings the app forward and opens the palette belongs to T8's shortcut helper.
+- **T5 is split.** **T5a**: the palette with the seven sections and chosen sub-sections, one consistent outline SVG icon
+  set (`public/section-icons.js`), a status dot and count on the sections that already have a signal (Dashboard and Needs
+  operator from the review decisions, Projects from pending changes, Fleet from drift or low headroom), and recents. It
+  only navigates. Brief: agent2mind `tasks/palette-sections-ui.md`. **T5b**: project, agent and action entries, after T5a.
+- **No status endpoint.** Status is computed in the page from the numbers the tab badges already use. A server summary
+  endpoint is added only if T8's tray needs section status.
+- Sections without a signal today (Providers, Tooling, Architecture, Settings) show no dot; giving them status rules is a
+  later decision, not part of T5a.
