@@ -55,13 +55,15 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 - [OpenShell first-sandbox spike](09-openshell-sandbox-spike.md): sandboxes launch fine and a 999:988 bind-mounted worktree commits; node CLIs are matched as `node`; agent2mind's ports are unreachable from a sandbox as deployed; the gateway needs mTLS + JWT keys; credential driver untested.
 - [Generic orchestration model](13-generic-orchestration-model.md): per-project, versioned, Core-owned `docs/agents/orchestration.json` over the Strategy roster (Full derived from today's files if absent); light templates drop optional role kinds; in-flight dispatches finish on their old revision; prices from external evidence, unknown stays unknown; read-only in Phase 1, file edits now, UI after scoped tokens.
 
+- [VS Code host and orchestrator eligibility](17-vscode-host-and-orchestrator-eligibility.md): worth doing; the orchestrator is the user-assigned model in whichever VS Code agent tool serves it, gated by an external-score floor + JEV (at save and plan start) and a tool with MCP, shell and the instruction file; a weaker model only with a recorded per-revision waiver; our extension is a read-only webview after desktop Phase 1.
+
 - **UI direction change (operator, 2026-12-12).** The desktop UI becomes a **Tauri 2 shell** that loads the agent2mind web dashboard from the server (no copy of `public/`); gpui `app/` is **frozen** (kept, not extended). This reverses the earlier "Rejected: WebView embed" and the gpui-kit-only stance. Pure connect/storage logic lives in the Tauri-free crate `crates/a2m-connect`. Design: [spec](../../superpowers/specs/2026-12-12-tauri-shell-design.md), plan: [plan](../../superpowers/plans/2026-12-12-tauri-shell.md).
 
 ## Not yet specified
 
 
 
-- **Orchestration schema and validator:** the exact `orchestration.json` fields, how the Core derives Full from `fleet.json`/`roles.json`/`strategy.json`, and the invariant checks (specify when the Core's data model is drafted).
+- **Orchestration schema and validator:** the exact `orchestration.json` fields (now including orchestrator eligibility and the waiver record), how the Core derives Full from `fleet.json`/`roles.json`/`strategy.json`, and the invariant checks (specify when the Core's data model is drafted).
 - **Spend recording:** where per-Dispatch token counts are captured (agent2mind logs today vs OpenShell supervisor hooks); ties to Observation parity.
 
 - **Coordinators in the Rust core:** how Hermes, JEV and the assessment and plan gates talk to the
@@ -84,6 +86,7 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 - **Observation parity:** whether OpenShell's supervisor hooks can replace the activity, session and
   claude-hooks observation agent2mind does today.
 - **Orca plugin:** what happens to the plugin that reads the 7417 instance.
+- **VS Code panel:** the read-only webview extension over the Core (views, packaging, Marketplace or private VSIX, how it finds the Core); after desktop Phase 1 and the Orca repoint.
 
 ## Out of scope
 
