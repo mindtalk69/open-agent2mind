@@ -421,7 +421,7 @@ mod tests {
                 .build(if scenario == "missing" {
                     tauri::test::mock_context(tauri::test::noop_assets())
                 } else {
-                    tauri::generate_context!()
+                    crate::app_context()
                 })
                 .unwrap();
             let data_dir = std::env::temp_dir().join(format!(

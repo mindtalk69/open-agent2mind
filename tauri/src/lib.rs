@@ -410,6 +410,10 @@ fn clamp_main_geometry(window: &WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
 
+pub(crate) fn app_context<R: tauri::Runtime>() -> tauri::Context<R> {
+    tauri::generate_context!()
+}
+
 /// Start the app with the `main` window on the bundled connect page.
 pub fn run() {
     let builder = tauri::Builder::default()
@@ -527,7 +531,7 @@ pub fn run() {
             window::oa2m_forget_saved,
             window::oa2m_chrome_ready
         ])
-        .build(tauri::generate_context!());
+        .build(app_context());
     match app {
         Ok(app) => app.run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
