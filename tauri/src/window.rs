@@ -71,6 +71,10 @@ fn decorations_after(platform: &str, chrome_ready: bool) -> bool {
     !matches!(platform, "windows" | "linux") || !chrome_ready
 }
 
+fn menu_visible_after(platform: &str, chrome_ready: bool) -> bool {
+    !matches!(platform, "windows" | "linux") || !chrome_ready
+}
+
 fn decoration_result(result: tauri::Result<()>) -> Result<(), String> {
     result.map_err(|_| {
         // Native errors can contain document details. Log only this fixed message.
@@ -87,6 +91,20 @@ pub(super) fn set_chrome_ready<R: tauri::Runtime>(
     let platform = std::env::consts::OS;
     if matches!(platform, "windows" | "linux") {
         decoration_result(window.set_decorations(decorations_after(platform, chrome_ready)))?;
+        let menu_result = if menu_visible_after(platform, chrome_ready) {
+            // Removing a window menu leaves the app-wide menu available for reuse.
+            match window.app_handle().menu() {
+                Some(menu) if window.menu().is_none() => window.set_menu(menu).map(|_| ()),
+                _ => Ok(()),
+            }
+        } else {
+            window.remove_menu().map(|_| ())
+        };
+        menu_result.map_err(|_| {
+            let message = "Could not update the main window menu";
+            eprintln!("{message}");
+            message.to_owned()
+        })?;
     }
     Ok(())
 }
@@ -640,6 +658,33 @@ mod tests {
         }
         assert!(decorations_after("macos", false));
         assert!(decorations_after("macos", true));
+    }
+
+    #[test]
+    fn native_menu_visible_before_chrome_ready_on_every_platform() {
+        for platform in ["windows", "linux", "macos"] {
+            assert!(menu_visible_after(platform, false), "{platform}");
+        }
+    }
+
+    #[test]
+    fn native_menu_hidden_after_chrome_ready_except_on_macos() {
+        assert!(!menu_visible_after("windows", true));
+        assert!(!menu_visible_after("linux", true));
+        assert!(menu_visible_after("macos", true));
+    }
+
+    #[test]
+    fn native_menu_restored_on_connect_page_on_every_platform() {
+        for (platform, expected) in [
+            ("windows", [true, false, true]),
+            ("linux", [true, false, true]),
+            ("macos", [true, true, true]),
+        ] {
+            // Connect page -> dashboard ready -> connect page again.
+            let visible = [false, true, false].map(|ready| menu_visible_after(platform, ready));
+            assert_eq!(visible, expected, "{platform}");
+        }
     }
 
     #[test]
