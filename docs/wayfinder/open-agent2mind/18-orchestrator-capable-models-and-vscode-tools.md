@@ -1,6 +1,6 @@
 # Orchestrator-capable models and their VS Code tools
 
-Type: `wayfinder:research` · Status: open · Assignee: — · Blocked by: —
+Type: `wayfinder:research` · Status: closed · Assignee: claude · Blocked by: —
 Map: [open-agent2mind](MAP.md)
 
 ## Question
@@ -17,3 +17,24 @@ agent2mind MCP tools, a shell for `agent-dispatch`, and loading the project's in
   picker), Gemini Code Assist, and others found. For each: which models it runs, MCP support, shell or
   terminal access, which instruction file it loads.
 - Propose a floor score with the evidence behind it. Unknown stays unknown.
+
+## Resolution (2026-12-18)
+
+Findings: branch `research/orchestrator-models-vscode` (commit `8b9d2b0`, never merged),
+`docs/research/orchestrator-models-vscode.md`. Source: Artificial Analysis Intelligence Index v5.0.2,
+fetched 2026-12-18.
+
+- "Neon" = **Gemini 4 Neon** (`gemini-4-neon`): 62 at xhigh, 60 at high (default).
+- Top scores: Claude Fable 5.2 65 (max), GPT-6.3 Astra 64 (max), Gemini 4 Neon 62, Gemini 4 Carbon 60,
+  Claude Opus 5.5 59 (max) / 58 (xhigh) / 52 (high) / 48 (medium, the API default).
+- **The score belongs to model + effort level**, not the model alone.
+- MoE: only Kimi K3.1 Pro is a confirmed MoE (47); closed models do not disclose their architecture.
+- **Proposed floor: 58** at the effort the tool really runs (admits Opus 5.5 xhigh/max, Fable 5.2,
+  GPT-6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon). This is a proposal; the operator decides in
+  [Orchestrator floor score and effort level](20-orchestrator-floor-and-effort.md).
+- Tools fully meeting MCP + shell + instruction file: **Claude Code extension** (Opus 5.5, Fable 5.2;
+  `CLAUDE.md`) and **GitHub Copilot agent** (`AGENTS.md`; runs Astra and Neon, but effort setting for
+  those is undocumented, so their score there is unknown).
+- Gaps: Codex IDE extension does not list GPT-6.3 Astra; Codex and Copilot sandboxes may block
+  `agent-dispatch` writes outside the workspace (unverified); Gemini Code Assist loads only `GEMINI.md`
+  (fails); Cline's MCP and shell support undocumented.

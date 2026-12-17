@@ -57,6 +57,8 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 
 - [VS Code host and orchestrator eligibility](17-vscode-host-and-orchestrator-eligibility.md): worth doing; the orchestrator is the user-assigned model in whichever VS Code agent tool serves it, gated by an external-score floor + JEV (at save and plan start) and a tool with MCP, shell and the instruction file; a weaker model only with a recorded per-revision waiver; our extension is a read-only webview after desktop Phase 1.
 
+- [Orchestrator-capable models and their VS Code tools](18-orchestrator-capable-models-and-vscode-tools.md): scores depend on model + effort (Opus 5.5 is 59 at max, 48 at the default medium); Fable 5.2, GPT-6.3 Astra, Gemini 4 Neon lead; Claude Code extension and Copilot agent meet MCP + shell + instruction file; proposed floor 58, for the operator to decide.
+
 - **UI direction change (operator, 2026-12-12).** The desktop UI becomes a **Tauri 2 shell** that loads the agent2mind web dashboard from the server (no copy of `public/`); gpui `app/` is **frozen** (kept, not extended). This reverses the earlier "Rejected: WebView embed" and the gpui-kit-only stance. Pure connect/storage logic lives in the Tauri-free crate `crates/a2m-connect`. Design: [spec](../../superpowers/specs/2026-12-12-tauri-shell-design.md), plan: [plan](../../superpowers/plans/2026-12-12-tauri-shell.md).
 
 ## Not yet specified
@@ -86,6 +88,7 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 - **Observation parity:** whether OpenShell's supervisor hooks can replace the activity, session and
   claude-hooks observation agent2mind does today.
 - **Orca plugin:** what happens to the plugin that reads the 7417 instance.
+- **Orchestrator sandbox reach:** whether Codex or Copilot sandboxes let an orchestrator run `agent-dispatch` (worktrees, `/srv/orca/briefs`) without full access; sharpen once a non-Claude orchestrator is chosen.
 - **VS Code panel:** the read-only webview extension over the Core (views, packaging, Marketplace or private VSIX, how it finds the Core); after desktop Phase 1 and the Orca repoint.
 
 ## Out of scope
