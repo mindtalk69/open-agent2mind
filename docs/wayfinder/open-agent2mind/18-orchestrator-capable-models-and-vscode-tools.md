@@ -38,3 +38,12 @@ fetched 2026-12-18.
 - Gaps: Codex IDE extension does not list GPT-6.3 Astra; Codex and Copilot sandboxes may block
   `agent-dispatch` writes outside the workspace (unverified); Gemini Code Assist loads only `GEMINI.md`
   (fails); Cline's MCP and shell support undocumented.
+
+### Correction (operator, 2026-12-18)
+
+**Antigravity (`agy`)**, Google's newer agent IDE, does load `AGENTS.md` (also `GEMINI.md` and
+`.agents/rules/*.md`; rules stack) and supports MCP via `.agents/mcp_config.json` or
+`~/.gemini/config/mcp_config.json` (antigravity.google/docs/rules, /docs/mcp, fetched 2026-12-18). So the
+Gemini path is open through Antigravity, not Gemini Code Assist. Still unverified: its shell/terminal
+access for `agent-dispatch`, which effort level it runs Gemini 4 Neon at, and that it is its own IDE
+(a VS Code fork), not a VS Code extension, so whether our VS Code panel installs there is open.
