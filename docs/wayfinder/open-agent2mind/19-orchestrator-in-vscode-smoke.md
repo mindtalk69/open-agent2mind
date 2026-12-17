@@ -12,6 +12,8 @@ Checklist:
 2. Confirm it loads `CLAUDE.md` and lists the `agent2mind` MCP tools (for example `fleet_capabilities`).
 3. Run one bounded `agent-dispatch` task through the normal Hermes path and watch it in
    `agent-dispatch list`.
-4. Record what worked, what failed, and any config that had to be copied.
+4. Optional second pass: the Google Antigravity extension with Gemini 4 Neon at Extra; check that
+   `agent-dispatch` can write worktrees and `/srv/orca/briefs` under its terminal sandbox (allow-list if needed).
+5. Record what worked, what failed, and any config that had to be copied.
 
 The result decides whether "orchestrator in VS Code" needs any building before the panel exists.

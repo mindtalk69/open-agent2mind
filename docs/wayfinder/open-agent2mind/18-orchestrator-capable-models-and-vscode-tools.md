@@ -44,6 +44,19 @@ fetched 2026-12-18.
 **Antigravity (`agy`)**, Google's newer agent IDE, does load `AGENTS.md` (also `GEMINI.md` and
 `.agents/rules/*.md`; rules stack) and supports MCP via `.agents/mcp_config.json` or
 `~/.gemini/config/mcp_config.json` (antigravity.google/docs/rules, /docs/mcp, fetched 2026-12-18). So the
-Gemini path is open through Antigravity, not Gemini Code Assist. Still unverified: its shell/terminal
-access for `agent-dispatch`, which effort level it runs Gemini 4 Neon at, and that it is its own IDE
-(a VS Code fork), not a VS Code extension, so whether our VS Code panel installs there is open.
+Gemini path is open through Antigravity, not Gemini Code Assist. Checked via Context7 (`/websites/antigravity_google`, 2026-12-18):
+
+- **It is in VS Code.** Google ships an official VS Code extension, *Google Antigravity*
+  (`Google.google-antigravity`, VS Code 1.90+), which installs the local `agy` backend on first launch.
+  The standalone Antigravity IDE is a separate option. (Also usable over ACP via a community client.)
+- **Effort is selectable.** Gemini 4 Neon offers Low / Medium (default) / High / **Extra** (= `xhigh`;
+  CLI `--model gemini-4-neon-xhigh` or `--effort xhigh`). Note the Antigravity default is Medium,
+  which has no AA score in our research, so the orchestrator must be set to High or Extra.
+- **Shell: yes, sandboxed.** Terminal commands run inside a terminal sandbox (`auto` mode default,
+  or `toolPermission: proceed-in-sandbox`); commands outside it are evaluated or prompted. Writing
+  outside the workspace asks, unless allow-listed, e.g. `write_file(/srv/orca/briefs)`,
+  `unsandboxed(agent-dispatch ...)`. Whether `agent-dispatch` (worktrees, briefs) works under these
+  rules is for the [VS Code smoke task](19-orchestrator-in-vscode-smoke.md).
+
+Result: **Antigravity extension + Gemini 4 Neon at High (60) or Extra (62)** is a third qualifying pair,
+on the same terms as the other two (MCP, shell, `AGENTS.md`), pending the smoke test.
