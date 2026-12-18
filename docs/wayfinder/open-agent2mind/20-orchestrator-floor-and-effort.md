@@ -21,7 +21,7 @@ the research ticket's resolution.
 4. **The floor is stored as a reference model + effort level** ("at least Opus 5.5 @ xhigh"), with 58
    recorded as its v5.0.2 score; the Core maps it to the current benchmark version. If the reference is
    retired, the operator picks a new one.
-5. **The Core holds one default floor; a project may raise it** in `orchestration.json`. Lowering it is
+5. _(Superseded by [Orchestrator floor per template](23-orchestrator-floor-per-template.md): the floor is per level.)_ **The Core holds one default floor; a project may raise it** in `orchestration.json`. Lowering it is
    not a setting; it goes through the waiver.
 
 ## Grilling round 2 (operator, 2026-12-18) — all recommendations accepted

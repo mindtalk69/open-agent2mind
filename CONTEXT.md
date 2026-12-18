@@ -70,8 +70,9 @@ capability, plus an optional hard cap per project. Hitting the cap stops the dis
 operator; it never silently swaps in a weaker model.
 
 **Orchestrator eligibility**: whether a model at a given effort level may fill an orchestration's
-orchestrator role. It needs a benchmark score at or above the floor (a reference model and effort level,
-confirmed by JEV) **and** a passed orchestrator trial, and the agent tool running it must reach the
+orchestrator role. It needs a benchmark score at or above the floor for the project's level (Hard 58,
+Normal 55, Small 40; each a reference model and effort level, confirmed by JEV) **and** a passed
+orchestrator trial, and the agent tool running it must reach the
 agent2mind tools, run a shell and load the project's instructions. Checked when the orchestration is
 saved and when a plan starts. An unknown score or effort level is not eligible.
 _Avoid_: calling a model eligible without its effort level.
@@ -79,6 +80,10 @@ _Avoid_: calling a model eligible without its effort level.
 **Orchestrator trial**: the internal check a model and effort level must pass before it may orchestrate:
 a fixed calibration objective in which it must plan, brief, consult Hermes and JEV, dispatch without
 implementing, and run the gate. Repeated contract breaks in real runs send it back to trial.
+
+**Project level**: how demanding a project is, chosen on the settings page: Small, Normal or Hard,
+shown for the Solo, Standard and Full orchestration templates. It sets the orchestrator floor and which roles
+are on. _Avoid_: "tier" in the UI.
 
 **Orchestrator waiver**: a user's recorded acceptance of an orchestrator model below the quality floor,
 after a warning that results may be worse. It covers one orchestration revision and one model only.

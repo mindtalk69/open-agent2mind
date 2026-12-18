@@ -69,10 +69,14 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 
 - [Role settings in the prototype](26-role-settings-prototype.md): variant E chosen; each project card has one row per role (on or dimmed with the reason), Assistant toggle on Normal, MS Decision noted on Hard, Reviewer read-only; Profiles tab grouped by role.
 
+- [Orchestrator floor per template](23-orchestrator-floor-per-template.md): Hard 58 (Opus 5.5 @ xhigh), Normal 55 (Sonnet 5.5 @ max), Small = trial passed + score ≥ 40 (admits MiniMax-M4, Kimi K3.1 Pro, Qwen4 Max, GLM-5.4, DeepSeek V4.1 Flash); one trial for all; lowering a level is confirmed; other roles gated by their own trial; run cost shown in rupiah.
+
 - **UI direction change (operator, 2026-12-12).** The desktop UI becomes a **Tauri 2 shell** that loads the agent2mind web dashboard from the server (no copy of `public/`); gpui `app/` is **frozen** (kept, not extended). This reverses the earlier "Rejected: WebView embed" and the gpui-kit-only stance. Pure connect/storage logic lives in the Tauri-free crate `crates/a2m-connect`. Design: [spec](../../superpowers/specs/2026-12-12-tauri-shell-design.md), plan: [plan](../../superpowers/plans/2026-12-12-tauri-shell.md).
 
 ## Not yet specified
 
+- **Score floors for Assistant, Decisions and Reviewer:** only once a benchmark is shown to predict tool use, judgement or code review; until then each role's trial is its floor.
+- **The trials themselves:** the calibration objectives for the orchestrator, tool-use, judgement and code-review trials, and how a pass is scored.
 
 
 - **Orchestration schema and validator:** the exact `orchestration.json` fields (now including orchestrator eligibility and the waiver record), how the Core derives Full from `fleet.json`/`roles.json`/`strategy.json`, and the invariant checks (specify when the Core's data model is drafted).
