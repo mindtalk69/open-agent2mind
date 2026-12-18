@@ -81,6 +81,12 @@ _Avoid_: calling a model eligible without its effort level.
 a fixed calibration objective in which it must plan, brief, consult Hermes and JEV, dispatch without
 implementing, and run the gate. Repeated contract breaks in real runs send it back to trial.
 
+**Scope**: what a token may do: `read`, `operate` (submit work, coordinate, answer the mailbox) or
+`settings` (roles, profiles, floors, levels, trials, waivers). Agent tokens never carry `settings`.
+
+**Host token**: a named token for one host or client (shell, Orca plugin, VS Code panel, one agent's MCP
+client), revocable on its own. The shell's host token with `settings` is the **Core key**.
+
 **Project level**: how demanding a project is, chosen on the settings page: Small, Normal or Hard,
 shown for the Solo, Standard and Full orchestration templates. It sets the orchestrator floor and which roles
 are on. _Avoid_: "tier" in the UI.

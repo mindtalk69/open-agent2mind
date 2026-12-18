@@ -26,3 +26,5 @@ Decide:
   that write the same files today, and the Orca plugin that reads the 7417 instance.
 - **Production risk:** how a cutover avoids interrupting running Dispatches (compare ticket 13's rule that
   in-flight runs finish on the old revision).
+
+Input from [Scoped tokens](22-scoped-tokens.md): retiring the legacy shared `A2M_TOKEN` is part of cutover.

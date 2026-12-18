@@ -71,10 +71,13 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 
 - [Orchestrator floor per template](23-orchestrator-floor-per-template.md): Hard 58 (Opus 5.5 @ xhigh), Normal 55 (Sonnet 5.5 @ max), Small = trial passed + score ≥ 40 (admits MiniMax-M4, Kimi K3.1 Pro, Qwen4 Max, GLM-5.4, DeepSeek V4.1 Flash); one trial for all; lowering a level is confirmed; other roles gated by their own trial; run cost shown in rupiah.
 
+- [Scoped tokens](22-scoped-tokens.md): scopes read / operate / settings, agents never get settings; per-host named tokens stored as hashes; the Core key lives with the shell, ideally on the operator's desktop, in the OS store with an optional password lock; legacy `A2M_TOKEN` until cutover, tokenless loopback read-only now.
+
 - **UI direction change (operator, 2026-12-12).** The desktop UI becomes a **Tauri 2 shell** that loads the agent2mind web dashboard from the server (no copy of `public/`); gpui `app/` is **frozen** (kept, not extended). This reverses the earlier "Rejected: WebView embed" and the gpui-kit-only stance. Pure connect/storage logic lives in the Tauri-free crate `crates/a2m-connect`. Design: [spec](../../superpowers/specs/2026-12-12-tauri-shell-design.md), plan: [plan](../../superpowers/plans/2026-12-12-tauri-shell.md).
 
 ## Not yet specified
 
+- **Separate OS users for agents:** real isolation of the settings key from local agents on a shared host.
 - **Score floors for Assistant, Decisions and Reviewer:** only once a benchmark is shown to predict tool use, judgement or code review; until then each role's trial is its floor.
 - **The trials themselves:** the calibration objectives for the orchestrator, tool-use, judgement and code-review trials, and how a pass is scored.
 
