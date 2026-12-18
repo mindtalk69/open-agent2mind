@@ -12,7 +12,10 @@ Starting idea (operator reacted to it, 2026-12-18): profile cards (e.g. Best / B
 showing model + effort, score vs floor, trial status, the template it is meant for, and how many projects
 use it; below them, a project list where each project picks a profile. A waiver shows as a banner.
 
-Build a rough, clickable throwaway mock in tauri-ui style (shadcn components, `tokens.css` colours), with
+Operator (2026-12-18): the point is a settings page that is easy to manage and understand, built on
+[agmmnn/tauri-ui](https://github.com/agmmnn/tauri-ui). Scaffold the mock with `create-tauri-ui` (Vite +
+React + shadcn/ui, Tauri 2), map shadcn's theme variables onto `tokens.css`, and build a rough, clickable
+throwaway mock with
 fake data, read-only and edit states, a failing profile, a waiver, and the first-run case. Link it here as
 an asset; it is not the production page. Constraints already decided:
 [Orchestrator floor score and effort level](20-orchestrator-floor-and-effort.md) (rounds 3, settings
