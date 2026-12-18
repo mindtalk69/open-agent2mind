@@ -1,6 +1,6 @@
 # Rust A2A SDK fit check
 
-Type: `wayfinder:task` · Status: open · Assignee: — · Blocked by: —
+Type: `wayfinder:task` · Status: open · Assignee: claude · Blocked by: —
 Map: [open-agent2mind](MAP.md)
 
 ## Question
