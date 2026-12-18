@@ -63,6 +63,8 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 
 - [Orchestrator settings data and channels](21-orchestrator-settings-data-and-channels.md): open-agent2mind owns settings and writes via agent2mind's endpoints, which accept only the Core's key; agent2mind's Settings tab is read-only; eligibility keyed by provider + model + effort, fallbacks included, enforced in agent2mind's dispatch gate and against the session's reported model; front ends HTTP + SSE, agents MCP.
 
+- [Settings page prototype](24-settings-page-prototype.md): variant D chosen; two animated tabs, Projects ("how demanding?" + profile + score vs floor + recommended button) and Profiles (cult-ui texture cards); tauri-ui + cult-ui on `tokens.css`; prototype on branch `prototype/settings-page`.
+
 - **UI direction change (operator, 2026-12-12).** The desktop UI becomes a **Tauri 2 shell** that loads the agent2mind web dashboard from the server (no copy of `public/`); gpui `app/` is **frozen** (kept, not extended). This reverses the earlier "Rejected: WebView embed" and the gpui-kit-only stance. Pure connect/storage logic lives in the Tauri-free crate `crates/a2m-connect`. Design: [spec](../../superpowers/specs/2026-12-12-tauri-shell-design.md), plan: [plan](../../superpowers/plans/2026-12-12-tauri-shell.md).
 
 ## Not yet specified

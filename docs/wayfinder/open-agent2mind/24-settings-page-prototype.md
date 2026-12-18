@@ -1,6 +1,6 @@
 # Settings page prototype
 
-Type: `wayfinder:prototype` · Status: open · Assignee: claude · Blocked by: —
+Type: `wayfinder:prototype` · Status: closed · Assignee: claude · Blocked by: —
 Map: [open-agent2mind](MAP.md)
 
 ## Question
@@ -40,4 +40,19 @@ bar or `?variant=`:
   Full), then a recommended profile with a checklist; other profiles folded away.
 
 Scenarios (`?state=`): normal, failing, waiver, mismatch, first-run; `?mode=edit` opens the waiver dialog
-when a profile below the floor is chosen. Awaiting the operator's reaction.
+when a profile below the floor is chosen. Variant D added later (commit `e418136`): A's profile cards + C's "how demanding?" question, built with
+[cult-ui](https://github.com/nolly-studio/cult-ui) (MIT, shadcn registry, Tailwind v4 + Motion).
+
+## Resolution (2026-12-18)
+
+Operator: **Variant D wins; use cult-ui cards.** The settings page is two animated tabs:
+- **Projects:** one row per project with a "How demanding?" selector (Small / Normal / Hard = Solo /
+  Standard / Full), its orchestrator profile, a score bar against that level's floor, a plain-language
+  verdict, and a glowing "Use <profile>" button for the recommended profile.
+- **Profiles:** cult-ui **texture cards**, one per profile, with the score counting up (rolling number),
+  model + effort, tool, trial, verdict, fallbacks, and which projects use it.
+Alerts on top (blocked, waiver, runtime mismatch, first-run) and the waiver dialog carry over.
+Stack: tauri-ui (Vite + React + shadcn/ui) plus cult-ui components (`texture-card`, `rolling-number`,
+`direction-aware-tabs`, `border-beam-button`, `gradient-heading`), shadcn variables mapped onto
+`tokens.css`. Lessons: cult-ui colours text via Tailwind `dark:` variants, so the page must force the
+dark theme; the prototype code is throwaway and is rewritten for production.

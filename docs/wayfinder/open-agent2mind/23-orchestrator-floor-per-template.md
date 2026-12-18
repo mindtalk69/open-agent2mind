@@ -23,3 +23,7 @@ Decide:
 - **Whether a profile declares its tier** ("for: Solo") so the settings page can show which projects
   it may serve, and what happens when a profile is assigned to a project above its tier.
 - What stays fixed in every tier (one dispatcher, gate before merge, reviewer != implementer).
+
+Input from [Settings page prototype](24-settings-page-prototype.md): the chosen page asks "How demanding
+is this project?" (Small / Normal / Hard) per project, so the template choice is on the page and each
+level needs a floor the page can show.
