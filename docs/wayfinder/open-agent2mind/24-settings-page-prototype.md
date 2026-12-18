@@ -24,3 +24,20 @@ surface) and [Orchestrator settings data and channels](21-orchestrator-settings-
 Operator (2026-12-18): prototype first. Use placeholder floors per template (Full = 58; Standard and Solo
 shown as "to decide"); the operator's reaction to the mock feeds
 [Orchestrator floor per template](23-orchestrator-floor-per-template.md).
+
+## Prototype (2026-12-18)
+
+Asset: branch `prototype/settings-page` (commit `ee5b9f0`, never merged), folder `tauri/prototype-settings/`,
+run notes in its `PROTOTYPE.md`. Scaffolded with `create-tauri-ui@1.2.2` (Vite + React + shadcn/ui), shadcn
+theme mapped onto `tokens.css`, fake data. Three structurally different variants, switchable with the bottom
+bar or `?variant=`:
+
+- **A, Profile cards:** profiles across the top (model + effort, score bar against the floor, trial, verdict,
+  fallback, who uses it); projects below pick a profile with one click.
+- **B, Project table + explain:** projects first, with a side panel that explains in plain words why the
+  selected project's orchestrator is allowed or not, and offers the profile change and fallbacks.
+- **C, Plain-language guide:** "How demanding is this project?" (Small / Normal / Hard = Solo / Standard /
+  Full), then a recommended profile with a checklist; other profiles folded away.
+
+Scenarios (`?state=`): normal, failing, waiver, mismatch, first-run; `?mode=edit` opens the waiver dialog
+when a profile below the floor is chosen. Awaiting the operator's reaction.
