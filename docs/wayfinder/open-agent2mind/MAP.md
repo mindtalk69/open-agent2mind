@@ -61,6 +61,8 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 
 - [Orchestrator floor score and effort level](20-orchestrator-floor-and-effort.md): eligible = model + effort scoring at least the Opus 5.5 @ xhigh reference (58 on AA v5.0.2) **and** passing an internal orchestrator trial; unknown effort is not eligible; projects may only raise the floor; contract breaks demote; settings on one native tauri-ui page, read-only until scoped tokens, HTTP to the Core.
 
+- [Orchestrator settings data and channels](21-orchestrator-settings-data-and-channels.md): open-agent2mind owns settings and writes via agent2mind's endpoints, which accept only the Core's key; agent2mind's Settings tab is read-only; eligibility keyed by provider + model + effort, fallbacks included, enforced in agent2mind's dispatch gate and against the session's reported model; front ends HTTP + SSE, agents MCP.
+
 - **UI direction change (operator, 2026-12-12).** The desktop UI becomes a **Tauri 2 shell** that loads the agent2mind web dashboard from the server (no copy of `public/`); gpui `app/` is **frozen** (kept, not extended). This reverses the earlier "Rejected: WebView embed" and the gpui-kit-only stance. Pure connect/storage logic lives in the Tauri-free crate `crates/a2m-connect`. Design: [spec](../../superpowers/specs/2026-12-12-tauri-shell-design.md), plan: [plan](../../superpowers/plans/2026-12-12-tauri-shell.md).
 
 ## Not yet specified
@@ -82,7 +84,6 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 - **Shared instances:** several people using one Core install (accounts, permissions, shared editing of
   orchestrations); waits on remote access/auth and scoped tokens.
 - **T3 Code add-in:** parked until T3 publishes an extension surface.
-- **Scoped tokens:** a read-only and a write scope in the Rust core, the prerequisite for desktop writes. Now step 0 of the porting order (the front proxy enforces them on Node's routes too); the scope model itself is still to specify.
 - **Fleet lanes for the build:** done 2026-12-11. A qwen lane exists (currently out of its prepaid model
   pack) and every lane in `docs/agents/fleet.json` declares `capabilities` (commit `29c4198`). Still open:
   no lane covers `perf`, `docs`, `migration` or `research` tasks.
