@@ -87,6 +87,9 @@ implementing, and run the gate. Repeated contract breaks in real runs send it ba
 **Host token**: a named token for one host or client (shell, Orca plugin, VS Code panel, one agent's MCP
 client), revocable on its own. The shell's host token with `settings` is the **Core key**.
 
+**Shadow mode**: a cutover stage in which the Core computes the same answers as Node from live traffic while
+Node still owns the state file; differences are recorded, nothing the Core computes is written.
+
 **Project level**: how demanding a project is, chosen on the settings page: Small, Normal or Hard,
 shown for the Solo, Standard and Full orchestration templates. It sets the orchestrator floor and which roles
 are on. _Avoid_: "tier" in the UI.
