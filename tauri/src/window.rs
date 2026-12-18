@@ -67,12 +67,32 @@ impl<'de, R: tauri::Runtime> CommandArg<'de, R> for CallerAcl {
     }
 }
 
-fn decorations_after(platform: &str, chrome_ready: bool) -> bool {
+fn native_chrome_visible(platform: &str, chrome_ready: bool) -> bool {
     !matches!(platform, "windows" | "linux") || !chrome_ready
 }
 
-fn menu_visible_after(platform: &str, chrome_ready: bool) -> bool {
-    !matches!(platform, "windows" | "linux") || !chrome_ready
+#[derive(Debug, PartialEq, Eq)]
+enum MenuAction {
+    Remove,
+    Restore,
+    Nothing,
+}
+
+fn menu_action(
+    platform: &str,
+    chrome_ready: bool,
+    window_has_menu: bool,
+    app_has_menu: bool,
+) -> MenuAction {
+    if !matches!(platform, "windows" | "linux") {
+        MenuAction::Nothing
+    } else if !native_chrome_visible(platform, chrome_ready) {
+        MenuAction::Remove
+    } else if !window_has_menu && app_has_menu {
+        MenuAction::Restore
+    } else {
+        MenuAction::Nothing
+    }
 }
 
 fn decoration_result(result: tauri::Result<()>) -> Result<(), String> {
@@ -90,21 +110,32 @@ pub(super) fn set_chrome_ready<R: tauri::Runtime>(
 ) -> Result<(), String> {
     let platform = std::env::consts::OS;
     if matches!(platform, "windows" | "linux") {
-        decoration_result(window.set_decorations(decorations_after(platform, chrome_ready)))?;
-        let menu_result = if menu_visible_after(platform, chrome_ready) {
-            // Removing a window menu leaves the app-wide menu available for reuse.
-            match window.app_handle().menu() {
-                Some(menu) if window.menu().is_none() => window.set_menu(menu).map(|_| ()),
-                _ => Ok(()),
-            }
-        } else {
-            window.remove_menu().map(|_| ())
+        decoration_result(window.set_decorations(native_chrome_visible(platform, chrome_ready)))?;
+        // Removing a window menu leaves the app-wide menu available for reuse.
+        let app_menu = window.app_handle().menu();
+        let menu_result = match menu_action(
+            platform,
+            chrome_ready,
+            window.menu().is_some(),
+            app_menu.is_some(),
+        ) {
+            MenuAction::Remove => window.remove_menu().map(|_| ()),
+            MenuAction::Restore => window.set_menu(app_menu.unwrap()).map(|_| ()),
+            MenuAction::Nothing => Ok(()),
         };
         menu_result.map_err(|_| {
             let message = "Could not update the main window menu";
             eprintln!("{message}");
             message.to_owned()
         })?;
+    }
+    // MockRuntime neither tracks decorations nor implements native menu handles.
+    // Observe the real setter so disconnect wiring can still be regression-tested.
+    #[cfg(test)]
+    if let Some(access) = window.try_state::<DashboardAccess>() {
+        access
+            .chrome_ready
+            .store(chrome_ready, std::sync::atomic::Ordering::Relaxed);
     }
     Ok(())
 }
@@ -135,6 +166,8 @@ pub(super) fn document_chrome<R: tauri::Runtime>(
 
 #[derive(Default)]
 pub(super) struct DashboardAccess {
+    #[cfg(test)]
+    chrome_ready: std::sync::atomic::AtomicBool,
     origin: Arc<Mutex<Option<Origin>>>,
     added_capabilities: Mutex<HashSet<String>>,
 }
@@ -652,26 +685,26 @@ mod tests {
     #[test]
     fn native_decorations_until_chrome_ready_and_again_on_connect_page() {
         for platform in ["windows", "linux"] {
-            assert!(decorations_after(platform, false));
-            assert!(!decorations_after(platform, true));
-            assert!(decorations_after(platform, false));
+            assert!(native_chrome_visible(platform, false));
+            assert!(!native_chrome_visible(platform, true));
+            assert!(native_chrome_visible(platform, false));
         }
-        assert!(decorations_after("macos", false));
-        assert!(decorations_after("macos", true));
+        assert!(native_chrome_visible("macos", false));
+        assert!(native_chrome_visible("macos", true));
     }
 
     #[test]
     fn native_menu_visible_before_chrome_ready_on_every_platform() {
         for platform in ["windows", "linux", "macos"] {
-            assert!(menu_visible_after(platform, false), "{platform}");
+            assert!(native_chrome_visible(platform, false), "{platform}");
         }
     }
 
     #[test]
     fn native_menu_hidden_after_chrome_ready_except_on_macos() {
-        assert!(!menu_visible_after("windows", true));
-        assert!(!menu_visible_after("linux", true));
-        assert!(menu_visible_after("macos", true));
+        assert!(!native_chrome_visible("windows", true));
+        assert!(!native_chrome_visible("linux", true));
+        assert!(native_chrome_visible("macos", true));
     }
 
     #[test]
@@ -682,8 +715,67 @@ mod tests {
             ("macos", [true, true, true]),
         ] {
             // Connect page -> dashboard ready -> connect page again.
-            let visible = [false, true, false].map(|ready| menu_visible_after(platform, ready));
+            let visible = [false, true, false].map(|ready| native_chrome_visible(platform, ready));
             assert_eq!(visible, expected, "{platform}");
+        }
+    }
+
+    #[test]
+    fn menu_decision_restores_only_a_missing_window_menu() {
+        for platform in ["windows", "linux", "macos"] {
+            for ready in [false, true] {
+                for window_has_menu in [false, true] {
+                    for app_has_menu in [false, true] {
+                        let expected = match (platform, ready, window_has_menu, app_has_menu) {
+                            ("macos", _, _, _) => MenuAction::Nothing,
+                            (_, true, _, _) => MenuAction::Remove,
+                            (_, false, false, true) => MenuAction::Restore,
+                            _ => MenuAction::Nothing,
+                        };
+                        assert_eq!(
+                            menu_action(platform, ready, window_has_menu, app_has_menu),
+                            expected,
+                            "{platform}: ready={ready}, window={window_has_menu}, app={app_has_menu}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn disconnect_and_connect_page_reset_the_real_chrome_setter() {
+        let app = mock_builder()
+            .manage(DashboardAccess::default())
+            .manage(crate::ConnectionAttempts::default())
+            .manage(crate::ActiveTunnel::default())
+            .manage(crate::ConnectPageUrl(url("tauri://localhost/index.html")))
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let access = app.state::<DashboardAccess>();
+        for show_connect_page in [false, true] {
+            window.navigate(url("https://b.example/")).unwrap();
+            access.record(url("https://b.example/").origin());
+            set_chrome_ready(&window, true).unwrap();
+            assert!(access.chrome_ready.load(Ordering::Relaxed));
+
+            // No mock navigation hooks: only disconnect can reset the setter.
+            if show_connect_page {
+                crate::show_connect_page(app.handle()).unwrap();
+                assert_eq!(
+                    window.url().unwrap(),
+                    url("tauri://localhost/index.html?manual=1")
+                );
+            } else {
+                crate::disconnect(app.handle()).unwrap();
+            }
+            assert!(
+                !access.chrome_ready.load(Ordering::Relaxed),
+                "disconnect must restore chrome (show_connect_page={show_connect_page})"
+            );
         }
     }
 
