@@ -35,27 +35,27 @@
       "agent": "codex",
       "enabled": true,
       "lane": "core implementation",
-      "model": "gpt-6.2-sol",
+      "model": "gpt-6.1-sol",
       "effort": null,
       "provider": "native",
       "providerFallback": [
         "azure-foundry-1"
       ],
       "providerModels": {
-        "native": "gpt-6.2-sol",
+        "native": "gpt-6.1-sol",
         "azure-foundry-1": "gpt-6.1-sol"
       },
       "fallbackModels": [],
-      "flags": "--approve-for-me --model gpt-6.2-sol",
+      "flags": "--approve-for-me --model gpt-6.1-sol",
       "ready": true,
-      "verified": "2026-12-05",
+      "verified": null,
       "dispatchable": true,
       "usedHere": true,
       "caveats": [],
       "capabilities": [
         "core"
       ],
-      "verifiedAt": "2026-12-18T12:42:37.076Z"
+      "verifiedAt": "2026-12-18T14:51:45.305Z"
     },
     {
       "agent": "agy",
