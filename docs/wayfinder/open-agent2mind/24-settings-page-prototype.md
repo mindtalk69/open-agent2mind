@@ -56,3 +56,18 @@ Stack: tauri-ui (Vite + React + shadcn/ui) plus cult-ui components (`texture-car
 `direction-aware-tabs`, `border-beam-button`, `gradient-heading`), shadcn variables mapped onto
 `tokens.css`. Lessons: cult-ui colours text via Tailwind `dark:` variants, so the page must force the
 dark theme; the prototype code is throwaway and is rewritten for production.
+
+### Follow-up (operator, 2026-12-18): intuitive motion, respect theming — prototype commit `3c7acdc`
+
+Rules for the production page:
+- **Theming:** every colour comes from `tokens.css`; the page follows the app theme (`html[data-theme]`,
+  light and dark) and the OS setting by default. cult-ui components are copied code, so their hard-coded
+  neutral/stone colours are replaced with token variables; Tailwind's `dark:` variant is bridged to
+  `[data-theme="dark"]`; the border-beam button gets the current theme.
+- **Motion explains a change, nothing moves for decoration:** a level change slides the floor marker to the
+  new floor and the bar takes the verdict colour; a verdict change swaps the status and flashes the row border
+  once in the new colour; a profile change slides the old model out and the new one in; the glowing button
+  appears only when the project needs action (blocked, unknown, mismatch), otherwise a plain button; projects
+  move between profile cards as chips; tabs slide in the direction you move.
+- **Timing from tokens** (`--dur-base` 200 ms, `--dur-slow` 320 ms, `--ease-out`), and
+  `prefers-reduced-motion` turns movement off (Motion `reducedMotion="user"`).
