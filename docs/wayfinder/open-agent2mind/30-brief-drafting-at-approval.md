@@ -1,6 +1,6 @@
 # Brief drafting at approval
 
-Type: `wayfinder:grilling` · Status: open · Assignee: — · Blocked by: —
+Type: `wayfinder:grilling` · Status: open · Assignee: claude · Blocked by: —
 Map: [open-agent2mind](MAP.md)
 
 ## Question
