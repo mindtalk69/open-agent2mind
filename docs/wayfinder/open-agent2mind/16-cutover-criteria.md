@@ -55,3 +55,5 @@ Cutover is per step: shadow ≥ 7 days with zero diffs, contract suite green on 
 then a drained switch with a 14-day rollback window in which the Core keeps the existing file formats. An ownership
 file makes every Node writer refuse files it no longer owns. Node retires on a checklist and stays stopped for 30
 days before removal.
+
+Follow-up: the A2A gateway's place in the porting order and retirement checklist is decided in [A2A gateway in open-agent2mind](28-a2a-gateway.md).
