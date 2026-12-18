@@ -77,10 +77,14 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 
 - [A2A gateway in open-agent2mind](28-a2a-gateway.md): new `propose` scope for A2A callers; only the orchestrator or operator approves (coordinator vs worker tokens); Node gateway kept, then ported as its own cutover step after an SDK fit check; existing contract is the parity bar; shell gets a Proposals tab with untrusted caller text framed.
 
+- [Brief drafting at approval](30-brief-drafting-at-approval.md): the project's orchestrator (any vendor) drafts in a sealed tool-less call; Core checks paths, protected files, permission fields and verify commands; never auto-approved; drafts reach `tasks/` only at approval; vague requests become confirmed questions.
+
 - **UI direction change (operator, 2026-12-12).** The desktop UI becomes a **Tauri 2 shell** that loads the agent2mind web dashboard from the server (no copy of `public/`); gpui `app/` is **frozen** (kept, not extended). This reverses the earlier "Rejected: WebView embed" and the gpui-kit-only stance. Pure connect/storage logic lives in the Tauri-free crate `crates/a2m-connect`. Design: [spec](../../superpowers/specs/2026-12-12-tauri-shell-design.md), plan: [plan](../../superpowers/plans/2026-12-12-tauri-shell.md).
 
 ## Not yet specified
 
+- **A2A push notifications or streaming to callers:** after the Rust A2A SDK fit check.
+- **Vendor-neutral wording:** contracts and docs that say "Claude-approved" or "Claude decides" become "orchestrator-approved" wherever the role, not the vendor, is meant.
 - **Separate OS users for agents:** real isolation of the settings key from local agents on a shared host.
 - **Score floors for Assistant, Decisions and Reviewer:** only once a benchmark is shown to predict tool use, judgement or code review; until then each role's trial is its floor.
 - **The trials themselves:** the calibration objectives for the orchestrator, tool-use, judgement and code-review trials, and how a pass is scored.

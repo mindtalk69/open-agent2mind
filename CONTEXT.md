@@ -88,6 +88,9 @@ proposals only. Within `operate`, coordinator tokens may approve proposals; work
 **Proposal**: a task an outside agent submits over A2A; it waits for the orchestrator or the operator to
 approve, reject or ask, and never selects a worker or model. Its text is untrusted caller text.
 
+**Draft brief**: a brief the project's orchestrator writes from a proposal in a sealed, tool-less call; the
+Core checks it mechanically and it becomes a task only when the orchestrator or operator approves it.
+
 **Host token**: a named token for one host or client (shell, Orca plugin, VS Code panel, one agent's MCP
 client), revocable on its own. The shell's host token with `settings` is the **Core key**.
 
