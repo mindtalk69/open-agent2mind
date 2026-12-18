@@ -30,3 +30,15 @@ Decide:
 - **Page layout:** one tab per role, or the Projects tab showing all roles per project and a Profiles tab
   grouped by role; how the four sections stay as clear as the orchestrator one.
 - **Reviewer "later":** in the page now as read-only, or added in a later phase.
+
+## Decided early (operator, 2026-12-18)
+
+**Decisions = JEV + MS Decision, used both ways by impact:**
+- **Routine:** MS Decision is a **backup**, called only when JEV is unavailable (down, no credits, error,
+  no answer). This keeps routine decisions moving when JEV is down.
+- **High impact:** MS Decision is a **challenger**: both run on the same decision. Agreement proceeds;
+  **disagreement goes to the orchestrator** (evidence, not votes), and is never settled automatically.
+- The two engines must be **different providers and model families**, so the second opinion is
+  independent.
+
+The remaining questions above stay open for the session that works this ticket.

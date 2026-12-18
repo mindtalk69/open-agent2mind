@@ -84,6 +84,13 @@ implementing, and run the gate. Repeated contract breaks in real runs send it ba
 after a warning that results may be worse. It covers one orchestration revision and one model only.
 _Avoid_: calling a waived model "eligible".
 
+**Decision backup**: the second decision engine (MS Decision) answering in place of JEV when JEV is
+unavailable, for routine decisions.
+
+**Decision challenger**: the second decision engine run alongside JEV on a high-impact decision; if the two
+disagree the decision goes to the orchestrator, never to a vote.
+_Avoid_: calling the second engine "backup" for high-impact work, or "challenger" for routine work.
+
 **Core**: the headless Rust service that holds the domain model, the derived view models and the
 agent2mind client, and serves them over a local API. The desktop app and every plugin are front-ends
 of the core.
