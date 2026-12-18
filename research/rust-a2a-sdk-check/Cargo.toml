@@ -1,0 +1,13 @@
+[package]
+name = "a2a_spike"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+a2a = { package = "a2a-lf", version = "0.4.4" }
+a2a-server = { package = "a2a-server-lf", version = "0.6.1" }
+async-trait = "0.1.92"
+axum = "0.8"
+futures = "0.3.34"
+tokio = { version = "1.54.2", features = ["full"] }
+tower-http = { version = "0.6", features = ["limit"] }
