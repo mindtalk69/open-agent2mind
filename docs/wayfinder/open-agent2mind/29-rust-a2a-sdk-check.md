@@ -1,6 +1,6 @@
 # Rust A2A SDK fit check
 
-Type: `wayfinder:task` · Status: open · Assignee: claude · Blocked by: —
+Type: `wayfinder:task` · Status: closed · Assignee: claude · Blocked by: —
 Map: [open-agent2mind](MAP.md)
 
 ## Question
@@ -23,3 +23,19 @@ Build a minimal server with the SDK and check each item, recording pass / fail /
 7. Streaming and push notifications can be declared off.
 
 Record the SDK version, the crate docs used, and the verdict: SDK, SDK with workarounds, or own JSON-RPC.
+
+## Result (2026-12-18)
+
+Spike on branch `research/rust-a2a-sdk-check` (commit `0bd9ae4`, never merged): `research/rust-a2a-sdk-check/FINDINGS.md`.
+SDK `a2a-lf` 0.4.4 + `a2a-server-lf` 0.6.1 on axum 0.8.
+
+**Verdict: SDK with workarounds.** All seven items pass when the Core uses the SDK's `jsonrpc_router` with its own
+`RequestHandler` (own JSONL store and semantics, not the SDK's default handler or in-memory store), its own Agent Card
+route (the SDK's derives the ETag from `card.version` only, wrong for per-caller cards), and axum layers in front for
+the Origin refusal, the bearer check and the 256 KiB limit (the SDK allows 10 MiB). Probed live: 403 on Origin, 401
+without token, -32001 / -32602 for tenants, SUBMITTED on SendMessage, -32601, -32700, -32009, 413, -32004, -32003.
+
+Two contract differences found:
+- **Missing `A2A-Version` header:** the SDK, citing the A2A spec (§3.6.1/§3.6.2), reads an absent header as "0.3"
+  and rejects it; agent2mind's gateway accepts it. A guard that inserts `1.0` keeps today's behaviour.
+- **Error `data`:** SDK errors add a `data` array (`google.rpc.ErrorInfo`); the contract suite must allow or strip it.
