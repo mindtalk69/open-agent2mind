@@ -1,6 +1,6 @@
 # Orchestrator floor score and effort level
 
-Type: `wayfinder:grilling` · Status: open · Assignee: — · Blocked by: [Orchestrator-capable models and their VS Code tools](18-orchestrator-capable-models-and-vscode-tools.md)
+Type: `wayfinder:grilling` · Status: open · Assignee: claude · Blocked by: [Orchestrator-capable models and their VS Code tools](18-orchestrator-capable-models-and-vscode-tools.md)
 Map: [open-agent2mind](MAP.md)
 
 ## Question
