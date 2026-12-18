@@ -1,6 +1,6 @@
 # A2A spec conformance
 
-Type: `wayfinder:grilling` · Status: open · Assignee: claude · Blocked by: —
+Type: `wayfinder:grilling` · Status: closed · Assignee: claude · Blocked by: —
 Map: [open-agent2mind](MAP.md)
 
 ## Question
@@ -26,3 +26,22 @@ Decide:
   for a period, a clear -32009 message), and whether a grace period applies.
 - **Contract:** agent2mind `docs/a2a-gateway.md` §1 and the error rules updated to the spec wording; the contract
   suite tests both rules.
+
+## Decisions (2026-12-18, operator)
+
+1. **Target:** open-agent2mind's gateway follows the A2A v1 spec (the SDK default): a missing `A2A-Version` header
+   is rejected with `VersionNotSupportedError` (-32009), and JSON-RPC errors carry a `google.rpc.ErrorInfo` in `data`.
+2. **Order:** agent2mind's Node gateway is fixed first, through a small change brief on the normal fleet process, so
+   Node and the Core agree before shadow mode and the shadow diff has no known differences.
+3. **Caller impact:** the Node gateway first logs requests without the header for 14 days while still accepting them;
+   after that both gateways reject with a clear -32009 message. No proposal has been received yet, so the log is how
+   unknown callers are found.
+4. **Contract:** agent2mind `docs/a2a-gateway.md` §1 and the error rules are updated to the spec wording, and the
+   contract suite tests both rules against Node and the Core.
+5. **Mixed versions:** when v0.3 callers matter, list both interfaces in `supportedInterfaces` and enable the SDK's
+   v0.3 compatibility; not needed until such a caller exists.
+
+## Resolution (2026-12-18)
+
+Follow the spec in both gateways: fix Node first, give callers a 14-day logged grace period, then reject; update the
+contract and its tests. The Node change brief is Phase-1-independent and can go to the fleet now.

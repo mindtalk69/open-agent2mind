@@ -79,12 +79,14 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 
 - [Brief drafting at approval](30-brief-drafting-at-approval.md): the project's orchestrator (any vendor) drafts in a sealed tool-less call; Core checks paths, protected files, permission fields and verify commands; never auto-approved; drafts reach `tasks/` only at approval; vague requests become confirmed questions.
 
+- [A2A spec conformance](31-a2a-spec-conformance.md): both gateways follow A2A v1 (missing `A2A-Version` rejected with -32009, `ErrorInfo` in error data); Node fixed first so shadow mode has no known diffs; 14-day logged grace period for callers without the header; contract and tests updated.
 - [Rust A2A SDK fit check](29-rust-a2a-sdk-check.md): the official Rust SDK fits with workarounds (own handler and store, own card route, axum guard layers); two contract differences to settle: absent `A2A-Version` header, extra error `data`.
 
 - **UI direction change (operator, 2026-12-12).** The desktop UI becomes a **Tauri 2 shell** that loads the agent2mind web dashboard from the server (no copy of `public/`); gpui `app/` is **frozen** (kept, not extended). This reverses the earlier "Rejected: WebView embed" and the gpui-kit-only stance. Pure connect/storage logic lives in the Tauri-free crate `crates/a2m-connect`. Design: [spec](../../superpowers/specs/2026-12-12-tauri-shell-design.md), plan: [plan](../../superpowers/plans/2026-12-12-tauri-shell.md).
 
 ## Not yet specified
 
+- **Agent-to-UI protocols (A2UI, AG-UI):** [ticket 32](32-agent-ui-protocols.md).
 - **A2A push notifications or streaming to callers:** after the Rust A2A SDK fit check.
 - **Vendor-neutral wording:** contracts and docs that say "Claude-approved" or "Claude decides" become "orchestrator-approved" wherever the role, not the vendor, is meant.
 - **Separate OS users for agents:** real isolation of the settings key from local agents on a shared host.
