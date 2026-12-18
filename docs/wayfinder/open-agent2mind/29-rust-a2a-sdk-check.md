@@ -39,3 +39,13 @@ Two contract differences found:
 - **Missing `A2A-Version` header:** the SDK, citing the A2A spec (§3.6.1/§3.6.2), reads an absent header as "0.3"
   and rejects it; agent2mind's gateway accepts it. A guard that inserts `1.0` keeps today's behaviour.
 - **Error `data`:** SDK errors add a `data` array (`google.rpc.ErrorInfo`); the contract suite must allow or strip it.
+
+## Checked against the A2A spec (Context7 `/websites/a2a-protocol`, 2026-12-18)
+
+Both differences are agent2mind deviating from the spec; the SDK is correct:
+- **§3.6.2 Server Responsibilities:** "Agents MUST interpret empty value as 0.3 version" and must return
+  `VersionNotSupportedError` for an unsupported version. §3.6.1: clients MUST send `A2A-Version` (only 0.3 clients
+  may omit it). agent2mind's gateway (`src/a2a-gateway.mjs` ~l.543) accepts an absent header as 1.0.
+- **Error details (What's new in v1, item 7):** JSON-RPC errors MUST carry a `google.rpc.ErrorInfo` in `data` with
+  `reason` (UPPER_SNAKE_CASE) and `domain: "a2a-protocol.org"`. agent2mind's gateway (~l.550) sends only
+  `{ code, message }`.

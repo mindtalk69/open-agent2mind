@@ -85,7 +85,7 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 
 ## Not yet specified
 
-- **A2A spec conformance:** whether open-agent2mind follows the A2A spec and rejects requests without an `A2A-Version` header (agent2mind accepts them today), and whether SDK error `data` is allowed by the contract suite.
+- **A2A spec conformance:** agent2mind's gateway breaks the A2A v1 spec twice (accepts a missing `A2A-Version` header; errors lack the required `google.rpc.ErrorInfo`), verified in [Rust A2A SDK fit check](29-rust-a2a-sdk-check.md). Decide whether open-agent2mind follows the spec (the SDK does) and whether agent2mind is fixed first so cutover shadow diffs stay at zero.
 - **A2A push notifications or streaming to callers:** after the Rust A2A SDK fit check.
 - **Vendor-neutral wording:** contracts and docs that say "Claude-approved" or "Claude decides" become "orchestrator-approved" wherever the role, not the vendor, is meant.
 - **Separate OS users for agents:** real isolation of the settings key from local agents on a shared host.
