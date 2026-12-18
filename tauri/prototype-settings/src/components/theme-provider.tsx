@@ -111,6 +111,7 @@ export function ThemeProvider({
 
       root.classList.remove("light", "dark")
       root.classList.add(resolvedTheme)
+      root.dataset.theme = resolvedTheme // PROTOTYPE: agent2mind tokens.css keys off data-theme
 
       if (restoreTransitions) {
         restoreTransitions()

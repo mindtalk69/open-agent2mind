@@ -1,6 +1,7 @@
 // PROTOTYPE — Settings page prototype (wayfinder ticket 24). Throwaway; lives on branch prototype/settings-page.
 // Three variants of the orchestrator settings page, switchable via ?variant=A|B|C|D, ?state=<scenario>, ?mode=edit|read.
 import { useState } from "react"
+import { MotionConfig } from "motion/react"
 import { projectsFor, SCENARIOS, type Scenario } from "./prototype/data"
 import { VariantA, name as nA } from "./prototype/VariantA"
 import { VariantB, name as nB } from "./prototype/VariantB"
@@ -16,13 +17,13 @@ export function App() {
   const scenario = (SCENARIOS.includes(q.get("state") as Scenario) ? q.get("state") : "normal") as Scenario
   const editable = q.get("mode") === "edit"
   const projects = projectsFor(scenario); const key = `${variant}-${scenario}-${editable}`
-  return <>
+  return <MotionConfig reducedMotion="user">
     {variant === "A" && <VariantA key={key} projects={projects} editable={editable} />}
     {variant === "B" && <VariantB key={key} projects={projects} editable={editable} />}
     {variant === "C" && <VariantC key={key} projects={projects} editable={editable} />}
     {variant === "D" && <VariantD key={key} projects={projects} editable={editable} />}
     <div className="h-16" />
     <Switcher variants={VARIANTS} variant={variant} scenario={scenario} editable={editable} set={set} />
-  </>
+  </MotionConfig>
 }
 export default App

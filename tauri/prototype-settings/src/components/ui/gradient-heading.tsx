@@ -10,7 +10,7 @@ const headingVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-gradient-to-t from-neutral-700 to-neutral-800 dark:from-stone-200 dark:to-neutral-200",
+          "bg-gradient-to-t from-[var(--text-secondary)] to-[var(--text-primary)]",
         pink: "from-accent to-accent/90 bg-gradient-to-t dark:from-stone-200 dark:to-neutral-200",
         light: "bg-gradient-to-t from-neutral-200 to-neutral-300",
         secondary:

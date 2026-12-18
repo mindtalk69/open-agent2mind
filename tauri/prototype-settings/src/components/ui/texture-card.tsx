@@ -9,18 +9,18 @@ const TextureCardStyled = React.forwardRef<
   <div
     ref={ref}
     className={cn(
-      "rounded-[24px] border border-white/60 dark:border-stone-950/60",
-      "bg-gradient-to-b from-neutral-100 to-white/70 dark:from-neutral-800 dark:to-neutral-900",
+      "rounded-[24px] border border-[var(--line-strong)]",
+      "bg-gradient-to-b from-[var(--surface-raised)] to-[var(--surface)]",
       className
     )}
     {...props}
   >
     {/* Nested structure for aesthetic borders */}
-    <div className="rounded-[23px] border border-black/10 dark:border-neutral-900/80">
-      <div className="rounded-[22px] border border-white/50 dark:border-neutral-950">
-        <div className="rounded-[21px] border border-neutral-950/20 dark:border-neutral-900/70">
+    <div className="rounded-[23px] border border-[var(--line-soft)]">
+      <div className="rounded-[22px] border border-[var(--line-soft)]">
+        <div className="rounded-[21px] border border-[var(--line-soft)]">
           {/* Inner content wrapper */}
-          <div className="w-full rounded-[20px] border border-white/50 text-neutral-500 dark:border-neutral-700/50">
+          <div className="w-full rounded-[20px] border border-[var(--line)] text-[var(--text-secondary)]">
             {children}
           </div>
         </div>
@@ -38,16 +38,16 @@ const TextureCard = React.forwardRef<
     <div
       ref={ref}
       className={cn(
-        "dark:border-border/30 rounded-lg border border-white/60",
+        "rounded-lg border border-[var(--line-strong)]",
         "rounded-[calc(var(--radius))]", // Base radius with fallback
         className
       )}
       {...props}
     >
-      <div className="rounded-[calc(var(--radius)-1px)] border border-black/10 dark:border-neutral-900/80">
-        <div className="rounded-[calc(var(--radius)-2px)] border border-white/50 dark:border-neutral-950">
-          <div className="rounded-[calc(var(--radius)-3px)] border border-neutral-950/20 dark:border-neutral-900/70">
-            <div className="from-card/70 to-secondary/50 w-full rounded-[calc(var(--radius)-4px)] border border-white/50 bg-gradient-to-b text-neutral-500 dark:border-neutral-700/50">
+      <div className="rounded-[calc(var(--radius)-1px)] border border-[var(--line-soft)]">
+        <div className="rounded-[calc(var(--radius)-2px)] border border-[var(--line-soft)]">
+          <div className="rounded-[calc(var(--radius)-3px)] border border-[var(--line-soft)]">
+            <div className="from-card/70 to-secondary/50 w-full rounded-[calc(var(--radius)-4px)] border border-[var(--line)] bg-gradient-to-b text-[var(--text-secondary)]">
               {children}
             </div>
           </div>
@@ -81,7 +81,7 @@ const TextureCardTitle = React.forwardRef<
   <h3
     ref={ref}
     className={cn(
-      "pl-2 text-lg leading-tight font-semibold text-neutral-900 dark:text-neutral-100",
+      "pl-2 text-lg leading-tight font-semibold text-[var(--text-primary)]",
       className
     )}
     {...props}
@@ -96,7 +96,7 @@ const TextureCardDescription = React.forwardRef<
   <p
     ref={ref}
     className={cn(
-      "pl-2 text-sm text-neutral-600 dark:text-neutral-400",
+      "pl-2 text-sm text-[var(--text-secondary)]",
       className
     )}
     {...props}
@@ -130,7 +130,7 @@ TextureCardFooter.displayName = "TextureCardFooter"
 
 const TextureSeparator = () => {
   return (
-    <div className="border border-t-neutral-50 border-r-transparent border-b-neutral-300/50 border-l-transparent dark:border-t-neutral-950 dark:border-b-neutral-700/50" />
+    <div className="border border-t-[var(--line-soft)] border-r-transparent border-b-[var(--line)] border-l-transparent" />
   )
 }
 

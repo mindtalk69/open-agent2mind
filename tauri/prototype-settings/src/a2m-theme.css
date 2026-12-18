@@ -1,4 +1,5 @@
-/* PROTOTYPE: map shadcn theme variables onto agent2mind tokens.css (the single source). */
+/* PROTOTYPE: shadcn theme variables mapped onto agent2mind tokens.css (single source).
+   tokens.css swaps every value under html[data-theme="light"], so both themes follow automatically. */
 @import "./tokens.css";
 :root, .dark, .light {
   --background: var(--bg); --foreground: var(--text-primary);
@@ -8,6 +9,8 @@
   --secondary: var(--surface-raised); --secondary-foreground: var(--text-primary);
   --muted: var(--surface-2); --muted-foreground: var(--text-secondary);
   --accent: var(--surface-raised); --accent-foreground: var(--text-primary);
-  --destructive: var(--error); --border: #2B3D58; --input: #2B3D58; --ring: var(--selection);
-  --radius: 10px; color-scheme: dark;
+  --destructive: var(--error); --input: var(--line); --ring: var(--selection);
+  --radius: 10px;
 }
+html[data-theme="dark"] { color-scheme: dark; }
+html[data-theme="light"] { color-scheme: light; }
