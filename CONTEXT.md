@@ -82,7 +82,11 @@ a fixed calibration objective in which it must plan, brief, consult Hermes and J
 implementing, and run the gate. Repeated contract breaks in real runs send it back to trial.
 
 **Scope**: what a token may do: `read`, `operate` (submit work, coordinate, answer the mailbox) or
-`settings` (roles, profiles, floors, levels, trials, waivers). Agent tokens never carry `settings`.
+`settings` (roles, profiles, floors, levels, trials, waivers). Agent tokens never carry `settings`. A fourth scope, `propose`, lets an A2A caller submit
+proposals only. Within `operate`, coordinator tokens may approve proposals; worker tokens may not.
+
+**Proposal**: a task an outside agent submits over A2A; it waits for the orchestrator or the operator to
+approve, reject or ask, and never selects a worker or model. Its text is untrusted caller text.
 
 **Host token**: a named token for one host or client (shell, Orca plugin, VS Code panel, one agent's MCP
 client), revocable on its own. The shell's host token with `settings` is the **Core key**.

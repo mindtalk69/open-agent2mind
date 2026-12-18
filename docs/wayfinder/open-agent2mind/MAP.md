@@ -75,6 +75,8 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 
 - [Cutover criteria and rollback](16-cutover-criteria.md): per-step cutover; shadow ≥ 7 days with zero diffs + contract suite + JEV evidence + operator sign-off; drained switch, 14-day rollback window with frozen file formats; ownership file makes Node writers refuse; Node retires on a checklist, stopped 30 days before removal.
 
+- [A2A gateway in open-agent2mind](28-a2a-gateway.md): new `propose` scope for A2A callers; only the orchestrator or operator approves (coordinator vs worker tokens); Node gateway kept, then ported as its own cutover step after an SDK fit check; existing contract is the parity bar; shell gets a Proposals tab with untrusted caller text framed.
+
 - **UI direction change (operator, 2026-12-12).** The desktop UI becomes a **Tauri 2 shell** that loads the agent2mind web dashboard from the server (no copy of `public/`); gpui `app/` is **frozen** (kept, not extended). This reverses the earlier "Rejected: WebView embed" and the gpui-kit-only stance. Pure connect/storage logic lives in the Tauri-free crate `crates/a2m-connect`. Design: [spec](../../superpowers/specs/2026-12-12-tauri-shell-design.md), plan: [plan](../../superpowers/plans/2026-12-12-tauri-shell.md).
 
 ## Not yet specified

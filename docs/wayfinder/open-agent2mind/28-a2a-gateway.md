@@ -1,6 +1,6 @@
 # A2A gateway in open-agent2mind
 
-Type: `wayfinder:grilling` · Status: open · Assignee: claude · Blocked by: —
+Type: `wayfinder:grilling` · Status: closed · Assignee: claude · Blocked by: —
 Map: [open-agent2mind](MAP.md)
 
 ## Question
@@ -29,3 +29,30 @@ Decide:
   untrusted, approve / reject / ask, and how an approved proposal hands over to planning.
 - **Contract parity:** whether the existing `docs/a2a-gateway.md` is the contract the Core must match
   (state map, error codes, what is never disclosed), checked by the same black-box contract suite.
+
+More facts (2026-12-18): the gateway is running in production (`agent2mind-a2a` active). Context7 shows only the
+Rust SDK's install line; its server API, and whether it can express our stricter rules, is unverified.
+
+## Grilling (operator, 2026-12-18) — all accepted
+
+1. **A fourth scope, `propose`**, below `operate`: create proposals, see and cancel only one's own tasks, only in the
+   projects on the token's allowlist. A2A callers are ordinary host tokens in the one token store; the existing
+   `a2a-callers.json` moves in when the gateway is ported.
+2. **Only the orchestrator or the operator approves:** approve, reject and ask are limited to the orchestrator's
+   session and the shell, never a worker's token. `operate` splits into **coordinator** and **worker** tokens.
+3. **Keep now, port as its own step:** the Node gateway stays as a sidecar, then becomes its own cutover step after
+   the jsonl reads and before policy writes, under the same rules (shadow, sign-off, drained switch, 14-day rollback).
+   `a2a/*.jsonl` joins the ownership file; the gateway joins the Node retirement checklist; port 7318 is kept.
+4. **SDK check first:** [Rust A2A SDK fit check](29-rust-a2a-sdk-check.md). If the SDK cannot express the contract,
+   the Core implements the JSON-RPC itself, as Node does today.
+5. **The existing contract is the bar:** agent2mind `docs/a2a-gateway.md` (state map, error codes, non-disclosure:
+   no project list, workers, models or paths), checked by the black-box contract suite with non-disclosure tests.
+6. **A Proposals tab in the shell** (variant D style): caller, project, time, status per row; caller text in a framed
+   **untrusted caller text** box, plain text only; approve (opens a draft plan), reject with a reason, ask a question
+   (the caller sees input required); a count badge when proposals wait.
+
+## Resolution (2026-12-18)
+
+A2A callers get the narrowest scope (`propose`), approvals stay with the orchestrator or the operator, the gateway is
+ported as its own cutover step after an SDK fit check, the existing contract is the parity bar, and the shell gets a
+Proposals tab that frames outside text as untrusted.
