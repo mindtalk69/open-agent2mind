@@ -12,7 +12,6 @@ use a2m_connect::{
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
-#[cfg(target_os = "macos")]
 use tauri::menu::{Menu, MenuItem, Submenu};
 use tauri::{Manager, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_window_state::{StateFlags, WindowExt};
@@ -22,9 +21,7 @@ const MAIN_WINDOW: &str = "main";
 const WINDOW_STATE_FLAGS: StateFlags = StateFlags::SIZE
     .union(StateFlags::POSITION)
     .union(StateFlags::MAXIMIZED);
-#[cfg(target_os = "macos")]
 const CHANGE_SERVER_ID: &str = "change-server";
-#[cfg(target_os = "macos")]
 const FORGET_TOKEN_ID: &str = "forget-saved-token";
 
 /// The bundled connect page URL, captured at setup before any navigation away.
@@ -435,9 +432,7 @@ pub fn run() {
         )
         .manage(window::DashboardAccess::default())
         .manage(ActiveTunnel::default())
-        .manage(ConnectionAttempts::default());
-    #[cfg(target_os = "macos")]
-    let builder = builder
+        .manage(ConnectionAttempts::default())
         .menu(|app| {
             let change_server =
                 MenuItem::with_id(app, CHANGE_SERVER_ID, "Change server", true, None::<&str>)?;
