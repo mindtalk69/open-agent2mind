@@ -8,7 +8,7 @@ Run (needs bun; browser is enough, no Tauri build):
     cd tauri/prototype-settings && bun install && bun run dev
 
 Open http://localhost:5173/ and use the bottom bar (or ← →):
-- `?variant=A` Profile cards · `B` Project table + explain · `C` Plain-language guide
+- `?variant=A` Profile cards · `B` Project table + explain · `C` Plain-language guide · `D` Polished (cult-ui: A + C)
 - `?state=normal|failing|waiver|mismatch|first-run`
 - `?mode=read|edit` (edit opens the waiver dialog when you pick a profile below the floor)
 

@@ -10,7 +10,7 @@ import { DebugPanel } from "./components/debug-panel.tsx"
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <ThemeProvider>
+    <ThemeProvider defaultTheme="dark" storageKey="prototype-theme">
       <ExternalLinkGuard />
       {import.meta.env.DEV ? <DebugPanel /> : null}
       <main data-ui-scroll-container><App /></main>
