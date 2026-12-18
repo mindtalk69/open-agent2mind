@@ -55,13 +55,46 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 - [OpenShell first-sandbox spike](09-openshell-sandbox-spike.md): sandboxes launch fine and a 999:988 bind-mounted worktree commits; node CLIs are matched as `node`; agent2mind's ports are unreachable from a sandbox as deployed; the gateway needs mTLS + JWT keys; credential driver untested.
 - [Generic orchestration model](13-generic-orchestration-model.md): per-project, versioned, Core-owned `docs/agents/orchestration.json` over the Strategy roster (Full derived from today's files if absent); light templates drop optional role kinds; in-flight dispatches finish on their old revision; prices from external evidence, unknown stays unknown; read-only in Phase 1, file edits now, UI after scoped tokens.
 
+- [VS Code host and orchestrator eligibility](17-vscode-host-and-orchestrator-eligibility.md): worth doing; the orchestrator is the user-assigned model in whichever VS Code agent tool serves it, gated by an external-score floor + JEV (at save and plan start) and a tool with MCP, shell and the instruction file; a weaker model only with a recorded per-revision waiver; our extension is a read-only webview after desktop Phase 1.
+
+- [Orchestrator-capable models and their VS Code tools](18-orchestrator-capable-models-and-vscode-tools.md): scores depend on model + effort (Opus 5.5 is 59 at max, 48 at the default medium); Fable 5.2, GPT-6.3 Astra, Gemini 4 Neon lead; Claude Code extension and Copilot agent meet MCP + shell + instruction file, the Antigravity VS Code extension (`agy`) also qualifies with Gemini 4 Neon at High/Extra (AGENTS.md, MCP, sandboxed shell); proposed floor 58, for the operator to decide.
+
+- [Orchestrator floor score and effort level](20-orchestrator-floor-and-effort.md): eligible = model + effort scoring at least the Opus 5.5 @ xhigh reference (58 on AA v5.0.2) **and** passing an internal orchestrator trial; unknown effort is not eligible; projects may only raise the floor; contract breaks demote; settings on one native tauri-ui page, read-only until scoped tokens, HTTP to the Core.
+
+- [Orchestrator settings data and channels](21-orchestrator-settings-data-and-channels.md): open-agent2mind owns settings and writes via agent2mind's endpoints, which accept only the Core's key; agent2mind's Settings tab is read-only; eligibility keyed by provider + model + effort, fallbacks included, enforced in agent2mind's dispatch gate and against the session's reported model; front ends HTTP + SSE, agents MCP.
+
+- [Settings page prototype](24-settings-page-prototype.md): variant D chosen; two animated tabs, Projects ("how demanding?" + profile + score vs floor + recommended button) and Profiles (cult-ui texture cards); tauri-ui + cult-ui on `tokens.css`; prototype on branch `prototype/settings-page`.
+
+- [Settings for Assistant, Decisions and Reviewer](25-settings-for-assistant-decisions-reviewer.md): same variant D page for all four roles; the level switches roles on (Solo/Standard/Full); each role checked as model + effort against its own job with its own trial; MS Decision is backup for routine and challenger for high impact; Assistant optional on Normal; Reviewer read-only first.
+
+- [Role settings in the prototype](26-role-settings-prototype.md): variant E chosen; each project card has one row per role (on or dimmed with the reason), Assistant toggle on Normal, MS Decision noted on Hard, Reviewer read-only; Profiles tab grouped by role.
+
+- [Orchestrator floor per template](23-orchestrator-floor-per-template.md): Hard 58 (Opus 5.5 @ xhigh), Normal 55 (Sonnet 5.5 @ max), Small = trial passed + score ≥ 40 (admits MiniMax-M4, Kimi K3.1 Pro, Qwen4 Max, GLM-5.4, DeepSeek V4.1 Flash); one trial for all; lowering a level is confirmed; other roles gated by their own trial; run cost shown in rupiah.
+
+- [Scoped tokens](22-scoped-tokens.md): scopes read / operate / settings, agents never get settings; per-host named tokens stored as hashes; the Core key lives with the shell, ideally on the operator's desktop, in the OS store with an optional password lock; legacy `A2M_TOKEN` until cutover, tokenless loopback read-only now.
+
+- [Cutover criteria and rollback](16-cutover-criteria.md): per-step cutover; shadow ≥ 7 days with zero diffs + contract suite + JEV evidence + operator sign-off; drained switch, 14-day rollback window with frozen file formats; ownership file makes Node writers refuse; Node retires on a checklist, stopped 30 days before removal.
+
+- [A2A gateway in open-agent2mind](28-a2a-gateway.md): new `propose` scope for A2A callers; only the orchestrator or operator approves (coordinator vs worker tokens); Node gateway kept, then ported as its own cutover step after an SDK fit check; existing contract is the parity bar; shell gets a Proposals tab with untrusted caller text framed.
+
+- [Brief drafting at approval](30-brief-drafting-at-approval.md): the project's orchestrator (any vendor) drafts in a sealed tool-less call; Core checks paths, protected files, permission fields and verify commands; never auto-approved; drafts reach `tasks/` only at approval; vague requests become confirmed questions.
+
+- [Agent-to-UI protocols](32-agent-ui-protocols.md): no A2UI or AG-UI work in Phase 1; if agent-drawn UI is wanted later, a fixed catalog we own, actions only return data (never operate or settings), renderer in the web dashboard with the Core forwarding (community `a2ui-rs` if it builds messages); no AG-UI adapter, the SSE live feed stays.
+- [A2A spec conformance](31-a2a-spec-conformance.md): both gateways follow A2A v1 (missing `A2A-Version` rejected with -32009, `ErrorInfo` in error data); Node fixed first so shadow mode has no known diffs; 14-day logged grace period for callers without the header; contract and tests updated.
+- [Rust A2A SDK fit check](29-rust-a2a-sdk-check.md): the official Rust SDK fits with workarounds (own handler and store, own card route, axum guard layers); two contract differences to settle: absent `A2A-Version` header, extra error `data`.
+
 - **UI direction change (operator, 2026-12-12).** The desktop UI becomes a **Tauri 2 shell** that loads the agent2mind web dashboard from the server (no copy of `public/`); gpui `app/` is **frozen** (kept, not extended). This reverses the earlier "Rejected: WebView embed" and the gpui-kit-only stance. Pure connect/storage logic lives in the Tauri-free crate `crates/a2m-connect`. Design: [spec](../../superpowers/specs/2026-12-12-tauri-shell-design.md), plan: [plan](../../superpowers/plans/2026-12-12-tauri-shell.md).
 
 ## Not yet specified
 
+- **A2A push notifications or streaming to callers:** after the Rust A2A SDK fit check.
+- **Vendor-neutral wording:** contracts and docs that say "Claude-approved" or "Claude decides" become "orchestrator-approved" wherever the role, not the vendor, is meant.
+- **Separate OS users for agents:** real isolation of the settings key from local agents on a shared host.
+- **Score floors for Assistant, Decisions and Reviewer:** only once a benchmark is shown to predict tool use, judgement or code review; until then each role's trial is its floor.
+- **The trials themselves:** the calibration objectives for the orchestrator, tool-use, judgement and code-review trials, and how a pass is scored.
 
 
-- **Orchestration schema and validator:** the exact `orchestration.json` fields, how the Core derives Full from `fleet.json`/`roles.json`/`strategy.json`, and the invariant checks (specify when the Core's data model is drafted).
+- **Orchestration schema and validator:** the exact `orchestration.json` fields (now including orchestrator eligibility and the waiver record), how the Core derives Full from `fleet.json`/`roles.json`/`strategy.json`, and the invariant checks (specify when the Core's data model is drafted).
 - **Spend recording:** where per-Dispatch token counts are captured (agent2mind logs today vs OpenShell supervisor hooks); ties to Observation parity.
 
 - **Coordinators in the Rust core:** how Hermes, JEV and the assessment and plan gates talk to the
@@ -76,7 +109,6 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 - **Shared instances:** several people using one Core install (accounts, permissions, shared editing of
   orchestrations); waits on remote access/auth and scoped tokens.
 - **T3 Code add-in:** parked until T3 publishes an extension surface.
-- **Scoped tokens:** a read-only and a write scope in the Rust core, the prerequisite for desktop writes. Now step 0 of the porting order (the front proxy enforces them on Node's routes too); the scope model itself is still to specify.
 - **Fleet lanes for the build:** done 2026-12-11. A qwen lane exists (currently out of its prepaid model
   pack) and every lane in `docs/agents/fleet.json` declares `capabilities` (commit `29c4198`). Still open:
   no lane covers `perf`, `docs`, `migration` or `research` tasks.
@@ -84,6 +116,8 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 - **Observation parity:** whether OpenShell's supervisor hooks can replace the activity, session and
   claude-hooks observation agent2mind does today.
 - **Orca plugin:** what happens to the plugin that reads the 7417 instance.
+- **Orchestrator sandbox reach:** whether Codex or Copilot sandboxes let an orchestrator run `agent-dispatch` (worktrees, `/srv/orca/briefs`) without full access; sharpen once a non-Claude orchestrator is chosen.
+- **VS Code panel:** the read-only webview extension over the Core (views, packaging, Marketplace or private VSIX, how it finds the Core); after desktop Phase 1 and the Orca repoint.
 
 ## Out of scope
 
@@ -92,3 +126,4 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 - Mobile, terminal and embedded clients (nsh territory).
 - Replacing Hermes or JEV with OpenShell's gateway.
 - A full rewrite of the backend before any switch-over.
+- Commercial packaging and licensing (private MCP as the paid asset, one license key, what "open" covers): operator, 2026-12-18, "make it work first, business later"; a separate effort ([Orchestrator floor score and effort level](20-orchestrator-floor-and-effort.md)).

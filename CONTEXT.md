@@ -69,6 +69,49 @@ copied into a project and then overridden there.
 capability, plus an optional hard cap per project. Hitting the cap stops the dispatch and asks the
 operator; it never silently swaps in a weaker model.
 
+**Orchestrator eligibility**: whether a model at a given effort level may fill an orchestration's
+orchestrator role. It needs a benchmark score at or above the floor for the project's level (Hard 58,
+Normal 55, Small 40; each a reference model and effort level, confirmed by JEV) **and** a passed
+orchestrator trial, and the agent tool running it must reach the
+agent2mind tools, run a shell and load the project's instructions. Checked when the orchestration is
+saved and when a plan starts. An unknown score or effort level is not eligible.
+_Avoid_: calling a model eligible without its effort level.
+
+**Orchestrator trial**: the internal check a model and effort level must pass before it may orchestrate:
+a fixed calibration objective in which it must plan, brief, consult Hermes and JEV, dispatch without
+implementing, and run the gate. Repeated contract breaks in real runs send it back to trial.
+
+**Scope**: what a token may do: `read`, `operate` (submit work, coordinate, answer the mailbox) or
+`settings` (roles, profiles, floors, levels, trials, waivers). Agent tokens never carry `settings`. A fourth scope, `propose`, lets an A2A caller submit
+proposals only. Within `operate`, coordinator tokens may approve proposals; worker tokens may not.
+
+**Proposal**: a task an outside agent submits over A2A; it waits for the orchestrator or the operator to
+approve, reject or ask, and never selects a worker or model. Its text is untrusted caller text.
+
+**Draft brief**: a brief the project's orchestrator writes from a proposal in a sealed, tool-less call; the
+Core checks it mechanically and it becomes a task only when the orchestrator or operator approves it.
+
+**Host token**: a named token for one host or client (shell, Orca plugin, VS Code panel, one agent's MCP
+client), revocable on its own. The shell's host token with `settings` is the **Core key**.
+
+**Shadow mode**: a cutover stage in which the Core computes the same answers as Node from live traffic while
+Node still owns the state file; differences are recorded, nothing the Core computes is written.
+
+**Project level**: how demanding a project is, chosen on the settings page: Small, Normal or Hard,
+shown for the Solo, Standard and Full orchestration templates. It sets the orchestrator floor and which roles
+are on. _Avoid_: "tier" in the UI.
+
+**Orchestrator waiver**: a user's recorded acceptance of an orchestrator model below the quality floor,
+after a warning that results may be worse. It covers one orchestration revision and one model only.
+_Avoid_: calling a waived model "eligible".
+
+**Decision backup**: the second decision engine (MS Decision) answering in place of JEV when JEV is
+unavailable, for routine decisions.
+
+**Decision challenger**: the second decision engine run alongside JEV on a high-impact decision; if the two
+disagree the decision goes to the orchestrator, never to a vote.
+_Avoid_: calling the second engine "backup" for high-impact work, or "challenger" for routine work.
+
 **Core**: the headless Rust service that holds the domain model, the derived view models and the
 agent2mind client, and serves them over a local API. The desktop app and every plugin are front-ends
 of the core.
