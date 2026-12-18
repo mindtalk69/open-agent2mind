@@ -1,6 +1,6 @@
 # A2A gateway in open-agent2mind
 
-Type: `wayfinder:grilling` · Status: open · Assignee: — · Blocked by: —
+Type: `wayfinder:grilling` · Status: open · Assignee: claude · Blocked by: —
 Map: [open-agent2mind](MAP.md)
 
 ## Question
