@@ -1,6 +1,6 @@
 # Settings page prototype
 
-Type: `wayfinder:prototype` · Status: open · Assignee: — · Blocked by: [Orchestrator floor per template](23-orchestrator-floor-per-template.md)
+Type: `wayfinder:prototype` · Status: open · Assignee: — · Blocked by: —
 Map: [open-agent2mind](MAP.md)
 
 ## Question
@@ -20,3 +20,7 @@ fake data, read-only and edit states, a failing profile, a waiver, and the first
 an asset; it is not the production page. Constraints already decided:
 [Orchestrator floor score and effort level](20-orchestrator-floor-and-effort.md) (rounds 3, settings
 surface) and [Orchestrator settings data and channels](21-orchestrator-settings-data-and-channels.md).
+
+Operator (2026-12-18): prototype first. Use placeholder floors per template (Full = 58; Standard and Solo
+shown as "to decide"); the operator's reaction to the mock feeds
+[Orchestrator floor per template](23-orchestrator-floor-per-template.md).
