@@ -27,3 +27,7 @@ Decide:
 Input from [Settings page prototype](24-settings-page-prototype.md): the chosen page asks "How demanding
 is this project?" (Small / Normal / Hard) per project, so the template choice is on the page and each
 level needs a floor the page can show.
+
+Scope widened by [Settings for Assistant, Decisions and Reviewer](25-settings-for-assistant-decisions-reviewer.md):
+decide floors for every role, each on its own measure (Assistant: tool use; Decisions: judgement;
+Reviewer: code review), per level where the role is on.

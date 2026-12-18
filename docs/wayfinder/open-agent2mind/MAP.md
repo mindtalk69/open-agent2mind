@@ -65,6 +65,8 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 
 - [Settings page prototype](24-settings-page-prototype.md): variant D chosen; two animated tabs, Projects ("how demanding?" + profile + score vs floor + recommended button) and Profiles (cult-ui texture cards); tauri-ui + cult-ui on `tokens.css`; prototype on branch `prototype/settings-page`.
 
+- [Settings for Assistant, Decisions and Reviewer](25-settings-for-assistant-decisions-reviewer.md): same variant D page for all four roles; the level switches roles on (Solo/Standard/Full); each role checked as model + effort against its own job with its own trial; MS Decision is backup for routine and challenger for high impact; Assistant optional on Normal; Reviewer read-only first.
+
 - **UI direction change (operator, 2026-12-12).** The desktop UI becomes a **Tauri 2 shell** that loads the agent2mind web dashboard from the server (no copy of `public/`); gpui `app/` is **frozen** (kept, not extended). This reverses the earlier "Rejected: WebView embed" and the gpui-kit-only stance. Pure connect/storage logic lives in the Tauri-free crate `crates/a2m-connect`. Design: [spec](../../superpowers/specs/2026-12-12-tauri-shell-design.md), plan: [plan](../../superpowers/plans/2026-12-12-tauri-shell.md).
 
 ## Not yet specified
@@ -94,7 +96,6 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
   claude-hooks observation agent2mind does today.
 - **Orca plugin:** what happens to the plugin that reads the 7417 instance.
 - **Orchestrator sandbox reach:** whether Codex or Copilot sandboxes let an orchestrator run `agent-dispatch` (worktrees, `/srv/orca/briefs`) without full access; sharpen once a non-Claude orchestrator is chosen.
-- **Settings for every role:** once the role settings ticket is decided, the prototype gets the extra sections before production.
 - **VS Code panel:** the read-only webview extension over the Core (views, packaging, Marketplace or private VSIX, how it finds the Core); after desktop Phase 1 and the Orca repoint.
 
 ## Out of scope

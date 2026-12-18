@@ -1,6 +1,6 @@
 # Settings for Assistant, Decisions and Reviewer
 
-Type: `wayfinder:grilling` · Status: open · Assignee: claude · Blocked by: —
+Type: `wayfinder:grilling` · Status: closed · Assignee: claude · Blocked by: —
 Map: [open-agent2mind](MAP.md)
 
 ## Question
@@ -41,4 +41,35 @@ Decide:
 - The two engines must be **different providers and model families**, so the second opinion is
   independent.
 
-The remaining questions above stay open for the session that works this ticket.
+
+## Grilling (operator, 2026-12-18) — all recommendations accepted
+
+Fact: agent2mind's reviewer policy already has `disabled`, `advisory`, `automatic` (default), `mandatory`.
+
+1. **Eligibility per role, scaled to the job.** Every role is checked as model + effort level; unknown is
+   not allowed; the waiver works as for the orchestrator.
+   - **Assistant (Hermes):** tool-calling support + a short tool-use trial; no high floor.
+   - **Decisions (JEV, MS Decision):** a judgement floor + a calibration trial on known past decisions
+     (`/var/log/jev/gate.jsonl`).
+   - **Reviewer:** a code-review floor + a trial that finds planted bugs in a known diff.
+   The floor numbers are decided in [Orchestrator floor per template](23-orchestrator-floor-per-template.md).
+2. **The level switches roles on:**
+
+   | Level | Orchestrator | Assistant | Decisions | Reviewer |
+   |---|---|---|---|---|
+   | Small (Solo) | on | off | off (tests are the gate) | second pass or operator |
+   | Normal (Standard) | on | optional | JEV, no challenger | automatic |
+   | Hard (Full) | on | on | JEV + MS Decision (backup / challenger) | mandatory |
+
+3. **"Optional" Assistant** = off by default on Normal; switching it on asks for a model. Always on with a
+   working default on Hard.
+4. **Layout stays variant D:** Projects tab shows each project's active roles as rows; Profiles tab is
+   grouped by role (a row of texture cards per role).
+5. **Reviewer** shown from the start, read-only (model + policy); editing in a later phase.
+
+## Resolution (2026-12-18)
+
+The settings page covers all four roles in the variant D layout. The project's level decides which roles
+are on; each role is checked as model + effort against its own job (tool use, judgement, code review) with
+its own trial; Decisions use MS Decision as backup for routine and challenger for high impact, disagreement
+to the orchestrator; the Assistant is optional on Normal; the Reviewer is visible now and editable later.
