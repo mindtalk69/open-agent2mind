@@ -59,6 +59,8 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 
 - [Orchestrator-capable models and their VS Code tools](18-orchestrator-capable-models-and-vscode-tools.md): scores depend on model + effort (Opus 5.5 is 59 at max, 48 at the default medium); Fable 5.2, GPT-6.3 Astra, Gemini 4 Neon lead; Claude Code extension and Copilot agent meet MCP + shell + instruction file, the Antigravity VS Code extension (`agy`) also qualifies with Gemini 4 Neon at High/Extra (AGENTS.md, MCP, sandboxed shell); proposed floor 58, for the operator to decide.
 
+- [Orchestrator floor score and effort level](20-orchestrator-floor-and-effort.md): eligible = model + effort scoring at least the Opus 5.5 @ xhigh reference (58 on AA v5.0.2) **and** passing an internal orchestrator trial; unknown effort is not eligible; projects may only raise the floor; contract breaks demote; settings on one native tauri-ui page, read-only until scoped tokens, HTTP to the Core.
+
 - **UI direction change (operator, 2026-12-12).** The desktop UI becomes a **Tauri 2 shell** that loads the agent2mind web dashboard from the server (no copy of `public/`); gpui `app/` is **frozen** (kept, not extended). This reverses the earlier "Rejected: WebView embed" and the gpui-kit-only stance. Pure connect/storage logic lives in the Tauri-free crate `crates/a2m-connect`. Design: [spec](../../superpowers/specs/2026-12-12-tauri-shell-design.md), plan: [plan](../../superpowers/plans/2026-12-12-tauri-shell.md).
 
 ## Not yet specified
@@ -98,3 +100,4 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 - Mobile, terminal and embedded clients (nsh territory).
 - Replacing Hermes or JEV with OpenShell's gateway.
 - A full rewrite of the backend before any switch-over.
+- Commercial packaging and licensing (private MCP as the paid asset, one license key, what "open" covers): operator, 2026-12-18, "make it work first, business later"; a separate effort ([Orchestrator floor score and effort level](20-orchestrator-floor-and-effort.md)).
