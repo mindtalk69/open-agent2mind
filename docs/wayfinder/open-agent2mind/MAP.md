@@ -67,6 +67,8 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 
 - [Settings for Assistant, Decisions and Reviewer](25-settings-for-assistant-decisions-reviewer.md): same variant D page for all four roles; the level switches roles on (Solo/Standard/Full); each role checked as model + effort against its own job with its own trial; MS Decision is backup for routine and challenger for high impact; Assistant optional on Normal; Reviewer read-only first.
 
+- [Role settings in the prototype](26-role-settings-prototype.md): variant E chosen; each project card has one row per role (on or dimmed with the reason), Assistant toggle on Normal, MS Decision noted on Hard, Reviewer read-only; Profiles tab grouped by role.
+
 - **UI direction change (operator, 2026-12-12).** The desktop UI becomes a **Tauri 2 shell** that loads the agent2mind web dashboard from the server (no copy of `public/`); gpui `app/` is **frozen** (kept, not extended). This reverses the earlier "Rejected: WebView embed" and the gpui-kit-only stance. Pure connect/storage logic lives in the Tauri-free crate `crates/a2m-connect`. Design: [spec](../../superpowers/specs/2026-12-12-tauri-shell-design.md), plan: [plan](../../superpowers/plans/2026-12-12-tauri-shell.md).
 
 ## Not yet specified
