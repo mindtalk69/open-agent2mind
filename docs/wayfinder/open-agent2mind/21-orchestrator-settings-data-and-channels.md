@@ -1,6 +1,6 @@
 # Orchestrator settings data and channels
 
-Type: `wayfinder:grilling` · Status: open · Assignee: — · Blocked by: [Orchestrator floor score and effort level](20-orchestrator-floor-and-effort.md)
+Type: `wayfinder:grilling` · Status: open · Assignee: claude · Blocked by: [Orchestrator floor score and effort level](20-orchestrator-floor-and-effort.md)
 Map: [open-agent2mind](MAP.md)
 
 ## Question
