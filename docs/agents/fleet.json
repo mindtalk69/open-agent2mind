@@ -102,53 +102,57 @@
       "agent": "pi",
       "enabled": true,
       "lane": "tests & CI",
-      "model": "azure/gpt-6.1-sol",
+      "model": "azure-malky-misqeot6-eastus2/gpt-6.3-astra",
       "effort": null,
       "fallbackModels": [],
-      "flags": "--model azure/gpt-6.1-sol",
+      "flags": "--model azure-malky-misqeot6-eastus2/gpt-6.3-astra",
       "ready": true,
       "verified": null,
       "dispatchable": true,
       "usedHere": true,
       "caveats": [],
-      "provider": "azure-foundry",
-      "providerFallback": [],
-      "providerModels": {
-        "azure-foundry": "gpt-6.1-sol",
-        "openrouter": "upstage/solar-mini-4-5"
-      },
       "note": "2026-12-10: pi switched to azure gpt-6.1-sol (operator); one-line probe answered. Earlier: azure gpt-6-astra. 2026-12-13: operator set pi to azure/gpt-6.1-sol (same model as codex) as the fallback implementer after codex fix round 2 failed verify; the working-tree grok-4.7 (prefix stripped by a fleet Apply) replaced; re-verified by probe.",
       "capabilities": [
         "core",
         "tests"
       ],
       "verifiedBy": "probe 2026-12-13T09:23:32.051Z",
-      "verifiedAt": "2026-12-13T09:23:32.052Z"
+      "provider": "azure-openai-1",
+      "providerFallback": [],
+      "providerModels": {
+        "azure-foundry": "gpt-6.1-sol",
+        "openrouter": "upstage/solar-mini-4-5",
+        "native": "z-ai/glm-5.3:free",
+        "azure-openai-1": "gpt-6.3-astra"
+      },
+      "verifiedAt": "2026-12-18T10:47:04.472Z"
     },
     {
       "agent": "opencode",
       "enabled": true,
       "lane": "API & integration",
-      "model": "opencode/subq-savant-1.4-free",
+      "model": "azure-foundry/gpt-5.6-sol",
       "effort": null,
-      "provider": "native",
-      "providerFallback": [],
-      "providerModels": {
-        "opencode-go": "glm-5.3-flash",
-        "sumopod": "glm-5.3-flash",
-        "native": "opencode/subq-savant-1.4-free"
-      },
       "fallbackModels": [],
-      "flags": "-m opencode/subq-savant-1.4-free",
+      "flags": "-m azure-foundry/gpt-5.6-sol",
       "ready": true,
-      "verified": "2026-12-05",
+      "verified": null,
       "dispatchable": true,
       "usedHere": true,
       "caveats": [],
       "capabilities": [
         "api"
       ],
-      "verifiedAt": "2026-12-14T14:10:02.645Z"
+      "providerFallback": [],
+      "providerModels": {
+        "opencode-go": "glm-5.3-flash",
+        "sumopod": "glm-5.3-flash",
+        "native": "opencode-go/subq-savant-1.4-free",
+        "azure-openai-1": "gpt-5.6-terra",
+        "azure-foundry": "gpt-5.6-sol"
+      },
+      "provider": "azure-foundry",
+      "verifiedAt": "2026-12-18T10:50:51.508Z"
     },
     {
       "agent": "codebuddy",
