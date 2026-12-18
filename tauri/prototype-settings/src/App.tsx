@@ -7,8 +7,9 @@ import { VariantA, name as nA } from "./prototype/VariantA"
 import { VariantB, name as nB } from "./prototype/VariantB"
 import { VariantC, name as nC } from "./prototype/VariantC"
 import { VariantD, name as nD } from "./prototype/VariantD"
+import { VariantE, VariantF, VariantG, nameE, nameF, nameG } from "./prototype/RoleVariants"
 import { Switcher } from "./prototype/Switcher"
-const VARIANTS = [{ key: "A", name: nA }, { key: "B", name: nB }, { key: "C", name: nC }, { key: "D", name: nD }]
+const VARIANTS = [{ key: "A", name: nA }, { key: "B", name: nB }, { key: "C", name: nC }, { key: "D", name: nD }, { key: "E", name: nameE }, { key: "F", name: nameF }, { key: "G", name: nameG }]
 export function App() {
   const read = () => new URLSearchParams(location.search)
   const [q, setQ] = useState(read())
@@ -22,6 +23,9 @@ export function App() {
     {variant === "B" && <VariantB key={key} projects={projects} editable={editable} />}
     {variant === "C" && <VariantC key={key} projects={projects} editable={editable} />}
     {variant === "D" && <VariantD key={key} projects={projects} editable={editable} />}
+    {variant === "E" && <VariantE key={key} projects={projects} editable={editable} />}
+    {variant === "F" && <VariantF key={key} projects={projects} editable={editable} />}
+    {variant === "G" && <VariantG key={key} projects={projects} editable={editable} />}
     <div className="h-16" />
     <Switcher variants={VARIANTS} variant={variant} scenario={scenario} editable={editable} set={set} />
   </MotionConfig>
