@@ -94,6 +94,7 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
   claude-hooks observation agent2mind does today.
 - **Orca plugin:** what happens to the plugin that reads the 7417 instance.
 - **Orchestrator sandbox reach:** whether Codex or Copilot sandboxes let an orchestrator run `agent-dispatch` (worktrees, `/srv/orca/briefs`) without full access; sharpen once a non-Claude orchestrator is chosen.
+- **Settings for every role:** once the role settings ticket is decided, the prototype gets the extra sections before production.
 - **VS Code panel:** the read-only webview extension over the Core (views, packaging, Marketplace or private VSIX, how it finds the Core); after desktop Phase 1 and the Orca repoint.
 
 ## Out of scope
