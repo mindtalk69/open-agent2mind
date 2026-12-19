@@ -8,6 +8,31 @@ the agent whose lane fits it, and checks every change before it merges.
 > open to contributions yet: please don't open issues or pull requests. That will change when the
 > project is ready for it.
 
+## Background
+
+agent2mind coordinates a fleet of command-line coding agents through a Node service and a web
+dashboard. It plans the work, gives each task to the agent whose track record fits it, and requires
+an independent review before anything merges. open-agent2mind is its successor, and the place where
+we research how to make that coordination dependable.
+
+## Purpose
+
+The plan has four goals. The desktop app comes first; the others follow in phases.
+
+- A desktop app on the operator's workstation, so the fleet can be watched and steered without a
+  browser. This is the part being built now.
+- Every task an agent runs will happen inside an isolated sandbox
+  ([OpenShell](https://github.com/ai-openshell/openshell)), so agents never hold credentials directly.
+- The Node service's parts will move to the Rust core one at a time, and Node stays the source of
+  truth until each part is proven.
+- The same core will also run inside other tools as plugins, starting with Orca and then VS Code, so
+  the fleet can be followed from the editor or workspace you already use.
+
+## Platform
+
+The desktop app is built with Tauri 2: WebView2 on Windows, WebKit on macOS and Linux. It connects to
+an agent2mind server running on Linux, directly or through an SSH tunnel.
+
 ## What's here
 
 | Folder | What it holds |
