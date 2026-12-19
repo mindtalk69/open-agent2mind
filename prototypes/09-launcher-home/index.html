@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>open-agent2mind — launcher prototype</title>
+<!-- THROWAWAY PROTOTYPE. Not production code. Real build: Vite + React + shadcn/ui, see tasks/launcher-home.md -->
+<link rel="stylesheet" href="../../tauri/ui/tokens.css">
+<style>
+/* shadcn variable names mapped onto the shared dashboard tokens */
+:root{
+  --background:var(--bg); --foreground:var(--text-primary);
+  --card:var(--surface); --muted-foreground:var(--text-secondary);
+  --primary:var(--selection); --primary-foreground:var(--on-selection);
+  --destructive:var(--error); --ring:var(--selection-line);
+  --input:var(--border);
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--background);color:var(--foreground);
+  font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+
+.shell{min-height:100%;display:grid;grid-template-columns:minmax(360px,1fr) minmax(380px,440px);}
+
+/* ---------- Route (the memorable element) ---------- */
+.route{position:relative;padding:56px 64px;display:flex;flex-direction:column;
+  background:
+    radial-gradient(900px 500px at 0% 0%,var(--map-glow-a),transparent 60%),
+    radial-gradient(700px 500px at 100% 100%,var(--map-glow-b),transparent 60%),
+    var(--map-bg);
+  border-right:1px solid var(--line-soft)}
+.route::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background-image:linear-gradient(var(--map-grid) 1px,transparent 1px),linear-gradient(90deg,var(--map-grid) 1px,transparent 1px);
+  background-size:28px 28px}
+.brand{position:relative;display:flex;align-items:center;gap:12px}
+.mark{width:34px;height:34px;border-radius:10px;background:var(--logo-container-bg);
+  border:1px solid var(--logo-container-border);box-shadow:var(--logo-container-shadow);display:grid;place-items:center}
+.mark svg{width:18px;height:18px}
+.brand b{font-family:var(--font-display);font-size:17px;font-weight:650;letter-spacing:-.01em}
+
+.hops{position:relative;list-style:none;margin:auto 0;padding:0;max-width:440px}
+.hop{position:relative;display:grid;grid-template-columns:28px 1fr;column-gap:22px;padding-bottom:64px}
+.hop:last-child{padding-bottom:0}
+.node{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;
+  background:var(--surface);border:1.5px solid var(--line-strong);z-index:1;transition:border-color var(--dur-base),box-shadow var(--dur-base)}
+.node::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--line-strong);transition:background var(--dur-base)}
+/* edge to next hop */
+.hop:not(:last-child)::before{content:"";position:absolute;left:13px;top:28px;bottom:0;width:2px;
+  background:var(--edge-result)}
+.hop:not(:last-child)::after{content:"";position:absolute;left:13px;top:28px;width:2px;height:0;
+  background:var(--edge-active);box-shadow:0 0 12px var(--glow-selection)}
+.hop-name{font-family:var(--font-display);font-size:28px;font-weight:600;letter-spacing:-.025em;line-height:28px}
+.hop-addr{font-family:var(--font-mono);font-size:13.5px;color:var(--muted-foreground);margin-top:8px;word-break:break-all}
+.hop-addr.plain{font-family:var(--font-sans)}
+.hop-addr:empty::before{content:attr(data-empty);font-family:var(--font-sans);color:var(--faint);font-style:italic}
+.hop[hidden]{display:none}
+
+/* states driven from <body data-state> */
+[data-state="connecting"] .hop.reached .node,
+[data-state="ok"] .hop .node{border-color:var(--edge-active);box-shadow:0 0 0 4px var(--selection-soft)}
+[data-state="connecting"] .hop.reached .node::after,
+[data-state="ok"] .hop .node::after{background:var(--edge-active)}
+[data-state="connecting"] .hop.reached:not(:last-child)::after{animation:flow 900ms var(--ease-out) forwards}
+[data-state="ok"] .hop:not(:last-child)::after{height:calc(100% - 28px)}
+[data-state="error"] .hop.reached .node{border-color:var(--edge-active)}
+[data-state="error"] .hop.reached .node::after{background:var(--edge-active)}
+[data-state="error"] .hop.reached:not(.broken):not(:last-child)::after{height:calc(100% - 28px)}
+[data-state="error"] .hop.broken .node{border-color:var(--edge-error);box-shadow:0 0 0 4px var(--glow-error)}
+[data-state="error"] .hop.broken .node::after{background:var(--error)}
+[data-state="error"] .hop.broken::before{background:repeating-linear-gradient(var(--edge-error) 0 6px,transparent 6px 11px)}
+@keyframes flow{to{height:calc(100% - 28px)}}
+
+.route-foot{position:relative;color:var(--muted-foreground);font-size:13px;max-width:44ch}
+
+/* ---------- Panel (quiet shadcn-style controls) ---------- */
+.panel{padding:56px 48px;display:flex;flex-direction:column;justify-content:center;gap:24px;background:var(--bg)}
+h1{font-family:var(--font-display);font-size:24px;line-height:1.25;font-weight:650;letter-spacing:-.02em;margin:0}
+.lede{margin:6px 0 0;color:var(--muted-foreground)}
+
+.saved{border:1px solid var(--border);border-radius:var(--radius);background:var(--card);padding:16px 18px;
+  display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center}
+.saved .t{font-weight:600}
+.saved .s{grid-column:1;font-family:var(--font-mono);font-size:12.5px;color:var(--muted-foreground)}
+.saved .actions{grid-row:1/3;grid-column:2;display:flex;gap:6px}
+
+.tabs{display:inline-grid;grid-template-columns:1fr 1fr;padding:3px;border-radius:10px;background:var(--panel-2);border:1px solid var(--line-soft)}
+.tabs button{border:0;background:transparent;padding:6px 12px;border-radius:7px;color:var(--muted-foreground);cursor:pointer}
+.tabs button[aria-selected="true"]{background:var(--surface-raised);color:var(--foreground);box-shadow:var(--shadow-soft)}
+
+form{display:grid;gap:14px}
+.field{display:grid;gap:6px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+label{font-size:13px;font-weight:550}
+.hint{font-size:12.5px;color:var(--muted-foreground);font-weight:400}
+input[type=text],input[type=password]{height:36px;padding:0 11px;border-radius:var(--radius-sm);
+  border:1px solid var(--input);background:var(--input-bg);color:var(--input-color);outline:none;transition:border-color var(--dur-fast),box-shadow var(--dur-fast)}
+input.mono{font-family:var(--font-mono);font-size:13px}
+input:focus-visible{outline:none;border-color:var(--primary-border);box-shadow:0 0 0 3px var(--selection-soft)}
+.check{display:flex;align-items:center;gap:8px;font-weight:400;color:var(--muted-foreground)}
+.check input{accent-color:var(--selection);width:15px;height:15px;margin:0}
+
+.btn{height:36px;padding:0 14px;border-radius:var(--radius-sm);border:1px solid var(--button-border);
+  background:var(--button-bg);cursor:pointer;font-weight:550;white-space:nowrap}
+.btn:hover{background:var(--button-hover-bg)}
+.btn.primary{background:var(--primary);color:var(--primary-foreground);border-color:transparent}
+.btn.primary:hover{filter:brightness(1.07)}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--muted-foreground)}
+.btn.ghost:hover{background:var(--button-ghost-hover);color:var(--foreground)}
+.btn.sm{height:30px;padding:0 10px;font-size:13px}
+.btn[disabled]{opacity:.6;cursor:default}
+.btn.block{width:100%}
+
+.alert{border:1px solid var(--danger-border);background:var(--danger-bg);color:var(--danger-fg);
+  border-radius:var(--radius-sm);padding:10px 12px;font-size:13px}
+.alert b{display:block;color:var(--foreground);font-weight:600;margin-bottom:2px}
+.status{display:flex;align-items:center;gap:10px;color:var(--muted-foreground)}
+.spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--selection-line);border-top-color:var(--selection);animation:r .8s linear infinite}
+@keyframes r{to{transform:rotate(1turn)}}
+[hidden]{display:none!important}
+
+/* prototype-only state switcher */
+.proto{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:4px;padding:4px;
+  border-radius:999px;background:var(--surface-glass-strong);border:1px dashed var(--line-strong);backdrop-filter:blur(8px);font-size:12px;z-index:9}
+.proto button{border:0;background:transparent;padding:5px 10px;border-radius:999px;color:var(--muted-foreground);cursor:pointer}
+.proto button.on{background:var(--surface-raised);color:var(--foreground)}
+
+@media (max-width:860px){
+  .shell{grid-template-columns:1fr}
+  .route{border-right:0;border-bottom:1px solid var(--line-soft);padding:32px 28px}
+  .hops{margin:32px 0}
+  .hop{padding-bottom:28px}
+  .panel{padding:32px 28px 88px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:1ms!important;transition-duration:1ms!important}
+}
+</style>
+</head>
+<body data-state="idle">
+<div class="shell">
+  <section class="route" aria-label="Connection route">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="var(--selection)" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="12" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8.3 7.1 15.7 10.9M8.3 16.9l7.4-3.8"/></svg></span>
+      <b>open-agent2mind</b>
+    </div>
+
+    <ol class="hops" id="hops">
+      <li class="hop" data-hop="local">
+        <span class="node" aria-hidden="true"></span>
+        <div><div class="hop-name">This computer</div><div class="hop-addr plain" id="addr-local">Windows desktop app</div></div>
+      </li>
+      <li class="hop" data-hop="ssh" hidden>
+        <span class="node" aria-hidden="true"></span>
+        <div><div class="hop-name">SSH tunnel</div><div class="hop-addr" id="addr-ssh" data-empty="Enter a host"></div></div>
+      </li>
+      <li class="hop" data-hop="server">
+        <span class="node" aria-hidden="true"></span>
+        <div><div class="hop-name">agent2mind server</div><div class="hop-addr" id="addr-server" data-empty="Enter a server address"></div></div>
+      </li>
+      <li class="hop" data-hop="dash">
+        <span class="node" aria-hidden="true"></span>
+        <div><div class="hop-name">Dashboard</div><div class="hop-addr plain">Opens in this window</div></div>
+      </li>
+    </ol>
+
+    <p class="route-foot" id="route-foot">The dashboard runs on your server. This app opens it in a desktop window and remembers how to reach it.</p>
+  </section>
+
+  <section class="panel">
+    <div>
+      <h1 id="title">Connect to your server</h1>
+      <p class="lede" id="lede">Enter the address of the machine running agent2mind and its access token.</p>
+    </div>
+
+    <!-- saved connection (returning user) -->
+    <div class="saved" id="saved" hidden>
+      <div class="t" id="saved-title">mlk-server</div>
+      <div class="s" id="saved-sub">via SSH, port 7317</div>
+      <div class="actions">
+        <button class="btn ghost sm" type="button" id="forget">Forget</button>
+        <button class="btn primary sm" type="button" id="reconnect">Connect</button>
+      </div>
+    </div>
+
+    <!-- connecting -->
+    <div id="busy" hidden>
+      <div class="status"><span class="spin" aria-hidden="true"></span><span id="busy-text">Connecting to mlk-server…</span></div>
+      <button class="btn ghost sm" type="button" id="stop" style="margin-top:12px">Stop and edit connection</button>
+    </div>
+
+    <form id="form" novalidate>
+      <div class="tabs" role="tablist" aria-label="Connection method">
+        <button type="button" role="tab" aria-selected="true" id="tab-direct">Direct</button>
+        <button type="button" role="tab" aria-selected="false" id="tab-ssh">Through SSH</button>
+      </div>
+
+      <div class="field" id="f-server">
+        <label for="server">Server address</label>
+        <input class="mono" id="server" type="text" placeholder="http://mlk-server:7317" spellcheck="false" autocomplete="url">
+      </div>
+
+      <div id="f-ssh" hidden>
+        <div style="display:grid;gap:14px">
+          <div class="row">
+            <div class="field"><label for="host">Host</label><input class="mono" id="host" type="text" placeholder="mlk-server" spellcheck="false"></div>
+            <div class="field"><label for="user">User</label><input class="mono" id="user" type="text" spellcheck="false"></div>
+          </div>
+          <div class="field"><label for="key">Key file <span class="hint">optional</span></label><input class="mono" id="key" type="text" placeholder="~/.ssh/id_ed25519" spellcheck="false"></div>
+          <div class="row">
+            <div class="field"><label for="rport">Server port</label><input class="mono" id="rport" type="text" inputmode="numeric" value="7317"></div>
+            <div class="field"><label for="sport">SSH port</label><input class="mono" id="sport" type="text" inputmode="numeric" value="22"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="token">Access token</label>
+        <input id="token" type="password" autocomplete="current-password">
+      </div>
+      <label class="check"><input type="checkbox" id="remember" checked> Remember on this computer</label>
+
+      <div class="alert" id="error" role="alert" hidden><b>Couldn't connect</b><span id="error-text">The server rejected the token. Check it in agent2mind's settings and try again.</span></div>
+
+      <button class="btn primary block" type="submit" id="submit">Connect</button>
+    </form>
+  </section>
+</div>
+
+<nav class="proto" aria-label="Prototype state">
+  <button data-s="first" class="on">First run</button>
+  <button data-s="saved">Saved</button>
+  <button data-s="connecting">Connecting</button>
+  <button data-s="error">Error</button>
+  <button data-s="ok">Connected</button>
+  <button data-s="theme">Light/dark</button>
+</nav>
+
+<script>
+const $=id=>document.getElementById(id);
+let ssh=false;
+const hop=n=>document.querySelector(`[data-hop="${n}"]`);
+
+function setMethod(isSsh){
+  ssh=isSsh;
+  $('tab-direct').setAttribute('aria-selected',!ssh);
+  $('tab-ssh').setAttribute('aria-selected',ssh);
+  $('f-server').hidden=ssh; $('f-ssh').hidden=!ssh; hop('ssh').hidden=!ssh;
+  syncRoute();
+}
+// The route redraws from what is typed: the diagram is a live preview of the form.
+function syncRoute(){
+  const h=$('host').value.trim(), u=$('user').value.trim();
+  $('addr-ssh').textContent=h?`${u?u+'@':''}${h}:${$('sport').value||22}`:'';
+  $('addr-server').textContent=ssh
+    ? (h?`localhost:${$('rport').value||7317} on ${h}`:'')
+    : $('server').value.trim();
+}
+$('tab-direct').onclick=()=>setMethod(false);
+$('tab-ssh').onclick=()=>setMethod(true);
+$('form').addEventListener('input',syncRoute);
+
+function reached(names,broken){
+  document.querySelectorAll('.hop').forEach(li=>{
+    li.classList.toggle('reached',names.includes(li.dataset.hop));
+    li.classList.toggle('broken',li.dataset.hop===broken);
+  });
+}
+
+function show(s){
+  document.querySelectorAll('.proto button[data-s]').forEach(b=>b.classList.toggle('on',b.dataset.s===s));
+  const saved=s!=='first';
+  if(saved){ setMethod(true); $('host').value='mlk-server'; $('user').value='mwull'; syncRoute(); }
+  else { setMethod(false); ['host','user','server'].forEach(i=>$(i).value=''); syncRoute(); }
+  $('saved').hidden=s!=='saved';
+  $('busy').hidden=s!=='connecting';
+  $('form').hidden=s==='saved'||s==='connecting'||s==='ok';
+  $('error').hidden=s!=='error';
+  $('submit').textContent=s==='error'?'Try again':'Connect';
+  const copy={
+    first:['Connect to your server','Enter the address of the machine running agent2mind and its access token.'],
+    saved:['Welcome back','Your last connection is saved. Connect, or forget it to set up a new one.'],
+    connecting:['Connecting','Opening the SSH tunnel, then checking the token with the server.'],
+    error:['Connection failed','The tunnel opened, but the server did not accept the token.'],
+    ok:['Connected','Opening the dashboard.']
+  }[s];
+  $('title').textContent=copy[0]; $('lede').textContent=copy[1];
+  document.body.dataset.state={connecting:'connecting',error:'error',ok:'ok'}[s]||'idle';
+  if(s==='connecting') reached(['local','ssh','server']);
+  else if(s==='error') reached(['local','ssh','server'],'server');
+  else reached([]);
+}
+document.querySelectorAll('.proto button[data-s]').forEach(b=>b.onclick=()=>{
+  if(b.dataset.s==='theme'){const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark';return}
+  show(b.dataset.s);
+});
+$('reconnect').onclick=()=>show('connecting');
+$('forget').onclick=()=>show('first');
+$('stop').onclick=()=>show('saved');
+$('form').onsubmit=e=>{e.preventDefault();show('connecting')};
+show('first');
+</script>
+</body>
+</html>
