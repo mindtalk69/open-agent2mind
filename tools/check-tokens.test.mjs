@@ -322,3 +322,60 @@ test('text/background token pairs reach 4.5:1 (WCAG)', () => {
     assert.ok(ratio >= 4.5, `--${fg} on --${bg} is ${ratio.toFixed(2)}:1, want >= 4.5:1`);
   }
 });
+
+// An unlayered `button, input { color: ... }` rule beats Tailwind's layered
+// utilities (unlayered author styles win over layered ones), which broke the
+// primary button's text color. The control reset must live in @layer base.
+function stripAtLayerBase(css) {
+  let out = '';
+  let i = 0;
+  while (i < css.length) {
+    const at = css.indexOf('@layer', i);
+    if (at === -1) {
+      out += css.slice(i);
+      break;
+    }
+    if (!/^@layer\s+base\b/.test(css.slice(at))) {
+      out += css.slice(i, at + '@layer'.length);
+      i = at + '@layer'.length;
+      continue;
+    }
+    const open = css.indexOf('{', at);
+    if (open === -1) {
+      out += css.slice(i);
+      break;
+    }
+    let depth = 0;
+    let j = open;
+    for (; j < css.length; j++) {
+      if (css[j] === '{') depth += 1;
+      else if (css[j] === '}') {
+        depth -= 1;
+        if (depth === 0) break;
+      }
+    }
+    i = j + 1;
+  }
+  return out;
+}
+
+function hasUnlayeredControlColor(css) {
+  const bare = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const text = stripAtLayerBase(bare);
+  for (const m of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!/(^|[^\w-])(button|input)([^\w-]|$)/.test(m[1])) continue;
+    if (/(^|;)\s*color\s*:/.test(m[2])) return true;
+  }
+  return false;
+}
+
+test('no unlayered button/input rule sets color (Tailwind utilities must win)', () => {
+  const css = readFileSync(join(UI_DIR, 'src/index.css'), 'utf8');
+  assert.equal(hasUnlayeredControlColor(css), false, 'src/index.css sets color on button/input outside @layer base');
+  // Negative control: the old unlayered reset must be caught.
+  assert.equal(
+    hasUnlayeredControlColor('button,\ninput {\n  font: inherit;\n  color: inherit;\n}'),
+    true,
+    'the checker should flag the old unlayered button/input color rule',
+  );
+});

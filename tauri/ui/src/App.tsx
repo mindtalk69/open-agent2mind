@@ -7,7 +7,8 @@ import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "./components/ui/tabs";
 import { RouteDiagram, type RouteState } from "./components/route";
-import { connect, forgetSaved, getSavedServer, type SavedServer } from "./tauri";
+import { autoConnect, connectArgs, savedToForm, type LauncherForm } from "./launcher-flow";
+import { connect, forgetSaved, getSavedServer, type ConnectArgs, type SavedServer } from "./tauri";
 
 function isManual(): boolean {
   return new URLSearchParams(window.location.search).getAll("manual").includes("1");
@@ -59,50 +60,45 @@ export default function App() {
     return undefined;
   }, []);
 
-  const doConnect = React.useCallback(async () => {
+  // Takes the request as an argument and reads no form state, so this
+  // callback is stable and the load effect below runs exactly once.
+  const doConnect = React.useCallback(async (args: ConnectArgs) => {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     setError("");
-    const ssh = mode === "ssh";
     try {
-      await connect({
-        // Same argument shape the previous page sent: an empty server means
-        // "tunnel mode", and an empty token means "use the saved one".
-        server: ssh ? "" : server,
-        token,
-        remember,
-        tunnel: ssh
-          ? {
-              host,
-              user,
-              key_path: keyPath || null,
-              remote_port: Number(remotePort),
-              ssh_port: Number(sshPort),
-            }
-          : null,
-      });
+      await connect(args);
       // On success the window navigates to the dashboard and this page
       // unloads, so the button stays in its connecting state.
     } catch (err) {
       // Show the Rust message verbatim; never guess which hop failed.
+      // The form stays mounted while busy, so focusing the token field
+      // works here.
       setError(typeof err === "string" ? err : String(err));
       busyRef.current = false;
       setBusy(false);
       tokenRef.current?.focus();
       tokenRef.current?.select();
     }
-  }, [mode, server, host, user, keyPath, remotePort, sshPort, token, remember]);
+  }, []);
 
   // Load the saved connection once, mirroring the previous page exactly:
   // a slow keychain lookup must not replace edits or start a second
-  // connection, and user input stops a late auto-connect.
+  // connection, and user input stops a late auto-connect. The request for
+  // the initial connection is built from the saved record itself, never
+  // from state.
   React.useEffect(() => {
     let cancelled = false;
-    (async () => {
-      let next: SavedServer | null = null;
+    void (async () => {
+      let next: SavedServer | null;
       try {
-        next = await getSavedServer();
+        next = await autoConnect({
+          getSavedServer,
+          connect: (args) => doConnect(args),
+          isManual,
+          interacted: () => cancelled || userInteracted.current,
+        });
       } catch (err) {
         if (!cancelled && !userInteracted.current) {
           setError(typeof err === "string" ? err : String(err));
@@ -111,23 +107,17 @@ export default function App() {
       }
       if (cancelled || userInteracted.current) return;
       if (next && (next.tunnel || next.server)) {
-        if (next.tunnel) {
-          setMode("ssh");
-          setHost(next.tunnel.host);
-          setUser(next.tunnel.user);
-          setKeyPath(next.tunnel.key_path ?? "");
-          setRemotePort(String(next.tunnel.remote_port));
-          setSshPort(String(next.tunnel.ssh_port));
-        } else {
-          setMode("direct");
-          setServer(next.server);
-        }
+        const form = savedToForm(next);
+        setMode(form.mode);
+        setServer(form.server);
+        setHost(form.host);
+        setUser(form.user);
+        setKeyPath(form.keyPath);
+        setRemotePort(form.remotePort);
+        setSshPort(form.sshPort);
+        setToken(form.token);
+        setRemember(form.remember);
         setSaved(next);
-        // Auto-connect only when launched without ?manual=1. The token
-        // stays in the OS keychain: an empty token tells Rust to use it.
-        if (!isManual()) {
-          await doConnect();
-        }
       } else {
         setSaved(null);
       }
@@ -135,25 +125,36 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [doConnect]);
+    // Runs once on mount. doConnect reads no state, so it never changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const markInteracted = React.useCallback(() => {
     userInteracted.current = true;
   }, []);
 
+  const liveForm = (): LauncherForm => ({
+    mode,
+    server,
+    host,
+    user,
+    keyPath,
+    remotePort,
+    sshPort,
+    token,
+    remember,
+  });
+
   const handleSubmit = React.useCallback(
     (event: React.FormEvent) => {
       event.preventDefault();
       userInteracted.current = true;
-      void doConnect();
+      void doConnect(connectArgs(liveForm()));
     },
-    [doConnect],
+    // liveForm reads the current fields; doConnect is stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [doConnect, mode, server, host, user, keyPath, remotePort, sshPort, token, remember],
   );
-
-  const handleStop = React.useCallback(() => {
-    // Back to the saved view without auto-connecting again.
-    window.location.assign("index.html?manual=1");
-  }, []);
 
   const handleForget = React.useCallback(async () => {
     userInteracted.current = true;
@@ -254,7 +255,7 @@ export default function App() {
                 <Button variant="ghost" size="sm" onClick={handleForget}>
                   Forget
                 </Button>
-                <Button variant="primary" size="sm" onClick={() => void doConnect()}>
+                <Button variant="primary" size="sm" onClick={() => void doConnect(connectArgs(liveForm()))}>
                   Connect
                 </Button>
               </div>
@@ -263,22 +264,17 @@ export default function App() {
         )}
 
         {busy && (
-          <div>
-            <div className="launcher-status">
-              <span className="launcher-spinner" aria-hidden="true" />
-              <span>
-                Connecting to{" "}
-                {mode === "ssh" ? host.trim() || "your server" : server.trim() || "your server"}…
-              </span>
-            </div>
-            <Button variant="ghost" size="sm" onClick={handleStop} className="mt-3">
-              Stop and edit connection
-            </Button>
+          <div className="launcher-status" role="status">
+            <span className="launcher-spinner" aria-hidden="true" />
+            <span>
+              Connecting to{" "}
+              {mode === "ssh" ? host.trim() || "your server" : server.trim() || "your server"}…
+            </span>
           </div>
         )}
 
-        {!busy && (
-          <form className="launcher-form" onSubmit={handleSubmit} onInput={markInteracted} noValidate>
+        <form className="launcher-form" onSubmit={handleSubmit} onInput={markInteracted} noValidate>
+          <fieldset disabled={busy} className="launcher-fieldset">
             <Tabs
               value={mode}
               onValueChange={(value) => {
@@ -407,10 +403,10 @@ export default function App() {
             )}
 
             <Button variant="primary" size="block" type="submit">
-              {error ? "Try again" : "Connect"}
+              {busy ? "Connecting…" : error ? "Try again" : "Connect"}
             </Button>
-          </form>
-        )}
+          </fieldset>
+        </form>
       </section>
     </div>
   );

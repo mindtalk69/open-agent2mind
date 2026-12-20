@@ -33,10 +33,15 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-button,
-input {
-  font: inherit;
-  color: inherit;
+/* Unlayered rules beat Tailwind's layered utilities, so the control reset
+   lives in @layer base: utilities such as text-[var(--primary-foreground)]
+   on the primary button win over this `color` fallback. */
+@layer base {
+  button,
+  input {
+    font: inherit;
+    color: inherit;
+  }
 }
 
 :focus-visible {
@@ -153,6 +158,17 @@ input {
 }
 
 .launcher-form {
+  display: grid;
+  gap: 14px;
+}
+
+/* The form stays mounted while connecting (inputs disabled instead of
+   unmounted), so the fieldset carries the busy state. */
+.launcher-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
   display: grid;
   gap: 14px;
 }
