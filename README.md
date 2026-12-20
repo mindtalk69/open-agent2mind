@@ -10,10 +10,8 @@ the agent whose lane fits it, and checks every change before it merges.
 
 ## Background
 
-agent2mind coordinates a fleet of command-line coding agents through a Node service and a web
-dashboard. It plans the work, gives each task to the agent whose track record fits it, and requires
-an independent review before anything merges. open-agent2mind is its successor, and the place where
-we research how to make that coordination dependable.
+agent2mind runs today as a Node service with a web dashboard. open-agent2mind is its successor, and
+the place where we research how to make that coordination dependable.
 
 ## Purpose
 
