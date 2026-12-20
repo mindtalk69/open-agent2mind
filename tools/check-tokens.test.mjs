@@ -197,21 +197,52 @@ test('update rejects a sha that is not 40 hex chars', async () => {
   }
 });
 
-// --- connect page guards (read the real files) ---
+// --- launcher page guards (read the real files) ---
+// The launcher is a Vite + React app: index.html is the entry, source lives
+// in src/, and tokens.css is bundled via an @import (the file itself stays
+// byte-identical in place). These guards carry the old connect-page intent:
+// every colour in the page comes from a dashboard token.
 
-test('index.html links tokens.css before connect.css', () => {
+import { readdirSync } from 'node:fs';
+
+function launcherSources() {
+  // Every file that ships a colour into the bundle, minus tokens.css itself.
+  const roots = [join(UI_DIR, 'src'), join(UI_DIR, 'index.html'), join(UI_DIR, 'vite.config.ts')];
+  const out = [];
+  const walk = (path) => {
+    const stat = lstatSync(path);
+    if (stat.isDirectory()) {
+      for (const entry of readdirSync(path)) walk(join(path, entry));
+    } else if (/\.(tsx?|css|html)$/.test(path) && !path.endsWith('tokens.css')) {
+      out.push(path);
+    }
+  };
+  for (const root of roots) {
+    if (existsSync(root)) walk(root);
+  }
+  assert.ok(out.length > 0, 'launcher sources should exist under tauri/ui');
+  return out;
+}
+
+test('index.html mounts the React launcher and no longer links the deleted page', () => {
   const html = readFileSync(join(UI_DIR, 'index.html'), 'utf8');
-  const tokensAt = html.indexOf('href="tokens.css"');
-  const connectAt = html.indexOf('href="connect.css"');
-  assert.ok(tokensAt !== -1, 'index.html should link tokens.css');
-  assert.ok(connectAt !== -1, 'index.html should link connect.css');
-  assert.ok(tokensAt < connectAt, 'tokens.css must come first');
+  assert.ok(html.includes('/src/main.tsx'), 'index.html should load the Vite entry');
+  assert.ok(html.includes('id="root"'), 'index.html should mount on #root');
+  assert.equal(html.includes('connect.css'), false, 'connect.css was deleted');
+  assert.equal(html.includes('connect.js'), false, 'connect.js was deleted');
+  const indexCss = readFileSync(join(UI_DIR, 'src/index.css'), 'utf8');
+  assert.ok(
+    indexCss.includes('@import "../tokens.css"'),
+    'src/index.css should bundle the vendored tokens.css',
+  );
 });
 
-test('connect.css contains no hex colour and no rgb()/hsl() literal', () => {
-  const css = readFileSync(join(UI_DIR, 'connect.css'), 'utf8');
-  assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(css), false, 'found a hex colour literal');
-  assert.equal(/(?:rgb|hsl)a?\(/i.test(css), false, 'found an rgb()/hsl() literal');
+test('launcher sources contain no hex colour and no rgb()/hsl() literal', () => {
+  for (const path of launcherSources()) {
+    const text = readFileSync(path, 'utf8');
+    assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(text), false, `${path}: found a hex colour literal`);
+    assert.equal(/(?:rgb|hsl)a?\(/i.test(text), false, `${path}: found an rgb()/hsl() literal`);
+  }
 });
 
 function darkRootTokens() {
@@ -225,13 +256,34 @@ function darkRootTokens() {
   return vars;
 }
 
-test('every var(--name) used in connect.css is declared in the dark root', () => {
-  const css = readFileSync(join(UI_DIR, 'connect.css'), 'utf8');
-  const used = new Set([...css.matchAll(/var\(--([\w-]+)\)/g)].map((m) => m[1]));
-  assert.ok(used.size > 0, 'connect.css should use tokens');
+test('every var(--name) used by the launcher resolves to a declared token', () => {
+  // shadcn aliases (--background, --primary, ...) are defined on :root in
+  // src/index.css and must themselves point only at dashboard tokens.
+  const indexCss = readFileSync(join(UI_DIR, 'src/index.css'), 'utf8');
+  const shadcnRoot = indexCss.match(/:root\s*\{([\s\S]*?)\}/);
+  assert.ok(shadcnRoot, 'src/index.css should define the shadcn :root aliases');
+  const aliases = new Map();
+  for (const [, name, value] of shadcnRoot[1].matchAll(/--([\w-]+)\s*:\s*([^;]+);/g)) {
+    aliases.set(name, value.trim());
+  }
+  assert.ok(aliases.size > 0, 'src/index.css should define shadcn aliases');
   const declared = darkRootTokens();
+  for (const [name, value] of aliases) {
+    for (const ref of value.matchAll(/var\(--([\w-]+)\)/g)) {
+      assert.ok(declared.has(ref[1]), `alias --${name} points at undeclared --${ref[1]}`);
+    }
+  }
+  const used = new Set();
+  for (const path of launcherSources()) {
+    const text = readFileSync(path, 'utf8');
+    for (const m of text.matchAll(/var\(--([\w-]+)\)/g)) used.add(m[1]);
+  }
+  assert.ok(used.size > 0, 'launcher sources should use tokens');
   for (const name of used) {
-    assert.ok(declared.has(name), `var(--${name}) is not declared in the dark root`);
+    assert.ok(
+      declared.has(name) || aliases.has(name),
+      `var(--${name}) is neither a dashboard token nor a shadcn alias`,
+    );
   }
 });
 
@@ -255,7 +307,7 @@ function contrast(fgHex, bgHex) {
   return (l1 + 0.05) / (l2 + 0.05);
 }
 
-test('text/background pairs used by connect.css reach 4.5:1 (WCAG)', () => {
+test('text/background token pairs reach 4.5:1 (WCAG)', () => {
   const tokens = darkRootTokens();
   const pairs = [
     ['text-primary', 'surface'],
@@ -269,4 +321,86 @@ test('text/background pairs used by connect.css reach 4.5:1 (WCAG)', () => {
     const ratio = contrast(tokens.get(fg), tokens.get(bg));
     assert.ok(ratio >= 4.5, `--${fg} on --${bg} is ${ratio.toFixed(2)}:1, want >= 4.5:1`);
   }
+});
+
+// An unlayered `button, input { color: ... }` rule beats Tailwind's layered
+// utilities (unlayered author styles win over layered ones), which broke the
+// primary button's text color. The control reset must live in @layer base.
+function stripAtLayerBase(css) {
+  let out = '';
+  let i = 0;
+  while (i < css.length) {
+    const at = css.indexOf('@layer', i);
+    if (at === -1) {
+      out += css.slice(i);
+      break;
+    }
+    if (!/^@layer\s+base\b/.test(css.slice(at))) {
+      out += css.slice(i, at + '@layer'.length);
+      i = at + '@layer'.length;
+      continue;
+    }
+    // Keep everything before the base block: an unlayered rule placed
+    // before @layer base must still be reported.
+    out += css.slice(i, at);
+    const open = css.indexOf('{', at);
+    if (open === -1) {
+      out += css.slice(at);
+      break;
+    }
+    let depth = 0;
+    let j = open;
+    for (; j < css.length; j++) {
+      if (css[j] === '{') depth += 1;
+      else if (css[j] === '}') {
+        depth -= 1;
+        if (depth === 0) break;
+      }
+    }
+    i = j + 1;
+  }
+  return out;
+}
+
+function hasUnlayeredControlColor(css) {
+  const bare = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const text = stripAtLayerBase(bare);
+  for (const m of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!/(^|[^\w-])(button|input)([^\w-]|$)/.test(m[1])) continue;
+    if (/(^|;)\s*color\s*:/.test(m[2])) return true;
+  }
+  return false;
+}
+
+test('no unlayered button/input rule sets color (Tailwind utilities must win)', () => {
+  const css = readFileSync(join(UI_DIR, 'src/index.css'), 'utf8');
+  assert.equal(hasUnlayeredControlColor(css), false, 'src/index.css sets color on button/input outside @layer base');
+  // Negative control: the old unlayered reset must be caught.
+  assert.equal(
+    hasUnlayeredControlColor('button,\ninput {\n  font: inherit;\n  color: inherit;\n}'),
+    true,
+    'the checker should flag the old unlayered button/input color rule',
+  );
+  // An unlayered rule before a base block must be kept and reported.
+  assert.equal(
+    hasUnlayeredControlColor(
+      'button, input {\n  color: inherit;\n}\n@layer base {\n  button, input {\n    font: inherit;\n  }\n}',
+    ),
+    true,
+    'the checker should flag an unlayered button/input rule placed before a base block',
+  );
+  // An unlayered rule after a base block must be reported too.
+  assert.equal(
+    hasUnlayeredControlColor(
+      '@layer base {\n  button, input {\n    font: inherit;\n  }\n}\nbutton, input {\n  color: inherit;\n}',
+    ),
+    true,
+    'the checker should flag an unlayered button/input rule placed after a base block',
+  );
+  // A color rule inside @layer base stays silent.
+  assert.equal(
+    hasUnlayeredControlColor('@layer base {\n  button, input {\n    color: inherit;\n  }\n}'),
+    false,
+    'a button/input color rule inside @layer base should not be flagged',
+  );
 });

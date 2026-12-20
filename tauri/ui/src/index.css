@@ -1,0 +1,318 @@
+@import "tailwindcss";
+@import "../tokens.css";
+
+/* shadcn variable names mapped onto the shared dashboard tokens.
+   Every colour below references a token; no literal colours live here. */
+:root {
+  --background: var(--bg);
+  --foreground: var(--text-primary);
+  --card: var(--surface);
+  --card-foreground: var(--text-primary);
+  --muted: var(--surface-raised);
+  --muted-foreground: var(--text-secondary);
+  --primary: var(--selection);
+  --primary-foreground: var(--on-selection);
+  --destructive: var(--error);
+  --destructive-foreground: var(--on-selection);
+  --input: var(--border);
+  --ring: var(--selection-line);
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Unlayered rules beat Tailwind's layered utilities, so the control reset
+   lives in @layer base: utilities such as text-[var(--primary-foreground)]
+   on the primary button win over this `color` fallback. */
+@layer base {
+  button,
+  input {
+    font: inherit;
+    color: inherit;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* ---------- Launcher layout ---------- */
+
+.launcher {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(360px, 1fr) minmax(380px, 440px);
+}
+
+.launcher-route {
+  position: relative;
+  padding: 56px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  background:
+    radial-gradient(900px 500px at 0% 0%, var(--map-glow-a), transparent 60%),
+    radial-gradient(700px 500px at 100% 100%, var(--map-glow-b), transparent 60%),
+    var(--map-bg);
+  border-right: 1px solid var(--line-soft);
+  overflow: hidden;
+}
+
+.launcher-route::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(var(--map-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--map-grid) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.launcher-brand {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.launcher-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--logo-container-bg);
+  border: 1px solid var(--logo-container-border);
+  box-shadow: var(--logo-container-shadow);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.launcher-mark svg {
+  width: 18px;
+  height: 18px;
+}
+
+.launcher-brand b {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.launcher-pitch {
+  position: relative;
+  margin-top: auto;
+  max-width: 30ch;
+}
+
+.launcher-pitch h2 {
+  font-family: var(--font-display);
+  font-size: 40px;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  font-weight: 700;
+  margin: 0;
+}
+
+.launcher-pitch p {
+  margin: 12px 0 0;
+  color: var(--muted-foreground);
+  font-size: 15px;
+}
+
+.launcher-panel {
+  padding: 56px 48px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 24px;
+  background: var(--background);
+}
+
+.launcher-panel h1 {
+  font-family: var(--font-display);
+  font-size: 24px;
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+
+.launcher-lede {
+  margin: 6px 0 0;
+  color: var(--muted-foreground);
+}
+
+.launcher-form {
+  display: grid;
+  gap: 14px;
+}
+
+/* The form stays mounted while connecting (inputs disabled instead of
+   unmounted), so the fieldset carries the busy state. */
+.launcher-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+}
+
+.launcher-field {
+  display: grid;
+  gap: 6px;
+}
+
+.launcher-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.launcher-hint {
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+
+.launcher-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.launcher-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted-foreground);
+}
+
+.launcher-spinner {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid var(--selection-line);
+  border-top-color: var(--selection);
+  animation: launcher-spin 0.8s linear infinite;
+}
+
+@keyframes launcher-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* ---------- Route diagram ---------- */
+
+.route-diagram {
+  position: relative;
+  width: 100%;
+}
+
+.route-edge {
+  fill: none;
+  stroke: var(--edge-result);
+  stroke-width: 2;
+}
+
+.route-edge-live {
+  stroke: var(--edge-related);
+}
+
+.route-diagram[data-motion="live"] .route-edge-live {
+  stroke-dasharray: 6 6;
+  animation: route-flow 1.2s linear infinite;
+}
+
+.route-diagram[data-state="connecting"] .route-edge {
+  stroke: var(--edge-active);
+}
+
+.route-diagram[data-state="connecting"] .route-edge-live {
+  stroke: var(--edge-active);
+}
+
+.route-diagram[data-state="error"] .route-edge {
+  stroke: var(--edge-error);
+}
+
+@keyframes route-flow {
+  to {
+    stroke-dashoffset: -12;
+  }
+}
+
+.route-node rect {
+  fill: var(--surface);
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.route-diagram[data-state="error"] .route-node rect {
+  stroke: var(--edge-error);
+}
+
+.route-node text {
+  fill: var(--text-primary);
+  font-family: var(--font-sans);
+}
+
+.route-node .route-sub {
+  fill: var(--edge-label);
+  font-family: var(--font-mono);
+}
+
+@media (max-width: 860px) {
+  .launcher {
+    grid-template-columns: 1fr;
+  }
+  .launcher-route {
+    border-right: 0;
+    border-bottom: 1px solid var(--line-soft);
+    padding: 32px 28px;
+    min-height: 420px;
+  }
+  .launcher-pitch h2 {
+    font-size: 30px;
+  }
+  .launcher-panel {
+    padding: 32px 28px 88px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+  .launcher-spinner {
+    animation: none;
+    border-top-color: var(--selection-line);
+  }
+  .route-diagram[data-motion="live"] .route-edge-live {
+    animation: none;
+  }
+}
