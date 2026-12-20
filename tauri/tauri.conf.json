@@ -6,8 +6,8 @@
   "build": {
     "frontendDist": "./dist",
     "devUrl": "http://localhost:1420",
-    "beforeDevCommand": "npm run dev --prefix ui -- --port 1420 --strictPort",
-    "beforeBuildCommand": "npm run build --prefix ui"
+    "beforeDevCommand": { "script": "npm run dev -- --port 1420 --strictPort", "cwd": "ui" },
+    "beforeBuildCommand": { "script": "npm run build", "cwd": "ui" }
   },
   "app": {
     "withGlobalTauri": true,
