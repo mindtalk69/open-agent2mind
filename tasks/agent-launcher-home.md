@@ -1,6 +1,8 @@
 # Task: Launcher home for the Tauri shell (Vite + React + shadcn/ui)
 
-<!-- plan: launcher-home r1 (draft, not authorized, not dispatched). Required capability: ui. Reviewer: separate review-lane session. -->
+<!-- plan: launcher-home r1, authorized by operator 2026-12-20 (re-dispatch; the 2026-12-19 agy run left no branch or report). Required capability: ui. Reviewer: separate review-lane session. -->
+
+Files: tauri/ui/**, tauri/tauri.conf.json, .github/workflows/ci.yml, .gitignore
 
 ## Goal
 Replace the plain-HTML Connect card in `tauri/ui/` with a launcher home built in Vite + React +
