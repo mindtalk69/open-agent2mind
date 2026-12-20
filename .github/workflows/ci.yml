@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       # NOTE: `node --test tools/` (bare directory arg) does not traverse on the
@@ -133,12 +133,12 @@ jobs:
       - run: cargo tauri build --bundles nsis,msi
         working-directory: tauri
       - run: cargo test -p a2m-connect
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: open-agent2mind-windows
           path: tauri/target/release/open-agent2mind.exe
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: open-agent2mind-windows-installers
           path: |
@@ -173,7 +173,7 @@ jobs:
       # Unsigned bundle: the operator removes quarantine with xattr -dr com.apple.quarantine <app>.
       - run: cargo tauri build --target x86_64-apple-darwin --bundles app,dmg
         working-directory: tauri
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: open-agent2mind-macos-x86_64
           path: tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
