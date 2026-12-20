@@ -340,9 +340,12 @@ function stripAtLayerBase(css) {
       i = at + '@layer'.length;
       continue;
     }
+    // Keep everything before the base block: an unlayered rule placed
+    // before @layer base must still be reported.
+    out += css.slice(i, at);
     const open = css.indexOf('{', at);
     if (open === -1) {
-      out += css.slice(i);
+      out += css.slice(at);
       break;
     }
     let depth = 0;
@@ -377,5 +380,27 @@ test('no unlayered button/input rule sets color (Tailwind utilities must win)', 
     hasUnlayeredControlColor('button,\ninput {\n  font: inherit;\n  color: inherit;\n}'),
     true,
     'the checker should flag the old unlayered button/input color rule',
+  );
+  // An unlayered rule before a base block must be kept and reported.
+  assert.equal(
+    hasUnlayeredControlColor(
+      'button, input {\n  color: inherit;\n}\n@layer base {\n  button, input {\n    font: inherit;\n  }\n}',
+    ),
+    true,
+    'the checker should flag an unlayered button/input rule placed before a base block',
+  );
+  // An unlayered rule after a base block must be reported too.
+  assert.equal(
+    hasUnlayeredControlColor(
+      '@layer base {\n  button, input {\n    font: inherit;\n  }\n}\nbutton, input {\n  color: inherit;\n}',
+    ),
+    true,
+    'the checker should flag an unlayered button/input rule placed after a base block',
+  );
+  // A color rule inside @layer base stays silent.
+  assert.equal(
+    hasUnlayeredControlColor('@layer base {\n  button, input {\n    color: inherit;\n  }\n}'),
+    false,
+    'a button/input color rule inside @layer base should not be flagged',
   );
 });

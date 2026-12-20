@@ -48,6 +48,7 @@ export default function App() {
   const userInteracted = React.useRef(false);
   const busyRef = React.useRef(false);
   const tokenRef = React.useRef<HTMLInputElement>(null);
+  const focusTokenAfterError = React.useRef(false);
 
   // macOS overlay titlebar leaves no drag space without this, as before.
   React.useEffect(() => {
@@ -73,15 +74,25 @@ export default function App() {
       // unloads, so the button stays in its connecting state.
     } catch (err) {
       // Show the Rust message verbatim; never guess which hop failed.
-      // The form stays mounted while busy, so focusing the token field
-      // works here.
+      // setBusy(false) does not re-enable the fieldset synchronously, so
+      // the token field is focused from the effect below once the non-busy
+      // render commits instead of here.
       setError(typeof err === "string" ? err : String(err));
       busyRef.current = false;
       setBusy(false);
+      focusTokenAfterError.current = true;
+    }
+  }, []);
+
+  // Runs after the non-busy render commits, when the fieldset is enabled
+  // again, so focus()/select() land on an enabled token input.
+  React.useEffect(() => {
+    if (focusTokenAfterError.current && !busy && error) {
+      focusTokenAfterError.current = false;
       tokenRef.current?.focus();
       tokenRef.current?.select();
     }
-  }, []);
+  }, [busy, error]);
 
   // Load the saved connection once, mirroring the previous page exactly:
   // a slow keychain lookup must not replace edits or start a second
@@ -91,35 +102,37 @@ export default function App() {
   React.useEffect(() => {
     let cancelled = false;
     void (async () => {
-      let next: SavedServer | null;
       try {
-        next = await autoConnect({
+        await autoConnect({
           getSavedServer,
           connect: (args) => doConnect(args),
           isManual,
           interacted: () => cancelled || userInteracted.current,
+          // Fills the form synchronously before the initial connect starts,
+          // so a pending saved connection already shows its tab and fields.
+          onLoaded: (next) => {
+            if (cancelled || userInteracted.current) return;
+            if (next && (next.tunnel || next.server)) {
+              const form = savedToForm(next);
+              setMode(form.mode);
+              setServer(form.server);
+              setHost(form.host);
+              setUser(form.user);
+              setKeyPath(form.keyPath);
+              setRemotePort(form.remotePort);
+              setSshPort(form.sshPort);
+              setToken(form.token);
+              setRemember(form.remember);
+              setSaved(next);
+            } else {
+              setSaved(null);
+            }
+          },
         });
       } catch (err) {
         if (!cancelled && !userInteracted.current) {
           setError(typeof err === "string" ? err : String(err));
         }
-        return;
-      }
-      if (cancelled || userInteracted.current) return;
-      if (next && (next.tunnel || next.server)) {
-        const form = savedToForm(next);
-        setMode(form.mode);
-        setServer(form.server);
-        setHost(form.host);
-        setUser(form.user);
-        setKeyPath(form.keyPath);
-        setRemotePort(form.remotePort);
-        setSshPort(form.sshPort);
-        setToken(form.token);
-        setRemember(form.remember);
-        setSaved(next);
-      } else {
-        setSaved(null);
       }
     })();
     return () => {

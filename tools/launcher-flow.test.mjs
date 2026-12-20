@@ -115,3 +115,85 @@ test('savedToForm leaves the token empty so Rust uses the keychain copy', () => 
   assert.equal(savedToForm(DIRECT_SAVED).token, '');
   assert.equal(savedToForm(SSH_SAVED).token, '');
 });
+
+test('onLoaded runs once and before connect for a saved direct record', async () => {
+  const order = [];
+  const calls = [];
+  let loaded = 0;
+  const deps = {
+    getSavedServer: async () => DIRECT_SAVED,
+    connect: async (args) => {
+      order.push('connect');
+      calls.push(args);
+    },
+    isManual: () => false,
+    interacted: () => false,
+    onLoaded: (saved) => {
+      loaded += 1;
+      order.push('onLoaded');
+      assert.deepEqual(saved, DIRECT_SAVED);
+    },
+  };
+  const returned = await autoConnect(deps);
+  assert.deepEqual(returned, DIRECT_SAVED);
+  assert.equal(loaded, 1);
+  assert.deepEqual(order, ['onLoaded', 'connect']);
+  assert.equal(calls.length, 1);
+});
+
+test('onLoaded runs once and before connect for a saved SSH record', async () => {
+  const order = [];
+  let loaded = 0;
+  const deps = {
+    getSavedServer: async () => SSH_SAVED,
+    connect: async () => {
+      order.push('connect');
+    },
+    isManual: () => false,
+    interacted: () => false,
+    onLoaded: (saved) => {
+      loaded += 1;
+      order.push('onLoaded');
+      assert.deepEqual(saved, SSH_SAVED);
+    },
+  };
+  await autoConnect(deps);
+  assert.equal(loaded, 1);
+  assert.deepEqual(order, ['onLoaded', 'connect']);
+});
+
+test('onLoaded still runs once when manual mode skips the connect', async () => {
+  const order = [];
+  const deps = {
+    getSavedServer: async () => DIRECT_SAVED,
+    connect: async () => {
+      order.push('connect');
+    },
+    isManual: () => true,
+    interacted: () => false,
+    onLoaded: () => {
+      order.push('onLoaded');
+    },
+  };
+  await autoConnect(deps);
+  assert.deepEqual(order, ['onLoaded']);
+});
+
+test('a rejected saved-server lookup calls neither onLoaded nor connect', async () => {
+  const order = [];
+  const deps = {
+    getSavedServer: async () => {
+      throw new Error('keychain locked');
+    },
+    connect: async () => {
+      order.push('connect');
+    },
+    isManual: () => false,
+    interacted: () => false,
+    onLoaded: () => {
+      order.push('onLoaded');
+    },
+  };
+  await assert.rejects(() => autoConnect(deps), /keychain locked/);
+  assert.deepEqual(order, []);
+});

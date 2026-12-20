@@ -71,14 +71,18 @@ export interface AutoConnectDeps {
   connect: (args: ConnectArgs) => Promise<unknown>;
   isManual: () => boolean;
   interacted: () => boolean;
+  onLoaded?: (saved: SavedServer | null) => void;
 }
 
-// Loads the saved record once and returns it. When launched without
-// ?manual=1 and the user has not typed yet, starts the initial connection
-// from the saved record itself (never from React state) exactly once. A
-// rejected lookup propagates without calling `connect`.
+// Loads the saved record once and returns it. The form fill runs first via
+// onLoaded (synchronously, before `connect`), so a pending auto-connect
+// already shows the saved tab and fields. When launched without ?manual=1
+// and the user has not typed yet, starts the initial connection from the
+// saved record itself (never from React state) exactly once. A rejected
+// lookup propagates without calling `onLoaded` or `connect`.
 export async function autoConnect(deps: AutoConnectDeps): Promise<SavedServer | null> {
   const saved = await deps.getSavedServer();
+  deps.onLoaded?.(saved);
   if (saved && (saved.tunnel || saved.server) && !deps.isManual() && !deps.interacted()) {
     await deps.connect(connectArgs(savedToForm(saved)));
   }
