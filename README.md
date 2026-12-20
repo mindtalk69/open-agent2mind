@@ -5,8 +5,8 @@ coordinates a fleet of command-line coding agents. One orchestrator plans the wo
 the agent whose lane fits it, and checks every change before it merges.
 
 > **This is a research project.** The repository is public for a while so its CI can run. It is not
-> open to contributions yet: please don't open issues or pull requests. That will change when the
-> project is ready for it.
+> open to contributions yet: please don't open pull requests. That will change when the project is
+> ready for it.
 
 ## Background
 
