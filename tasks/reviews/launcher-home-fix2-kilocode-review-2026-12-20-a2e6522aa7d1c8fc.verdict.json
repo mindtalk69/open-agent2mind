@@ -1,0 +1,35 @@
+{
+  "verdict": "accept",
+  "reviewer": "kilocode/azure-malky-misqeot6-eastus2/gpt-6-astra",
+  "task": "launcher-home-fix2",
+  "base": "8ab28e2f0c6961583d9cf753e77b29d4730ed958",
+  "head": "1d634356e7d4513f8cc916d60196923037ba07cc",
+  "findings": [
+    {
+      "id": "S1",
+      "severity": "should-fix",
+      "file": "tools/launcher-browser-check.mjs",
+      "line": 93,
+      "summary": "Pass waitForFunction timeout options as the third argument, not the second.",
+      "details": "The calls at lines 91-94, 95-107, and 156-159 use waitForFunction(predicate, { timeout: 10000 }). Playwright treats the second parameter as the predicate argument, so the intended timeout is ignored. The focus-mutant run demonstrated this with 'Timeout 30000ms exceeded' rather than 10000ms. Use waitForFunction(predicate, undefined, { timeout: 10000 }) for these calls, as scenario 2 already correctly supplies options in the third position. This does not invalidate the regression assertions or prevent the mutant from being caught, so it is nonblocking."
+    }
+  ],
+  "checks": [
+    "Reviewed exactly git diff 8ab28e2f0c6961583d9cf753e77b29d4730ed958 1d634356e7d4513f8cc916d60196923037ba07cc and surrounding App.tsx, launcher-flow.ts, IPC bridge, entrypoint, tests, and the three binding launcher task briefs. HEAD matched the reviewed head.",
+    "Scope inspection: all five changed files are allowlisted; no Rust, tokens.css, dependency manifests, lockfiles, or CI changes.",
+    "In tauri/ui: npm ci && npm run build && npx tsc --noEmit -> passed; npm reported zero vulnerabilities and Vite emitted tauri/dist/index.html.",
+    "node tools/check-tokens.mjs -> passed; tokens.css matches tokens.lock.json.",
+    "node --test tools/check-tokens.test.mjs -> 22 passed, 0 failed, including the before/after base-layer negative cases and the allowed in-layer case.",
+    "node --test --experimental-strip-types tools/launcher-flow.test.mjs -> 12 passed, 0 failed, including saved direct/SSH argument checks, onLoaded ordering, manual/interacted guards, and rejected lookup behavior.",
+    "node tools/launcher-browser-check.mjs -> 3 PASS lines: rejected manual token is focused and selected, pending saved SSH renders saved fields and sends exactly one correct request, and rejected saved direct retains its server and sends exactly one correct request.",
+    "Independent focus-mutant check: a Vite pre-transform removed the post-commit focus effect and restored focus/select in the catch block. Built with write:false and intercepted the browser's JavaScript request to serve only the in-memory mutant, then ran the original launcher-browser-check.mjs. Scenario 1 failed on the focus assertion timeout; scenarios 2 and 3 passed; the script exited nonzero as required. No source or built files were modified by the mutation.",
+    "Re-ran node tools/launcher-browser-check.mjs against the unchanged on-disk build after the mutant -> 3 PASS lines.",
+    "cargo test --manifest-path tauri/Cargo.toml -> 66 passed, 0 failed; binary and doc-test targets also passed with 0 tests each.",
+    "git diff --check 8ab28e2f0c6961583d9cf753e77b29d4730ed958 1d634356e7d4513f8cc916d60196923037ba07cc -> passed; tracked worktree and index remained unchanged after verification."
+  ],
+  "unverified": [
+    "Native Tauri WebView behavior on Linux, macOS, and Windows was not exercised; browser verification used the required local headless Chromium and mocked IPC.",
+    "Live SSH/server authentication, OS keychain access, and successful dashboard navigation were not exercised end-to-end; Rust unit tests passed and browser scenarios intentionally mocked connection outcomes."
+  ],
+  "notes": "No blocking findings. The requested post-commit token focus, pre-connect saved-form population, layer-guard preservation, and browser regression are implemented and independently verified. The App callback retains the cancellation/user-interaction guard before loading saved values, and autoConnect still builds its request from the saved record rather than React state. All required verification passed, and the negative-control focus mutant was caught. The requested docs/review-verdict.md and .agents/skills/karpathy-guidelines/SKILL.md are absent from this checkout; I read their copies under /home/orca/projects/agent2mind and used that verdict contract and review guidance. Findings and results are from this review, not another verdict. Only the requested verdict JSON is added; implementation files are unchanged."
+}

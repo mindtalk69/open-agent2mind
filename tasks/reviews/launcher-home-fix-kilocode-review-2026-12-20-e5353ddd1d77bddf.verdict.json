@@ -1,0 +1,53 @@
+{
+  "verdict": "reject",
+  "reviewer": "kilocode/azure-malky-misqeot6-eastus2/gpt-6-astra",
+  "task": "launcher-home-fix",
+  "base": "5957343f2eeedd97f665a81a375133c9fae4c364",
+  "head": "c1ba5f969519aa591076ad988ebc5d98b622bbc8",
+  "findings": [
+    {
+      "id": "B1",
+      "severity": "blocking",
+      "file": "tauri/ui/src/App.tsx",
+      "line": 80,
+      "summary": "The required rejection-focus fix still focuses the token input while its fieldset is disabled.",
+      "details": "setBusy(false) schedules a React update; it does not synchronously remove disabled from the fieldset introduced at line 277. The immediately following focus() therefore targets a disabled input and is ignored. Keeping the form mounted fixes the missing ref but does not restore focus. Reproduced in Chromium against this checkout with mocked Tauri IPC: fill server and token, submit, allow the busy render, then reject connect with 'invalid token'. Instrumentation recorded focus({id:'token', disabled:true}); after the Try again button appeared, tokenDisabled was false but document.activeElement was BODY. Selection became [0,14], but keyboard focus was not restored. This leaves the explicit S1 fix-round requirement incomplete. Run focus/select after the non-busy DOM commit, for example in a narrowly scoped rejection-focus effect, and add an integration regression that asserts the active element after an asynchronous rejection."
+    },
+    {
+      "id": "S1",
+      "severity": "should-fix",
+      "file": "tools/check-tokens.test.mjs",
+      "line": 357,
+      "summary": "stripAtLayerBase discards unlayered rules preceding each base block, so the new guard can miss the original contrast bug.",
+      "details": "When a base block is found, the helper advances i past its closing brace without first preserving css.slice(i, at). Consequently hasUnlayeredControlColor('button, input { color: inherit; } @layer base { button, input { font: inherit; } }') returns false despite the unlayered color override. An in-memory extension of the actual test module asserting true produced 22 passing tests and this one failing test. The shipped negative control contains no @layer base block, so it misses this case. Preserve the text preceding the removed block and test invalid control-color rules both before and after a base block."
+    },
+    {
+      "id": "S2",
+      "severity": "should-fix",
+      "file": "tauri/ui/src/App.tsx",
+      "line": 96,
+      "summary": "Awaiting autoConnect delays saved-form hydration until the connection finishes, leaving the connecting route incorrect.",
+      "details": "autoConnect awaits deps.connect before returning the saved record, but the App only applies savedToForm after that await. During a saved SSH connection, the actual request correctly contains the saved tunnel while all UI fields remain at their initial direct/empty values. Reproduced with a pending mocked connect: the selected tab was Direct, the status was 'Connecting to your server...', the lede described reaching the server rather than opening SSH, and the route had no SSH hop and said 'address not set yet'. Successful native connection navigates away, so the correct saved route may never be displayed. Populate the saved form before awaiting connection completion while retaining the interaction guard and building the request from the saved record, not React state; cover the pending saved-SSH UI state."
+    }
+  ],
+  "checks": [
+    "Reviewed exactly git diff 5957343f2eeedd97f665a81a375133c9fae4c364 c1ba5f969519aa591076ad988ebc5d98b622bbc8 and surrounding App, launcher-flow, IPC, entry-point and CSS context; checkout HEAD matched the requested head and started clean.",
+    "Compared implementation against tasks/agent-launcher-home-fix.md and its still-binding tasks/agent-launcher-home.md. All five changed files are within the authorized allowlist; no Rust, tokens.css, dependency manifest or lockfile changes; existing token guards retained.",
+    "tauri/ui: npm ci passed (65 packages added, audit reported zero vulnerabilities); npm run build passed (2267 modules transformed); npx tsc --noEmit passed. No lint script is defined in the UI package.",
+    "node tools/check-tokens.mjs passed; tokens.css matched its lock with SHA-256 a023d59aa851eb5bb782bc045900f01a45ec9086bbc1876fb4ac2e2784c3bfb0.",
+    "node --test tools/check-tokens.test.mjs: 22 passed, 0 failed, 0 skipped, including the old unlayered-rule negative control.",
+    "node --test --experimental-strip-types tools/launcher-flow.test.mjs: 8 passed, 0 failed, 0 skipped.",
+    "Empty-form mutation proof: used Node registerHooks to replace connectArgs(savedToForm(saved)) in memory with an initial empty direct form, then executed the actual launcher-flow test module. Result: 6 passed, 2 failed; saved-direct failed on server '' versus the saved address, saved-SSH failed on null versus the saved tunnel. No implementation files were edited.",
+    "Layer-guard probe: used Node registerHooks to append an in-memory test to the actual check-tokens test module for an unlayered reset before @layer base. Result: 22 passed, 1 failed, reproducing S1. The first probe invocation lacked process.argv[1] and failed in the check-tokens CLI entry guard; reran with an explicit probe argv path to obtain the reported assertion result.",
+    "Playwright with installed Chromium and mocked window.__TAURI__.core.invoke: manual submit sent the exact entered direct arguments; asynchronous rejection reproduced B1; saved SSH auto-connect sent exactly one correct connect request and reproduced S2. Development StrictMode issued two saved_server lookups, but only one connect call.",
+    "Browser computed primary-button colors after theme transitions: light foreground rgb(255,255,255), background rgb(0,122,153); dark foreground rgb(4,19,27), background rgb(69,217,255). The layered reset no longer overrides the primary foreground utility.",
+    "Verified handleStop and its Stop/edit control are absent; isManual still checks the manual query parameter for value 1.",
+    "cargo test --manifest-path tauri/Cargo.toml passed through the tracked process runner: 66 library tests passed, 0 failed; binary tests and doc tests each had 0 tests. A subsequent ordinary-shell attempt could not find cargo in PATH; rerunning through the same tracked runner passed and supplied the counts above.",
+    "git diff --check for the exact base/head passed. Review browser and Vite server were stopped after checks."
+  ],
+  "unverified": [
+    "Native Tauri WebView behavior, real keychain access, SSH establishment, live server authentication and successful dashboard navigation were not exercised end to end; browser checks used mocked IPC.",
+    "No comprehensive mobile, cross-browser or platform accessibility/visual audit was performed; browser checks focused on the changed launcher behavior and effective primary-button colors."
+  ],
+  "notes": "Independent findings from the specified diff; no other verdict file was read or copied. Standard verification passes, and the stale-empty-form mutant is detected, but the required rejection-focus behavior is not fixed. The requested docs/review-verdict.md and .agents/skills/karpathy-guidelines/SKILL.md are absent from this checkout, the primary working copy, and main. Read their copies from /srv/infra/worktrees/agent-kilocode-review-34534211424f1a2f-kilocode-r32e2f55700128fbd instead and followed the documented verdict schema and surgical-review guidance. Only the requested verdict file was manually written in this worktree; production fixes were not attempted."
+}

@@ -1,0 +1,73 @@
+{
+  "verdict": "reject",
+  "reviewer": "kilocode/azure-malky-misqeot6-eastus2/gpt-6-astra",
+  "task": "launcher-home",
+  "base": "20eee88293485a6e7123e7b9b99bd75700f2d94e",
+  "head": "552f3d9ee1dbf595a3349f0572cbfe810ef9f928",
+  "findings": [
+    {
+      "id": "B1",
+      "severity": "blocking",
+      "file": "tauri/ui/src/App.tsx",
+      "line": 129,
+      "summary": "Saved auto-connect invokes the stale initial callback with an empty server and no SSH tunnel.",
+      "details": "The saved-server effect calls setMode/setServer/setHost and the other setters, then immediately calls doConnect from the render in which those values were still empty. React setters do not update that callback's closure. In the production bundle, both saved-direct and saved-SSH browser fixtures sent {server:\"\",token:\"\",remember:true,tunnel:null} as their first connect request. A fixture that rejects this invalid request after 100 ms ends at Connection failed despite displaying the correctly populated saved address. The effect also depends on doConnect, so populating the saved fields starts a second saved_server lookup; whether that can retry depends on timing against busyRef. Every subsequent field edit starts another lookup as well. Load the saved connection once, preserve the late-input guard, and pass the loaded connection explicitly to the initial connect operation rather than reading state that has not committed. Add executable saved-direct and saved-SSH auto-connect tests that assert the exact first request and a single connection attempt. This fails the saved connection auto-connect and unchanged connect-arguments acceptance criteria."
+    },
+    {
+      "id": "B2",
+      "severity": "blocking",
+      "file": "tauri/ui/src/App.tsx",
+      "line": 155,
+      "summary": "Stop and edit connection reloads the page without cancelling the pending Rust connection.",
+      "details": "handleStop only calls window.location.assign. A browser IPC trace recorded connect followed by a reload to index.html?manual=1 and saved_server, with no cancellation command. The unchanged native implementation owns the pending attempt independently of the JavaScript promise: tauri/src/lib.rs:268-313 continues probing, saving credentials and navigating unless PendingTunnel.cancelled is set. Reload/navigation hooks only restore window chrome (tauri/src/window.rs:153-164); they do not call disconnect. Consequently a slow connection can still complete and navigate away while the user is editing after pressing Stop. Do not present an ineffective cancellation control. Remove this new action within the current scope, or obtain the necessary scope approval for a real cancellation path that preserves the saved connection and prove that a stopped attempt cannot save or navigate later."
+    },
+    {
+      "id": "B3",
+      "severity": "blocking",
+      "file": "tauri/ui/src/index.css",
+      "line": 36,
+      "summary": "The unlayered control color reset overrides the primary button foreground and fails contrast in both themes.",
+      "details": "button,input { color: inherit } is outside Tailwind's cascade layers, so it wins over the layered text-[var(--primary-foreground)] utility in Button. In the built UI, the dark Connect button resolves to rgb(232,240,255) text on rgb(69,217,255), only 1.45:1 contrast. After switching data-theme to light and waiting for the color transition, it resolves to rgb(20,33,58) on rgb(0,122,153), only 3.24:1. Both are below the 4.5:1 threshold for this small normal-weight label. The existing tests check token pairs, not the actual rendered foreground/background pair, so they pass despite the regression. Put the control reset in the base layer or remove its color override so component foreground utilities win; verify the rendered Connect/Try again buttons in both themes. This fails the light/dark readability criterion."
+    },
+    {
+      "id": "S1",
+      "severity": "should-fix",
+      "file": "tauri/ui/src/App.tsx",
+      "line": 92,
+      "summary": "Rejected connections no longer focus and select the token input because the input is unmounted while busy.",
+      "details": "The entire form is conditionally removed at line 280 while a request is pending. In the rejection handler, setBusy(false) only schedules its remount; tokenRef.current is still null when focus() and select() run. A production-bundle browser test with a delayed 'Token rejected' rejection displayed the error and retained the entered token, but document.activeElement was the body rather than #token. The old connect.js kept the input mounted and focused/selected it on rejection. Keep the form mounted or restore focus and selection after the error-state render commits, and test this with an asynchronously rejected invoke."
+    },
+    {
+      "id": "S2",
+      "severity": "should-fix",
+      "file": "tools/check-tokens.test.mjs",
+      "line": 200,
+      "summary": "The implementation changes a test file outside the original Files allowlist.",
+      "details": "The exact base-to-head diff includes tools/check-tokens.test.mjs, whereas the supplied allowlist contains only tauri/ui/**, tauri/tauri.conf.json, .github/workflows/ci.yml and .gitignore. Updating the old connect-page guards for the new launcher is reasonable and the resulting 21 tests pass, but that does not establish scope authorization. Have the coordinator explicitly authorize this test-path addition or provide an approved scoped alternative; do not silently discard the guards to resolve the scope mismatch."
+    }
+  ],
+  "checks": [
+    "Confirmed the review worktree HEAD is exactly 552f3d9ee1dbf595a3349f0572cbfe810ef9f928 and was initially clean; inspected the specified two-commit diff and the original HTML/JavaScript plus unchanged native connection, cancellation and navigation code.",
+    "git diff --check 20eee88293485a6e7123e7b9b99bd75700f2d94e 552f3d9ee1dbf595a3349f0572cbfe810ef9f928 -> passed.",
+    "In tauri/ui: npm ci && npm run build && npx tsc --noEmit -> passed; Vite emitted tauri/dist/index.html and bundled CSS/JavaScript. npm reported zero vulnerabilities.",
+    "node tools/check-tokens.mjs -> passed; tokens.css matches its lock hash.",
+    "node --test tools/check-tokens.test.mjs -> 21 passed, zero failed. The CI-equivalent node --test \"tools/**/*.test.mjs\" also passed all 21 tests.",
+    "cargo test --manifest-path tauri/Cargo.toml -> 66 unit tests passed, zero failed; main and doc-test targets also passed.",
+    "cargo fmt --manifest-path tauri/Cargo.toml --check && cargo clippy --manifest-path tauri/Cargo.toml --all-targets -- -D warnings -> passed through the background-process Rust environment. An earlier direct-shell attempt could not find cargo on PATH.",
+    "Production Vite preview with an isolated Playwright browser and stubbed window.__TAURI__.core.invoke: saved-direct and saved-SSH auto-connect both sent empty direct arguments; a delayed invalid-request rejection left the saved-direct case on Connection failed (B1).",
+    "Browser checks: ?manual=1 loaded the saved direct address and did not connect; Forget invoked forget_saved and cleared the saved card/address; direct submission and SSH submission sent the expected argument shapes, including numeric custom ports and null empty key_path.",
+    "Browser checks: ArrowRight switched from Direct to Through SSH; typing host/user/server-port/SSH-port updated route labels. Tab reached the server field, token, Remember and submit controls with visible computed outlines. Reduced-motion emulation set both spinner and route-edge animation-name to none.",
+    "Browser checks: delayed token rejection preserved the Rust error text but lost input focus (S1); Stop produced a page reload without cancellation IPC (B2); computed primary-button contrast was 1.45:1 dark and 3.24:1 light (B3).",
+    "Browser layout check at 1440x900 and 390x844: page rendered without horizontal overflow; content required vertical scrolling. The browser and preview server were stopped after checks.",
+    "git diff --exit-code across tauri/src, crates, tauri/ui/tokens.css, tauri/ui/tokens.lock.json and app -> passed, confirming all explicitly protected paths are unchanged. CI adds UI installation/build before native checks in all three Tauri jobs; the config points frontendDist at ./dist and the window URL remains index.html.",
+    "Static source inspection found no @tauri-apps/api dependency or web-font loading; the IPC wrapper prefers window.__TAURI__.core.invoke and preserves connect, saved_server and forget_saved command names."
+  ],
+  "unverified": [
+    "Full cargo tauri build, native bundling and installer execution: cargo tauri --version failed because the Tauri CLI is not installed. Native tests compile, but beforeBuildCommand execution and packaged assets were not exercised through the CLI.",
+    "Real Tauri webview/OS-keychain/network/SSH end-to-end behavior on Linux, Windows and macOS. Browser behavior was exercised with a mocked IPC bridge; B2's native continuation is established by the unchanged Rust code, not a live tunnel cancellation experiment.",
+    "The dependency allowlist referred to as 'listed in the brief' was not included in the supplied task and no original launcher-home brief was found in this checkout; dependency allowlist compliance could not be established.",
+    "The requested .agents/skills/karpathy-guidelines/SKILL.md is absent from this checkout and the implementation worktree, and was not found in the available /srv/infra skill-file search. That exact skill could not be loaded.",
+    "Native assistive-technology behavior, a full keyboard sweep of every saved/error/SSH state, and visual inspection in platform-specific webviews were not performed."
+  ],
+  "notes": "This is an independent review of only the supplied base/head pair. No other verdict was consulted and no implementation files were edited. The local docs/review-verdict.md is absent, so the documented schema was read from /srv/infra/worktrees/agent-codex-agent-scoped-env/docs/review-verdict.md as a format reference only. The review covers both supplied acceptance criteria and scope constraints; passing builds and existing tests do not cover the reproduced React lifecycle and CSS cascade regressions."
+}
