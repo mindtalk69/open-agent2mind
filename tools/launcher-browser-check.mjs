@@ -91,6 +91,7 @@ async function scenario1(browser, base) {
     await page.click('button[type="submit"]');
     await page.waitForFunction(
       () => document.querySelector('button[type="submit"]')?.textContent === 'Try again',
+      undefined,
       { timeout: 10000 },
     );
     await page.waitForFunction(
@@ -104,6 +105,7 @@ async function scenario1(browser, base) {
           el.selectionEnd === el.value.length
         );
       },
+      undefined,
       { timeout: 10000 },
     );
   } finally {
@@ -155,6 +157,7 @@ async function scenario3(browser, base) {
     await page.goto(`${base}/index.html`);
     await page.waitForFunction(
       () => document.querySelector('button[type="submit"]')?.textContent === 'Try again',
+      undefined,
       { timeout: 10000 },
     );
     const ipc = await connectCalls(page);
