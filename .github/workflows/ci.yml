@@ -92,6 +92,13 @@ jobs:
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: tauri/ui
+      - run: npm run build
+        working-directory: tauri/ui
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
@@ -115,6 +122,13 @@ jobs:
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: tauri/ui
+      - run: npm run build
+        working-directory: tauri/ui
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -155,6 +169,13 @@ jobs:
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: tauri/ui
+      - run: npm run build
+        working-directory: tauri/ui
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy

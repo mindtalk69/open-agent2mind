@@ -14,3 +14,5 @@ tasks/*
 # Tauri shell
 tauri/target
 tauri/gen
+tauri/dist
+tauri/ui/node_modules

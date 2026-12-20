@@ -4,7 +4,10 @@
   "version": "0.1.0",
   "identifier": "dev.open-agent2mind.shell",
   "build": {
-    "frontendDist": "./ui"
+    "frontendDist": "./dist",
+    "devUrl": "http://localhost:1420",
+    "beforeDevCommand": "npm run dev --prefix ui -- --port 1420 --strictPort",
+    "beforeBuildCommand": "npm run build --prefix ui"
   },
   "app": {
     "withGlobalTauri": true,
