@@ -1,9 +1,9 @@
 // Tests for tauri/ui/src/launcher-flow.ts (plain logic, no React): the
-// auto-connect request must be built from the saved record itself, never
-// from form state, and must fire exactly once.
+// launcher waits for the user to click Connect; loadSaved only fills the
+// form via onLoaded and never connects.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoConnect, connectArgs, savedToForm } from '../tauri/ui/src/launcher-flow.ts';
+import { loadSaved, connectArgs, savedToForm } from '../tauri/ui/src/launcher-flow.ts';
 
 const DIRECT_SAVED = { server: 'http://mlk-server:7317', tunnel: null };
 
@@ -18,75 +18,66 @@ const SSH_SAVED = {
   },
 };
 
-function harness({ saved = null, fail = false, manual = false, interacted = false } = {}) {
-  const calls = [];
-  const deps = {
-    getSavedServer: fail
-      ? async () => { throw new Error('keychain locked'); }
-      : async () => saved,
-    connect: async (args) => { calls.push(args); },
-    isManual: () => manual,
-    interacted: () => interacted,
-  };
-  return { calls, deps };
-}
-
-test('saved direct record produces exactly one connect call with the saved address', async () => {
-  const { calls, deps } = harness({ saved: DIRECT_SAVED });
-  const returned = await autoConnect(deps);
-  assert.deepEqual(returned, DIRECT_SAVED);
-  assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0], {
-    server: 'http://mlk-server:7317',
-    token: '',
-    remember: true,
-    tunnel: null,
-  });
-});
-
-test('saved SSH record produces exactly one connect call with the tunnel settings', async () => {
-  const { calls, deps } = harness({ saved: SSH_SAVED });
-  const returned = await autoConnect(deps);
-  assert.deepEqual(returned, SSH_SAVED);
-  assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0], {
-    server: '',
-    token: '',
-    remember: true,
-    tunnel: {
-      host: 'mlk-server',
-      user: 'agent',
-      key_path: '~/.ssh/id_ed25519',
-      remote_port: 7317,
-      ssh_port: 2222,
+test('direct record fills via onLoaded once and makes zero connect calls', async () => {
+  let loaded = 0;
+  let seen = null;
+  const returned = await loadSaved({
+    getSavedServer: async () => DIRECT_SAVED,
+    onLoaded: (saved) => {
+      loaded += 1;
+      seen = saved;
     },
   });
-});
-
-test('?manual=1 loads the saved record without connecting', async () => {
-  const { calls, deps } = harness({ saved: DIRECT_SAVED, manual: true });
-  const returned = await autoConnect(deps);
   assert.deepEqual(returned, DIRECT_SAVED);
-  assert.equal(calls.length, 0);
+  assert.equal(loaded, 1);
+  assert.deepEqual(seen, DIRECT_SAVED);
 });
 
-test('user input before the lookup lands stops the late auto-connect', async () => {
-  const { calls, deps } = harness({ saved: DIRECT_SAVED, interacted: true });
-  const returned = await autoConnect(deps);
-  assert.deepEqual(returned, DIRECT_SAVED);
-  assert.equal(calls.length, 0);
+test('tunnel record fills via onLoaded once and makes zero connect calls', async () => {
+  let loaded = 0;
+  let seen = null;
+  const returned = await loadSaved({
+    getSavedServer: async () => SSH_SAVED,
+    onLoaded: (saved) => {
+      loaded += 1;
+      seen = saved;
+    },
+  });
+  assert.deepEqual(returned, SSH_SAVED);
+  assert.equal(loaded, 1);
+  assert.deepEqual(seen, SSH_SAVED);
 });
 
-test('a rejected saved-server lookup never connects', async () => {
-  const { calls, deps } = harness({ fail: true });
-  await assert.rejects(() => autoConnect(deps), /keychain locked/);
-  assert.equal(calls.length, 0);
+test('null record resolves null and still calls onLoaded once', async () => {
+  let loaded = 0;
+  let seen = 'unset';
+  const returned = await loadSaved({
+    getSavedServer: async () => null,
+    onLoaded: (saved) => {
+      loaded += 1;
+      seen = saved;
+    },
+  });
+  assert.equal(returned, null);
+  assert.equal(loaded, 1);
+  assert.equal(seen, null);
 });
 
-test('no saved record means no connect call', async () => {
-  const { calls, deps } = harness({ saved: null });
-  assert.equal(await autoConnect(deps), null);
-  assert.equal(calls.length, 0);
+test('rejected lookup propagates without calling onLoaded', async () => {
+  let loaded = 0;
+  await assert.rejects(
+    () =>
+      loadSaved({
+        getSavedServer: async () => {
+          throw new Error('keychain locked');
+        },
+        onLoaded: () => {
+          loaded += 1;
+        },
+      }),
+    /keychain locked/,
+  );
+  assert.equal(loaded, 0);
 });
 
 test('connectArgs builds the manual-submit request from the live form', () => {
@@ -114,86 +105,4 @@ test('connectArgs builds the manual-submit request from the live form', () => {
 test('savedToForm leaves the token empty so Rust uses the keychain copy', () => {
   assert.equal(savedToForm(DIRECT_SAVED).token, '');
   assert.equal(savedToForm(SSH_SAVED).token, '');
-});
-
-test('onLoaded runs once and before connect for a saved direct record', async () => {
-  const order = [];
-  const calls = [];
-  let loaded = 0;
-  const deps = {
-    getSavedServer: async () => DIRECT_SAVED,
-    connect: async (args) => {
-      order.push('connect');
-      calls.push(args);
-    },
-    isManual: () => false,
-    interacted: () => false,
-    onLoaded: (saved) => {
-      loaded += 1;
-      order.push('onLoaded');
-      assert.deepEqual(saved, DIRECT_SAVED);
-    },
-  };
-  const returned = await autoConnect(deps);
-  assert.deepEqual(returned, DIRECT_SAVED);
-  assert.equal(loaded, 1);
-  assert.deepEqual(order, ['onLoaded', 'connect']);
-  assert.equal(calls.length, 1);
-});
-
-test('onLoaded runs once and before connect for a saved SSH record', async () => {
-  const order = [];
-  let loaded = 0;
-  const deps = {
-    getSavedServer: async () => SSH_SAVED,
-    connect: async () => {
-      order.push('connect');
-    },
-    isManual: () => false,
-    interacted: () => false,
-    onLoaded: (saved) => {
-      loaded += 1;
-      order.push('onLoaded');
-      assert.deepEqual(saved, SSH_SAVED);
-    },
-  };
-  await autoConnect(deps);
-  assert.equal(loaded, 1);
-  assert.deepEqual(order, ['onLoaded', 'connect']);
-});
-
-test('onLoaded still runs once when manual mode skips the connect', async () => {
-  const order = [];
-  const deps = {
-    getSavedServer: async () => DIRECT_SAVED,
-    connect: async () => {
-      order.push('connect');
-    },
-    isManual: () => true,
-    interacted: () => false,
-    onLoaded: () => {
-      order.push('onLoaded');
-    },
-  };
-  await autoConnect(deps);
-  assert.deepEqual(order, ['onLoaded']);
-});
-
-test('a rejected saved-server lookup calls neither onLoaded nor connect', async () => {
-  const order = [];
-  const deps = {
-    getSavedServer: async () => {
-      throw new Error('keychain locked');
-    },
-    connect: async () => {
-      order.push('connect');
-    },
-    isManual: () => false,
-    interacted: () => false,
-    onLoaded: () => {
-      order.push('onLoaded');
-    },
-  };
-  await assert.rejects(() => autoConnect(deps), /keychain locked/);
-  assert.deepEqual(order, []);
 });

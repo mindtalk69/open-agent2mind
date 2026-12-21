@@ -1,6 +1,6 @@
 // Plain launcher connection logic: no React, no window access. App.tsx owns
 // all state and effects; these helpers build the exact `connect` request
-// from either the live form or a saved record, so the auto-connect path
+// from either the live form or a saved record, so the click handler
 // never reads a stale state closure.
 import type { ConnectArgs, SavedServer } from "./tauri";
 
@@ -66,25 +66,17 @@ export function savedToForm(saved: SavedServer): LauncherForm {
   };
 }
 
-export interface AutoConnectDeps {
+export interface LoadSavedDeps {
   getSavedServer: () => Promise<SavedServer | null>;
-  connect: (args: ConnectArgs) => Promise<unknown>;
-  isManual: () => boolean;
-  interacted: () => boolean;
   onLoaded?: (saved: SavedServer | null) => void;
 }
 
-// Loads the saved record once and returns it. The form fill runs first via
-// onLoaded (synchronously, before `connect`), so a pending auto-connect
-// already shows the saved tab and fields. When launched without ?manual=1
-// and the user has not typed yet, starts the initial connection from the
-// saved record itself (never from React state) exactly once. A rejected
-// lookup propagates without calling `onLoaded` or `connect`.
-export async function autoConnect(deps: AutoConnectDeps): Promise<SavedServer | null> {
+// Loads the saved record once and returns it. The form fill runs via
+// onLoaded. The launcher waits for the user to click Connect (or submit the
+// form); this helper never connects on its own. A rejected lookup propagates
+// without calling `onLoaded`.
+export async function loadSaved(deps: LoadSavedDeps): Promise<SavedServer | null> {
   const saved = await deps.getSavedServer();
   deps.onLoaded?.(saved);
-  if (saved && (saved.tunnel || saved.server) && !deps.isManual() && !deps.interacted()) {
-    await deps.connect(connectArgs(savedToForm(saved)));
-  }
   return saved;
 }
