@@ -7,12 +7,8 @@ import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "./components/ui/tabs";
 import { RouteDiagram, type RouteState } from "./components/route";
-import { autoConnect, connectArgs, savedToForm, type LauncherForm } from "./launcher-flow";
+import { loadSaved, connectArgs, savedToForm, type LauncherForm } from "./launcher-flow";
 import { connect, forgetSaved, getSavedServer, type ConnectArgs, type SavedServer } from "./tauri";
-
-function isManual(): boolean {
-  return new URLSearchParams(window.location.search).getAll("manual").includes("1");
-}
 
 function savedTitle(saved: SavedServer): string {
   if (saved.tunnel) {
@@ -48,6 +44,7 @@ export default function App() {
   const userInteracted = React.useRef(false);
   const busyRef = React.useRef(false);
   const tokenRef = React.useRef<HTMLInputElement>(null);
+  const savedConnectRef = React.useRef<HTMLButtonElement>(null);
   const focusTokenAfterError = React.useRef(false);
 
   // macOS overlay titlebar leaves no drag space without this, as before.
@@ -94,22 +91,17 @@ export default function App() {
     }
   }, [busy, error]);
 
-  // Load the saved connection once, mirroring the previous page exactly:
-  // a slow keychain lookup must not replace edits or start a second
-  // connection, and user input stops a late auto-connect. The request for
-  // the initial connection is built from the saved record itself, never
-  // from state.
+  // Load the saved connection once to fill the form: a slow keychain lookup
+  // must not replace edits the user already typed. Nothing connects here;
+  // the user starts the connection by clicking Connect or submitting the
+  // form.
   React.useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
-        await autoConnect({
+        await loadSaved({
           getSavedServer,
-          connect: (args) => doConnect(args),
-          isManual,
-          interacted: () => cancelled || userInteracted.current,
-          // Fills the form synchronously before the initial connect starts,
-          // so a pending saved connection already shows its tab and fields.
+          // Fills the form with the saved tab and fields.
           onLoaded: (next) => {
             if (cancelled || userInteracted.current) return;
             if (next && (next.tunnel || next.server)) {
@@ -138,9 +130,17 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-    // Runs once on mount. doConnect reads no state, so it never changes.
+    // Runs once on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The saved view waits for the user: give the Connect button keyboard
+  // focus so Enter connects.
+  React.useEffect(() => {
+    if (saved && !busy && !error) {
+      savedConnectRef.current?.focus();
+    }
+  }, [saved, busy, error]);
 
   const markInteracted = React.useCallback(() => {
     userInteracted.current = true;
@@ -268,7 +268,7 @@ export default function App() {
                 <Button variant="ghost" size="sm" onClick={handleForget}>
                   Forget
                 </Button>
-                <Button variant="primary" size="sm" onClick={() => void doConnect(connectArgs(liveForm()))}>
+                <Button ref={savedConnectRef} variant="primary" size="sm" onClick={() => void doConnect(connectArgs(liveForm()))}>
                   Connect
                 </Button>
               </div>
