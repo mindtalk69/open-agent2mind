@@ -1,0 +1,68 @@
+{
+  "verdict": "accept",
+  "reviewer": "kilocode / azure-mlk-foundry/gpt-6.1-sol",
+  "task": "launcher-wait-for-connect",
+  "base": "f129001b5416f9c4836eee1fec0a1ba83136eec0",
+  "head": "9ed5def58b12ed63bfbcfccfe3bb37cf435103c6",
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "should-fix",
+      "file": "tools/launcher-flow.test.mjs",
+      "line": 21,
+      "summary": "The direct and tunnel zero-connect tests never observe connection calls.",
+      "details": "Lines 21-49 check only the returned record and onLoaded count/value. Temporarily importing connect from ./tauri.ts and awaiting connect(connectArgs(savedToForm(saved))) after onLoaded made the ordinary unit command fail only because window was undefined. Running the same mutated tests with a successful mocked window.__TAURI__.core.invoke printed two connect IPC calls while all six tests passed, including both tests named makes zero connect calls. Add an observable mocked connection boundary and assert its call count stays zero. This is nonblocking: the actual implementation has no startup connect path, and the built-browser regression check detects the same mutation through its explicit zero-IPC assertions in scenarios 2 and 3. No implementation fix was made during review."
+    }
+  ],
+  "checks": [
+    {
+      "name": "Original brief and exact base/head diff",
+      "status": "pass",
+      "details": "Read tasks/launcher-wait-for-connect.md and git diff f129001b5416f9c4836eee1fec0a1ba83136eec0 9ed5def58b12ed63bfbcfccfe3bb37cf435103c6. Exactly four changed files: App.tsx, launcher-flow.ts, launcher-flow.test.mjs, launcher-browser-check.mjs. No Rust, token, CI, or package changes."
+    },
+    {
+      "name": "Install, typecheck, build",
+      "status": "pass",
+      "details": "In tauri/ui: npm ci && npx tsc --noEmit && npm run build. Installation reported zero vulnerabilities. Typecheck and build were repeated successfully after restoring the mutation. No lint script is declared in the launcher package."
+    },
+    {
+      "name": "Full tools tests",
+      "status": "pass",
+      "details": "node --test \"tools/**/*.test.mjs\": 28 passed, zero failed, before and after the temporary mutation."
+    },
+    {
+      "name": "Requested browser check",
+      "status": "pass",
+      "details": "Using the requested PLAYWRIGHT_MODULE and CHROMIUM_PATH values, node tools/launcher-browser-check.mjs printed four PASS lines both before mutation and after restoration. Saved SSH and direct records remained idle for 1500 ms, explicit clicks sent the expected IPC arguments once, and Enter on the focused saved Connect button connected once."
+    },
+    {
+      "name": "Startup call sites and removed names",
+      "status": "pass",
+      "details": "loadSaved only awaits getSavedServer, invokes onLoaded, and returns. App invokes doConnect only from saved Connect click and form submit. Searches found no autoConnect or isManual in launcher sources/tools. Additional browser probes with a saved direct record verified zero startup IPC calls for 1500 ms both without a query and with ?manual=1."
+    },
+    {
+      "name": "Focus dependencies and late lookup",
+      "status": "pass",
+      "details": "The saved-button effect depends only on saved, busy, and error, not field values. Ordinary field edits cannot retrigger it; a non-empty rejection error suppresses it, preserving token focus from the preceding error effect. Browser probes verified continued server-field typing retains focus and rejected connections select the token and allow replacement typing for both query variants. A deferred saved-server lookup released after typing server and token preserved both values, token focus, and zero connect calls because the userInteracted guard skips the late fill."
+    },
+    {
+      "name": "Temporary startup-connect mutation",
+      "status": "pass-with-observation",
+      "details": "Temporarily added a real connect call inside loadSaved after onLoaded for non-empty saved records. Ordinary unit command failed two tests with window is not defined; the same six unit tests passed with a successful mocked Tauri bridge despite two observed connect calls (F1). Rebuilt the mutant and ran the browser check: scenario 1 passed, scenarios 2 and 3 failed with 1 !== 0 at their no-startup-IPC assertions, and scenario 4 timed out waiting for the saved Connect button. Restored the exact source via reverse patch, verified git diff --exit-code, rebuilt, and reran all requested tests successfully."
+    },
+    {
+      "name": "Portable browser configuration and missing-module hint",
+      "status": "pass",
+      "details": "No /home/ paths remain in launcher-browser-check.mjs. PLAYWRIGHT_MODULE is converted via pathToFileURL; absent configuration uses import('playwright'). executablePath is supplied only when CHROMIUM_PATH is set. Subprocess assertions verified both the unavailable default package and an explicit nonexistent module path exit 2 and print a one-line hint naming PLAYWRIGHT_MODULE and the playwright package. The valid explicit module and Chromium paths were exercised by the browser suite."
+    },
+    {
+      "name": "Review scope and restoration",
+      "status": "pass",
+      "details": "The implementation worktree was clean before review and git diff --exit-code passed after restoring the temporary mutation. Only this verdict file is retained for the review commit."
+    }
+  ],
+  "unverified": [
+    "Native Windows/macOS Tauri launches and real OS-keychain/network behavior were not exercised; browser verification mocked the existing Tauri IPC boundary.",
+    "Successful fallback loading from an installed local playwright package and launching Playwright's default Chromium executable were not exercised; the fallback code was inspected and missing-package behavior was verified."
+  ]
+}
