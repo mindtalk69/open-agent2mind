@@ -1,6 +1,6 @@
 # agent2mind in VS Code on Windows, without Orca
 
-Type: `wayfinder:grilling` · Status: open · Assignee: — · Blocked by: —
+Type: `wayfinder:grilling` · Status: closed · Assignee: claude · Blocked by: —
 Map: [open-agent2mind](MAP.md)
 
 ## Operator direction (2026-12-22)
@@ -97,4 +97,22 @@ Decide:
    `AGENTS.md` are generated with the machine's real paths and commands instead of fixed `/srv/orca` paths
    and the `orca` account, the same way the lanes block is generated today.
 
-Still open: sandboxes on Windows.
+6. **Workers on Windows: in WSL for now.** The orchestrator, VS Code, the dispatcher and the gate run natively
+   on Windows; the dispatcher launches each worker inside WSL. This keeps the Linux launch recipes (agy's
+   `script` pty, closed stdin) and the Linux worker CLIs, and leaves OpenShell sandbox mode possible later,
+   since WSL is Linux ([ticket 06](06-sandbox-execution-model.md)). Native Windows workers (Job Objects,
+   ConPTY) are deferred, not dropped. Points the implementation must settle and test:
+   - **Worktree location:** inside the WSL filesystem (fast for the worker, reached from Windows as
+     `\\wsl.localhost\<distro>\...`) or on the Windows drive (`/mnt/c/...`, slow for the worker). Gate,
+     diff and merge must work on the chosen side.
+   - **Timeout:** killing `wsl.exe` does not reliably kill the Linux process tree, so the timeout runs inside
+     WSL (`timeout` around the agent command), and the dispatcher checks the tree is gone.
+   - **Credentials and env:** provider keys reach the worker in WSL (`WSLENV` or the Linux profile), never
+     written into the worktree.
+   - **Distro:** which WSL distro, and who installs the worker CLIs in it.
+
+## Resolution (2026-12-22)
+
+agent2mind runs in VS Code on Windows without Orca through a Rust drop-in `agent-dispatch` (with the gate)
+that runs natively on Windows and launches workers in WSL; per-user state folder for briefs, gate log and key;
+current user as the account; generated instruction files. Pass bar: the clean-Windows test above.
