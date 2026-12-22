@@ -69,7 +69,7 @@ fn offline_failures_order_and_extra() {
 fn route_overrides() {
     let code = vec!["src/main.rs".to_owned()];
     let routing = route(&code, false, false);
-    assert!(routing.access == false && routing.tests == false && !routing.docs_only);
+    assert!(!routing.access && !routing.tests && !routing.docs_only);
     let routing = route(&code, false, true);
     assert!(routing.access && routing.tests && !routing.docs_only);
     let tests = vec!["tests/x_test.rs".to_owned()];
