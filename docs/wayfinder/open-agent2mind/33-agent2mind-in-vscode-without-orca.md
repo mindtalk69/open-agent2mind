@@ -64,3 +64,25 @@ Decide:
 
 - "Orchestrator sandbox reach" (`agent-dispatch` worktrees and `/srv/orca/briefs`) is part of the local
   layout question above.
+
+## Decisions (operator, 2026-12-22)
+
+1. **Dispatcher and gate: Rust, as a drop-in replacement first.** A Rust crate plus an `agent-dispatch`
+   binary with the same CLI (`init`, `run`, `list`, `log`, `clean`, `--base`, `--timeout`, `--bg`,
+   `--no-setup`), the same `list` output and the same state files, so Hermes in Node needs no change (one
+   owner per state file, [ticket 07](07-backend-porting-strategy.md)). The JEV diff gate (`gate-push`) moves
+   into the same crate.
+   - Per-agent launch quirks (stdin closed, agy's pty via `script`, goose's endpoint trim, flags and env now
+     in `provider-adapters.mjs` and the `dispatch-patch.mjs` script rewrite) become one recipe table read from
+     data. Every lane is re-probed once on the new dispatcher.
+   - Order: (a) Linux on mlk-server, one lane at a time beside the bash script, `list` output must match;
+     (b) Windows: Job Objects for kill-tree on timeout, ConPTY for agy, Windows paths and quoting, then the
+     clean-machine pass bar; (c) the Core calls the crate as a library, and OpenShell sandbox mode plugs in
+     per lane as [ticket 06](06-sandbox-execution-model.md) planned.
+   - This brings forward ticket 06's "the Rust Core takes dispatch over later" without waiting for the Core.
+     It also owns the local layout question below (the binary decides where briefs, worktrees, the gate log
+     and the key live).
+2. **Windows support level: native** (operator: "Windows directly"). No WSL requirement for the
+   orchestrator loop. Which worker CLIs exist on Windows is still to be checked per agent.
+
+Still open: local layout, account defaults, instruction files, sandboxes on Windows.
