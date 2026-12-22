@@ -1,13 +1,14 @@
 # Task: Launcher first screen with the live fleet background
 
-<!-- plan: launcher-home r2 (draft, not authorized, not dispatched). Required capability: ui.
-     Depends on: launcher-home r1 (agent/agy/launcher-home) reviewed and merged to main.
-     Reviewer: separate review-lane session. -->
+<!-- plan: launcher-home r3 (authorized by the operator 2026-12-22). Required capability: ui.
+     r1 and wait-for-connect are merged into main. Reviewer: separate review-lane session. -->
+
+Files: tauri/ui/src/fleet/fleetField.js, tauri/ui/src/fleet/fleetField.d.ts, tauri/ui/src/fleet/FleetCanvas.tsx, tauri/ui/src/App.tsx, tauri/ui/src/index.css, tauri/ui/src/components/route.tsx, tauri/ui/tsconfig.json, tools/fleet-field.test.mjs
 
 ## Goal
 Change the launcher's left side from the connection-route diagram to a product first screen: a live
 fleet visual over a flowing background, with the headline "Run your coding agents as one team." The
-connect panel and all connection behaviour from r1 stay exactly as they are. The fleet visual is a
+connect panel and all current connection behaviour stay exactly as they are. The fleet visual is a
 plain JavaScript ES module, so the build-free product website (`tasks/agent-product-site.md`) can
 import the same file.
 
@@ -16,7 +17,7 @@ import the same file.
   and `prototypes/10-product/fleet-field.js`. Serve the repo root
   (`python -m http.server 8765 --bind 127.0.0.1`), open `/prototypes/09-launcher-home/` and use the
   switcher at the bottom to see idle, connecting, error and connected.
-- Builds on the r1 launcher in `tauri/ui/src/` (Vite + React + shadcn). Read its `App.tsx` first.
+- Builds on the current launcher in `tauri/ui/src/` (Vite + React + shadcn). Read its `App.tsx` first.
 - Design tokens: `tauri/ui/tokens.css`, unchanged and not moved. The visual reads its colours from
   the tokens at run time: `--orchestrator` (task sent), `--selection` (result returned), `--success`
   (change accepted), `--error`, `--edge-result` (spokes), `--glow-hermes`, `--glow-jev`, `--surface`,
@@ -66,16 +67,19 @@ import the same file.
 - [ ] Unmounting the wrapper calls `destroy()`; no loop, listener or observer survives (cover this
       with a unit test).
 - [ ] On macOS, where the title bar overlays the page (`tauri.macos.conf.json`), the brand and
-      canvas content stay clear of the window buttons. Keep r1's macOS top inset
+      canvas content stay clear of the window buttons. Keep the current macOS top inset
       (`window.__OA2M__.platform === "macos"`).
 - [ ] No hex colours outside `tokens.css`.
-- [ ] r1 acceptance still holds (auto-connect, `?manual=1`, Direct and SSH, Forget, error text).
+- [ ] Connection behaviour is unchanged: the saved form fills in and waits for Connect (no auto-connect);
+      Direct and SSH, Forget and error text work as before.
 
 ## How to verify
 ```bash
-cd tauri/ui && npm ci && npm run build && npx tsc --noEmit && npm test
-cd ../.. && node tools/check-tokens.mjs && node --test tools/check-tokens.test.mjs
-cargo test --manifest-path tauri/Cargo.toml
+(cd tauri/ui && npm ci && npm run build && npx tsc --noEmit)
+node tools/check-tokens.mjs
+node --test tools/*.test.mjs
+# if Playwright and Chromium are available on this host:
+node tools/launcher-browser-check.mjs
 ```
 
 ## Constraints
@@ -85,4 +89,4 @@ cargo test --manifest-path tauri/Cargo.toml
 - If something is ambiguous, choose the simplest option and explain it in a short note at the end
   of your output.
 
-<!-- Orchestrator only: agent=<ui lane, Hermes picks> branch=agent/<agent>/launcher-fleet base=main (after r1 merge) -->
+<!-- Orchestrator only: ui lane, Hermes picks; base=main -->
