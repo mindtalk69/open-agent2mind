@@ -2,10 +2,11 @@
 
 use std::time::Duration;
 
-/// Ask the JEV endpoint. Any transport failure, timeout, or non-2xx status
-/// maps to `api_error` (like `curl --fail-with-body`); an unparsable body
-/// maps to `bad_response`. The reason never contains the key.
-pub fn ask(url: &str, key: &str, payload: &serde_json::Value) -> Result<serde_json::Value, String> {
+/// Ask the JEV endpoint and return the raw response body. Any transport
+/// failure, timeout, or non-2xx status maps to `api_error` (like
+/// `curl --fail-with-body`); the caller parses the body and maps an
+/// unparsable body to `bad_response`. The reason never contains the key.
+pub fn ask(url: &str, key: &str, payload: &serde_json::Value) -> Result<String, String> {
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(60))
         .build()
@@ -19,5 +20,5 @@ pub fn ask(url: &str, key: &str, payload: &serde_json::Value) -> Result<serde_js
     if !response.status().is_success() {
         return Err("api_error".to_owned());
     }
-    response.json().map_err(|_| "bad_response".to_owned())
+    response.text().map_err(|_| "api_error".to_owned())
 }

@@ -84,7 +84,7 @@ fn route_overrides() {
 
 // ---------- helpers: temp git repos ----------
 
-fn git(repo: &Path, args: &[&str]) {
+fn git_output(repo: &Path, args: &[&str]) -> Vec<u8> {
     let output = Command::new("git")
         .current_dir(repo)
         .args(args)
@@ -95,6 +95,11 @@ fn git(repo: &Path, args: &[&str]) {
         "git {args:?}: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+    output.stdout
+}
+
+fn git(repo: &Path, args: &[&str]) {
+    git_output(repo, args);
 }
 
 fn fresh_repo() -> (tempfile::TempDir, PathBuf) {
@@ -132,6 +137,7 @@ fn rev(repo: &Path, name: &str) -> String {
 struct Outcome {
     code: i32,
     stdout: String,
+    stderr: String,
 }
 
 fn run_gate(
@@ -171,7 +177,23 @@ fn run_gate(
     Outcome {
         code: output.status.code().unwrap(),
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
     }
+}
+
+/// Replace only the `ts` value on the result line with `<ts>`.
+fn mask_ts(line: &str) -> String {
+    let marker = ",\"ts\":\"";
+    let start = line
+        .rfind(marker)
+        .unwrap_or_else(|| panic!("no ts field in {line:?}"));
+    let rest = &line[start + marker.len()..];
+    let end = rest
+        .find('"')
+        .unwrap_or_else(|| panic!("unterminated ts field in {line:?}"));
+    let ts = &rest[..end];
+    assert_eq!(ts.len(), 20, "unexpected timestamp {ts:?}");
+    format!("{},\"ts\":\"<ts>\"{}", &line[..start], &rest[end..])
 }
 
 // ---------- helpers: mock JEV ----------
@@ -882,4 +904,127 @@ fn default_paths_use_state_dir() {
     assert_eq!(auth, "authorization: Bearer state-key");
     let log = fs::read_to_string(state.path().join("jev/gate.jsonl")).unwrap();
     assert_eq!(log, outcome.stdout);
+}
+
+// ---------- review findings T4-R1 / T4-R2 ----------
+
+#[test]
+fn exact_question_result_preserves_answer_and_usage_order() {
+    let (_dir, repo) = fresh_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    write(&repo, "src/main.rs", "fn main() {}\n");
+    commit(&repo, "base");
+    let base = rev(&repo, "HEAD");
+    write(&repo, "src/main.rs", "fn main() { 1; }\n");
+    commit(&repo, "head");
+    let head = rev(&repo, "HEAD");
+    let brief = brief_file(scratch.path(), "Files: src/main.rs\n");
+    let (url, _rx, _hits) = start_mock(
+        200,
+        "{\"answers\":{\"tests\":{\"noul\":1},\"access\":{\"noul\":0.5}},\"usage\":{\"z\":1,\"a\":2,\"nested\":{\"y\":true,\"x\":[\"s\",1]}}}",
+    );
+    let outcome = run_gate(
+        &repo,
+        &brief,
+        &base,
+        &head,
+        &["--all"],
+        &[("JEV_URL", &url), ("TYPESAFE_API_KEY", "key")],
+    );
+    assert_eq!(outcome.code, 1, "stdout: {}", outcome.stdout);
+    let repo_name = repo.file_name().unwrap().to_str().unwrap();
+    let expected = format!(
+        "{{\"verdict\":\"escalate\",\"failed\":\"access\",\"asked\":\"access,tests\",\"mode\":\"questions\",\"criteria\":{{\"tests\":1,\"access\":0.5}},\"repo\":\"{repo_name}\",\"base\":\"{base}\",\"head\":\"{head}\",\"usage\":{{\"z\":1,\"a\":2,\"nested\":{{\"y\":true,\"x\":[\"s\",1]}}}},\"ts\":\"2000-01-01T00:00:00Z\"}}\n"
+    );
+    assert_eq!(mask_ts(&outcome.stdout), mask_ts(&expected));
+}
+
+#[test]
+fn refused_connection_is_api_error() {
+    let (_dir, _scratch, repo, brief, base, head) = threshold_repo();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    drop(listener);
+    let url = format!("http://{addr}/v1/systemone");
+    let outcome = run_gate(
+        &repo,
+        &brief,
+        &base,
+        &head,
+        &[],
+        &[
+            ("JEV_URL", &url),
+            ("TYPESAFE_API_KEY", "secret-refused-connection-key"),
+        ],
+    );
+    assert_eq!(outcome.code, 2);
+    assert_eq!(
+        outcome.stdout,
+        "{\"verdict\":\"error\",\"reason\":\"api_error\"}\n"
+    );
+}
+
+#[test]
+fn http_500_does_not_leak_the_key() {
+    let (_dir, _scratch, repo, brief, base, head) = threshold_repo();
+    let logdir = tempfile::tempdir().unwrap();
+    let log = logdir.path().join("gate.jsonl");
+    let secret = "sk-secret-http-500-key-do-not-leak";
+    let (url, _rx, _hits) = start_mock(500, "{\"error\":\"down\"}");
+    let outcome = run_gate(
+        &repo,
+        &brief,
+        &base,
+        &head,
+        &[],
+        &[
+            ("JEV_URL", &url),
+            ("TYPESAFE_API_KEY", secret),
+            ("JEV_LOG", log.to_str().unwrap()),
+        ],
+    );
+    assert_eq!(outcome.code, 2);
+    assert_eq!(
+        outcome.stdout,
+        "{\"verdict\":\"error\",\"reason\":\"api_error\"}\n"
+    );
+    assert!(!outcome.stdout.contains(secret));
+    assert!(!outcome.stderr.contains(secret));
+    let logged = fs::read_to_string(&log).unwrap_or_default();
+    assert!(!logged.contains(secret));
+}
+
+#[test]
+fn payload_diff_cap_cuts_on_utf8_boundary() {
+    let (_dir, repo) = fresh_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    write(&repo, "src/auth/x.ts", "export const x = 1;\n");
+    commit(&repo, "base");
+    let base = rev(&repo, "HEAD");
+    let mut head = String::new();
+    let mut straddles = false;
+    for padding in 0..4 {
+        write(
+            &repo,
+            "big.txt",
+            &format!("{}{}\n", "a".repeat(padding), "😀".repeat(20_000)),
+        );
+        write(&repo, "src/auth/x.ts", "export const x = 2;\n");
+        commit(&repo, &format!("head-{padding}"));
+        head = rev(&repo, "HEAD");
+        let diff = git_output(&repo, &["diff", "-U3", &base, &head]);
+        let diff = String::from_utf8(diff).unwrap();
+        if diff.len() > 60_000 && !diff.is_char_boundary(60_000) {
+            straddles = true;
+            break;
+        }
+    }
+    assert!(straddles, "could not place a UTF-8 char across the cap");
+    let brief = brief_file(scratch.path(), "Files: src/auth/x.ts, big.txt\n");
+    let outcome = run_gate(&repo, &brief, &base, &head, &["--payload"], &[]);
+    assert_eq!(outcome.code, 0, "stdout: {}", outcome.stdout);
+    let line: serde_json::Value = serde_json::from_str(outcome.stdout.trim()).unwrap();
+    let diff = line["payload"]["state"]["diff"].as_str().unwrap();
+    assert!(!diff.is_empty());
+    assert!(diff.len() <= 60_000, "diff is {} bytes", diff.len());
 }
