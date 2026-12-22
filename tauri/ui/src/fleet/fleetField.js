@@ -32,6 +32,7 @@ export function createFleetField(canvas, options = {}) {
   const workers = options.workers?.length ? [...options.workers] : [...DEFAULT_WORKERS];
   const reviewers = new Set(options.reviewers?.length ? options.reviewers : DEFAULT_REVIEWERS);
   const anchor = options.anchor || (() => [0.5, 0.43]);
+  const boundsOption = typeof options.bounds === "function" ? options.bounds : null;
   const motionQuery = windowRef.matchMedia("(prefers-reduced-motion: reduce)");
   const trail = documentRef.createElement("canvas");
   const trailContext = trail.getContext("2d");
@@ -92,6 +93,32 @@ export function createFleetField(canvas, options = {}) {
     }));
   }
 
+  // The reserved area the fleet must stay inside, in CSS pixels relative
+  // to the host's top-left. Without a `bounds` option the whole host is
+  // used, exactly as before.
+  function readArea() {
+    const full = { x: 0, y: 0, width, height, restricted: false };
+    if (!boundsOption) return full;
+    let area;
+    try {
+      area = boundsOption(width, height);
+    } catch {
+      return full;
+    }
+    if (!area) return full;
+    const x = Number(area.x);
+    const y = Number(area.y);
+    const areaWidth = Number(area.width);
+    const areaHeight = Number(area.height);
+    if (![x, y, areaWidth, areaHeight].every(Number.isFinite)) return full;
+    const clampedX = Math.min(Math.max(0, x), width);
+    const clampedY = Math.min(Math.max(0, y), height);
+    const clampedWidth = Math.max(1, Math.min(areaWidth, width - clampedX));
+    const clampedHeight = Math.max(1, Math.min(areaHeight, height - clampedY));
+    if (clampedWidth < 64 || clampedHeight < 64) return full;
+    return { x: clampedX, y: clampedY, width: clampedWidth, height: clampedHeight, restricted: true };
+  }
+
   function resize() {
     ratio = Math.min(windowRef.devicePixelRatio || 1, 2);
     width = Math.max(1, host.clientWidth || canvas.clientWidth || 1);
@@ -103,9 +130,19 @@ export function createFleetField(canvas, options = {}) {
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     trailContext.setTransform(ratio, 0, 0, ratio, 0, 0);
     const [anchorX, anchorY] = anchor(width, height);
-    centerX = width * anchorX;
-    centerY = height * anchorY;
-    radius = Math.max(84, Math.min(width * 0.4, height * 0.34, 300));
+    const area = readArea();
+    centerX = area.x + area.width * anchorX;
+    centerY = area.y + area.height * anchorY;
+    if (area.restricted) {
+      // Keep every node and label inside the reserved area: the ring is
+      // squashed vertically (0.76), labels sit ~21px below their node, and
+      // centered labels extend ~32px sideways.
+      const halfWidth = Math.min(centerX - area.x, area.x + area.width - centerX);
+      const halfHeight = Math.min(centerY - area.y, area.y + area.height - centerY);
+      radius = Math.max(1, Math.min(width * 0.4, halfWidth - 32, (halfHeight - 28) / 0.76, 300));
+    } else {
+      radius = Math.max(84, Math.min(width * 0.4, height * 0.34, 300));
+    }
     packets = [];
     seedParticles();
     clearTrails();
@@ -372,6 +409,10 @@ export function createFleetField(canvas, options = {}) {
       spawnClock = 0;
       clearTrails();
       if (motionQuery.matches && !documentRef.hidden) drawStill();
+    },
+    refresh() {
+      if (destroyed) return;
+      handleResize();
     },
     destroy() {
       if (destroyed) return;

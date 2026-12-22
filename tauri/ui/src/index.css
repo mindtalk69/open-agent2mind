@@ -133,7 +133,7 @@ body {
   content: "";
   position: absolute;
   z-index: -1;
-  inset: -64px -80px -48px;
+  inset: -32px -48px -24px;
   background: radial-gradient(closest-side, var(--map-bg) 42%, transparent);
   pointer-events: none;
 }

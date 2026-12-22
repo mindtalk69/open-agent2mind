@@ -266,6 +266,109 @@ async function scenario4(browser, base) {
   }
 }
 
+// 5. Fleet geometry (B1): at every supported size, with reduced motion and
+// with the macOS inset, no agent node or label may overlap the brand, the
+// headline or the line under it. Label positions are recorded by wrapping
+// CanvasRenderingContext2D.prototype.fillText; the canvas draws in CSS
+// pixels from the section's top-left, so page positions are the canvas rect
+// origin plus the recorded point. Labels use textAlign center with
+// textBaseline top, and each worker node sits 9px above its label.
+const WORKER_NAMES = [
+  'codex', 'agy', 'pi', 'opencode', 'codebuddy', 'kilocode', 'muse',
+  'goose', 'kimi', 'qwen', 'cline', 'copilot', 'aider', 'dsh', 'omp',
+];
+
+const GEOMETRY_CASES = [
+  { width: 1100, height: 720, platform: null },
+  { width: 1000, height: 640, platform: null },
+  { width: 900, height: 600, platform: null },
+  { width: 860, height: 600, platform: null },
+  { width: 640, height: 600, platform: null },
+  { width: 400, height: 720, platform: null },
+  { width: 1100, height: 720, platform: 'macos' },
+  { width: 900, height: 600, platform: 'macos' },
+];
+
+function geometryInitScript() {
+  return `
+window.__LABELS__ = [];
+(function () {
+  const proto = window.CanvasRenderingContext2D && window.CanvasRenderingContext2D.prototype;
+  if (!proto || proto.__fleetWrapped) return;
+  proto.__fleetWrapped = true;
+  const orig = proto.fillText;
+  proto.fillText = function (text, x, y) {
+    try {
+      let width = 0;
+      try { width = this.measureText(text).width; } catch {}
+      window.__LABELS__.push({ text: String(text), x, y, width });
+    } catch {}
+    return orig.apply(this, arguments);
+  };
+})();`;
+}
+
+function rectsOverlap(a, b) {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+async function scenarioGeometry(browser, base) {
+  for (const size of GEOMETRY_CASES) {
+    const label = `${size.width}x${size.height}${size.platform ? ` (${size.platform})` : ''}`;
+    const context = await browser.newContext({
+      viewport: { width: size.width, height: size.height },
+      reducedMotion: 'reduce',
+    });
+    const page = await context.newPage();
+    try {
+      const init = mockIpc(null, { mode: 'pending' })
+        + (size.platform ? `\nwindow.__OA2M__ = { platform: ${JSON.stringify(size.platform)} };` : '')
+        + `\n${geometryInitScript()}`;
+      await page.addInitScript({ content: init });
+      await page.goto(`${base}/index.html?manual=1`);
+      await page.waitForSelector('canvas.fleet-canvas', undefined, { timeout: 10000 });
+      await page.waitForTimeout(800);
+      const state = await page.evaluate(() => {
+        const rect = (el) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.x, y: r.y, w: r.width, h: r.height };
+        };
+        return {
+          labels: window.__LABELS__,
+          canvas: rect(document.querySelector('canvas.fleet-canvas')),
+          brand: rect(document.querySelector('.launcher-brand')),
+          pitch: rect(document.querySelector('.launcher-pitch')),
+        };
+      });
+      assert.ok(state.labels.length > 0, `${label}: expected fleet labels to be drawn`);
+      for (const name of WORKER_NAMES) {
+        assert.ok(
+          state.labels.some((entry) => entry.text === name),
+          `${label}: expected the ${name} label to be drawn`,
+        );
+      }
+      for (const entry of state.labels) {
+        const pageX = state.canvas.x + entry.x;
+        const pageY = state.canvas.y + entry.y;
+        const half = Math.max(32, (entry.width || 0) / 2);
+        const textBox = { x: pageX - half, y: pageY, w: half * 2, h: 14 };
+        assert.ok(!rectsOverlap(textBox, state.pitch), `${label}: "${entry.text}" overlaps the headline`);
+        assert.ok(!rectsOverlap(textBox, state.brand), `${label}: "${entry.text}" overlaps the brand`);
+        if (WORKER_NAMES.includes(entry.text)) {
+          const nodeBox = { x: pageX - 6, y: pageY - 9 - 6, w: 12, h: 12 };
+          assert.ok(!rectsOverlap(nodeBox, state.pitch), `${label}: "${entry.text}" node overlaps the headline`);
+          assert.ok(!rectsOverlap(nodeBox, state.brand), `${label}: "${entry.text}" node overlaps the brand`);
+        }
+      }
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(overflow <= 1, `${label}: page overflows horizontally by ${overflow}px`);
+    } finally {
+      await page.close();
+      await context.close();
+    }
+  }
+}
+
 const { chromium } = playwright;
 const server = await serveDist();
 const address = server.address();
@@ -281,6 +384,7 @@ try {
     ['scenario 2 (saved SSH waits, clicking Connect sends the tunnel record once)', scenario2],
     ['scenario 3 (saved direct waits, clicking Connect sends the saved server once)', scenario3],
     ['scenario 4 (saved view focuses Connect, Enter connects once)', scenario4],
+    ['scenario 5 (fleet nodes and labels clear the brand and headline)', scenarioGeometry],
   ];
   for (const [name, run] of scenarios) {
     try {

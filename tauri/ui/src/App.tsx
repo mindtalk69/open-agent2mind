@@ -221,7 +221,7 @@ export default function App() {
 
   return (
     <div className="launcher">
-      <section className="launcher-route" aria-label="Connection route">
+      <section className="launcher-route" aria-label="Fleet overview">
         <FleetCanvas mode={fleetMode} />
         <div className="launcher-brand">
           <span className="launcher-mark" aria-hidden="true">
