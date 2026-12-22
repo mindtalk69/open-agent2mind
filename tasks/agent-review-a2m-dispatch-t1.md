@@ -37,3 +37,7 @@ Add `--offline` if there is no network. Pin the review to head d0a4c468966bd4c3a
 
 ## Constraints
 No edits except the verdict file; no push, merge, rebase or branch switch.
+
+## Time limit
+You have 15 minutes. Run only the three checks under "How to verify"; do not run `cargo test --workspace`.
+Write and commit-ready the verdict file as soon as those checks and your reading are done, before any deeper digging.
