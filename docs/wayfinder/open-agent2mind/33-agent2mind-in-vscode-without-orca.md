@@ -85,4 +85,16 @@ Decide:
 2. **Windows support level: native** (operator: "Windows directly"). No WSL requirement for the
    orchestrator loop. Which worker CLIs exist on Windows is still to be checked per agent.
 
-Still open: local layout, account defaults, instruction files, sandboxes on Windows.
+3. **Local layout: under the agent2mind state folder.** Briefs, the gate log and the JEV key live in the
+   per-user state folder (`AGENT2MIND_STATE`, default from `src/paths.mjs` `STATE_DIR`), decided by the new
+   dispatcher. Worktrees keep the portable default `<repo>/../.worktrees/<repo>` (`AGENT_WT_ROOT`).
+   `/srv/orca/briefs`, `/etc/jev/api-key` and `/var/log/jev/gate.jsonl` stay only as server overrides.
+4. **Account defaults: the current user.** `AGENT2MIND_SERVICE_USER` defaults to whoever runs agent2mind, so a
+   normal Windows login is not flagged "limited"; mlk-server sets `orca` explicitly. The model catalog path
+   becomes configurable, defaulting to the state folder, with `~/.config/orca/agent-model-catalog.json` as the
+   server override.
+5. **Instruction files: built from agent2mind settings.** The dispatch and gate sections of `CLAUDE.md` and
+   `AGENTS.md` are generated with the machine's real paths and commands instead of fixed `/srv/orca` paths
+   and the `orca` account, the same way the lanes block is generated today.
+
+Still open: sandboxes on Windows.
