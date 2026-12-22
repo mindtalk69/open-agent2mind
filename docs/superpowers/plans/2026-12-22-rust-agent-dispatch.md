@@ -9,7 +9,7 @@
 
 **Tech Stack:** Rust 2024 (workspace `rust-version = "1.100"`), `chrono`, `fd-lock`, `reqwest` (blocking, rustls), `serde_json`, `thiserror`; `tempfile` for tests. External: `git`, `bash`, coreutils `timeout`, `script` (agy only), `wsl.exe` on Windows.
 
-**Spec:** [wayfinder ticket 33](../../wayfinder/open-agent2mind/33-agent2mind-in-vscode-without-orca.md) (decisions 1, 2, 3, 6). Behaviour reference: `/usr/local/bin/agent-dispatch` (242 lines) and `/usr/local/bin/gate-push` (122 lines) on mlk-server; copy both into `crates/a2m-dispatch/reference/` in Task 0 so workers can read them.
+**Spec:** [wayfinder ticket 33](../../wayfinder/open-agent2mind/33-agent2mind-in-vscode-without-orca.md) (decisions 1, 2, 3, 6). Behaviour reference: `/usr/local/bin/agent-dispatch` (242 lines) and `/usr/local/bin/gate-push` (122 lines) on mlk-server; copied into `crates/a2m-dispatch/reference/` (with the template in `templates/`) by the orchestrator together with the T0 brief, so workers can read them.
 
 ## Global Constraints
 
@@ -55,7 +55,7 @@ Each of T0–T5 has a review task (`review-<id>`, review lane, separate session)
 
 **Files:**
 - Modify: `Cargo.toml` (add `crates/a2m-dispatch` to `members`)
-- Create: `crates/a2m-dispatch/Cargo.toml`, `src/lib.rs`, `src/status.rs`, `src/layout.rs`, `src/env.rs`, `src/duration.rs`, `src/error.rs`, `src/bin/agent-dispatch.rs`, `src/bin/gate-push.rs`, `reference/agent-dispatch.sh`, `reference/gate-push.sh`, `templates/TEMPLATE.md`
+- Create: `crates/a2m-dispatch/Cargo.toml`, `src/lib.rs`, `src/status.rs`, `src/layout.rs`, `src/env.rs`, `src/duration.rs`, `src/error.rs`, `src/bin/agent-dispatch.rs`, `src/bin/gate-push.rs`, and one-line stub files for `recipes`, `launch`, `wsl`, `run`, `cli`, `gate/mod.rs` (later tasks fill them)
 - Test: `crates/a2m-dispatch/tests/types.rs`
 
 **Interfaces:**
@@ -80,7 +80,7 @@ Each of T0–T5 has a review task (`review-<id>`, review lane, separate session)
   - `state_dir_rule`: `AGENT2MIND_STATE` wins, else `<home>/.config/agent2mind`.
   - `now_is_shape`: matches `^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$`.
 - [ ] **Step 2:** `cargo test -p a2m-dispatch --test types` fails (types missing).
-- [ ] **Step 3:** Implement the types above. `Layout::discover` runs `git rev-parse --path-format=absolute --git-common-dir` in `cwd`; `main_root` is its parent. Copy the two bash scripts and `/usr/local/share/agent-dispatch/TEMPLATE.md` into `reference/` and `templates/` unchanged. Both bins print usage and exit 1 for now.
+- [ ] **Step 3:** Implement the types above. `Layout::discover` runs `git rev-parse --path-format=absolute --git-common-dir` in `cwd`; `main_root` is its parent. Both bins print usage and exit 1 for now.
 - [ ] **Step 4:** `cargo test -p a2m-dispatch` passes; `cargo clippy -p a2m-dispatch --all-targets -- -D warnings` clean.
 - [ ] **Step 5:** Commit `a2m-dispatch: crate skeleton, status, layout, duration`.
 
