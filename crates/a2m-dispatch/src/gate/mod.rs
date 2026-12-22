@@ -12,9 +12,10 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use serde::de::{self, MapAccess, SeqAccess, Visitor};
+use serde::de::{self, MapAccess, Visitor};
 use serde::ser::{SerializeMap, SerializeSeq};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::value::RawValue;
 
 use crate::env::Env;
 use crate::layout::state_dir;
@@ -22,16 +23,13 @@ use crate::layout::state_dir;
 const JEV_URL_DEFAULT: &str = "https://api.typesafe.ai/v1/systemone";
 const DIFF_CAP_BYTES: usize = 60000;
 
-/// A JSON value that preserves object entry order and the original integer
-/// versus floating-point number representation. `serde_json`'s own `Map`
-/// sorts keys and has no `preserve_order` feature here, while the reference
-/// gate copies answer and usage objects through `jq` in server order.
+/// A JSON value that preserves object entry order and the server's exact
+/// scalar tokens. `serde_json`'s own `Map` sorts keys and has no
+/// `preserve_order` feature here; scalars stay as `RawValue` so numbers such
+/// as `0.50` are rendered verbatim, as `jq` does in the reference gate.
 #[derive(Debug, Clone)]
 enum Ordered {
-    Null,
-    Bool(bool),
-    Number(serde_json::Number),
-    String(String),
+    Raw(Box<RawValue>),
     Array(Vec<Ordered>),
     Object(Vec<(String, Ordered)>),
 }
@@ -53,10 +51,7 @@ impl Serialize for Ordered {
         S: Serializer,
     {
         match self {
-            Ordered::Null => serializer.serialize_unit(),
-            Ordered::Bool(value) => serializer.serialize_bool(*value),
-            Ordered::Number(number) => number.serialize(serializer),
-            Ordered::String(value) => serializer.serialize_str(value),
+            Ordered::Raw(raw) => raw.serialize(serializer),
             Ordered::Array(items) => {
                 let mut seq = serializer.serialize_seq(Some(items.len()))?;
                 for item in items {
@@ -75,80 +70,54 @@ impl Serialize for Ordered {
     }
 }
 
-struct OrderedVisitor;
+struct OrderedObject(Vec<(String, Ordered)>);
 
-impl<'de> Visitor<'de> for OrderedVisitor {
-    type Value = Ordered;
-
-    fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
-        formatter.write_str("a JSON value")
-    }
-
-    fn visit_bool<E>(self, value: bool) -> Result<Self::Value, E> {
-        Ok(Ordered::Bool(value))
-    }
-
-    fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E> {
-        Ok(Ordered::Number(value.into()))
-    }
-
-    fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E> {
-        Ok(Ordered::Number(value.into()))
-    }
-
-    fn visit_f64<E>(self, value: f64) -> Result<Self::Value, E>
-    where
-        E: de::Error,
-    {
-        serde_json::Number::from_f64(value)
-            .map(Ordered::Number)
-            .ok_or_else(|| E::custom("non-finite number"))
-    }
-
-    fn visit_str<E>(self, value: &str) -> Result<Self::Value, E> {
-        Ok(Ordered::String(value.to_owned()))
-    }
-
-    fn visit_string<E>(self, value: String) -> Result<Self::Value, E> {
-        Ok(Ordered::String(value))
-    }
-
-    fn visit_none<E>(self) -> Result<Self::Value, E> {
-        Ok(Ordered::Null)
-    }
-
-    fn visit_unit<E>(self) -> Result<Self::Value, E> {
-        Ok(Ordered::Null)
-    }
-
-    fn visit_some<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+impl<'de> Deserialize<'de> for OrderedObject {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,
     {
-        Ordered::deserialize(deserializer)
-    }
+        struct OrderedObjectVisitor;
 
-    fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
-    where
-        A: SeqAccess<'de>,
-    {
-        let mut items = Vec::new();
-        while let Some(item) = seq.next_element::<Ordered>()? {
-            items.push(item);
-        }
-        Ok(Ordered::Array(items))
-    }
+        impl<'de> Visitor<'de> for OrderedObjectVisitor {
+            type Value = OrderedObject;
 
-    fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
-    where
-        A: MapAccess<'de>,
-    {
-        let mut entries = Vec::new();
-        while let Some(key) = map.next_key::<String>()? {
-            let value = map.next_value::<Ordered>()?;
-            entries.push((key, value));
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("a JSON object")
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: MapAccess<'de>,
+            {
+                let mut entries = Vec::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    let value = map.next_value::<Box<RawValue>>()?;
+                    entries.push((key, parse_ordered(&value).map_err(de::Error::custom)?));
+                }
+                Ok(OrderedObject(entries))
+            }
         }
-        Ok(Ordered::Object(entries))
+
+        deserializer.deserialize_map(OrderedObjectVisitor)
+    }
+}
+
+fn parse_ordered(raw: &RawValue) -> Result<Ordered, serde_json::Error> {
+    let text = raw.get();
+    match text.as_bytes().first() {
+        Some(b'{') => Ok(Ordered::Object(
+            serde_json::from_str::<OrderedObject>(text)?.0,
+        )),
+        Some(b'[') => {
+            let items: Vec<Box<RawValue>> = serde_json::from_str(text)?;
+            let items = items
+                .iter()
+                .map(|item| parse_ordered(item))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(Ordered::Array(items))
+        }
+        _ => Ok(Ordered::Raw(raw.to_owned())),
     }
 }
 
@@ -157,7 +126,8 @@ impl<'de> Deserialize<'de> for Ordered {
     where
         D: Deserializer<'de>,
     {
-        deserializer.deserialize_any(OrderedVisitor)
+        let raw = Box::<RawValue>::deserialize(deserializer)?;
+        parse_ordered(&raw).map_err(de::Error::custom)
     }
 }
 
@@ -517,7 +487,7 @@ pub fn main(argv: Vec<String>) -> i32 {
     if answers.is_empty() {
         return error("bad_response");
     }
-    let mut nouls: Vec<(&str, &serde_json::Number, f64)> = Vec::with_capacity(answers.len());
+    let mut nouls: Vec<(&str, &RawValue, f64)> = Vec::with_capacity(answers.len());
     for (name, answer) in answers {
         let noul = match answer {
             Ordered::Object(fields) => fields
@@ -525,13 +495,18 @@ pub fn main(argv: Vec<String>) -> i32 {
                 .find_map(|(key, value)| (key == "noul").then_some(value)),
             _ => None,
         };
-        let Some(Ordered::Number(number)) = noul else {
+        let Some(Ordered::Raw(raw)) = noul else {
             return error("bad_response");
         };
-        let Some(value) = number.as_f64() else {
+        let Some(value) = raw
+            .get()
+            .parse::<f64>()
+            .ok()
+            .filter(|value| value.is_finite())
+        else {
             return error("bad_response");
         };
-        nouls.push((name.as_str(), number, value));
+        nouls.push((name.as_str(), raw.as_ref(), value));
     }
     let accept = nouls.iter().all(|(_, _, noul)| *noul >= threshold);
     let failed_names: Vec<&str> = nouls
@@ -541,7 +516,7 @@ pub fn main(argv: Vec<String>) -> i32 {
         .collect();
     let criteria_entries: Vec<(String, Ordered)> = nouls
         .iter()
-        .map(|(name, number, _)| ((*name).to_owned(), Ordered::Number((*number).clone())))
+        .map(|(name, raw, _)| ((*name).to_owned(), Ordered::Raw((*raw).to_owned())))
         .collect();
     let criteria = serde_json::to_string(&Ordered::Object(criteria_entries))
         .unwrap_or_else(|_| "{}".to_owned());

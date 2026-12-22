@@ -921,7 +921,7 @@ fn exact_question_result_preserves_answer_and_usage_order() {
     let brief = brief_file(scratch.path(), "Files: src/main.rs\n");
     let (url, _rx, _hits) = start_mock(
         200,
-        "{\"answers\":{\"tests\":{\"noul\":1},\"access\":{\"noul\":0.5}},\"usage\":{\"z\":1,\"a\":2,\"nested\":{\"y\":true,\"x\":[\"s\",1]}}}",
+        "{\n  \"answers\": {\n    \"tests\": { \"noul\": 1 },\n    \"access\": { \"noul\": 0.50 }\n  },\n  \"usage\": {\n    \"z\": 1,\n    \"a\": 2,\n    \"nested\": { \"y\": true, \"x\": [ \"s\", 0.50 ] }\n  }\n}",
     );
     let outcome = run_gate(
         &repo,
@@ -934,9 +934,10 @@ fn exact_question_result_preserves_answer_and_usage_order() {
     assert_eq!(outcome.code, 1, "stdout: {}", outcome.stdout);
     let repo_name = repo.file_name().unwrap().to_str().unwrap();
     let expected = format!(
-        "{{\"verdict\":\"escalate\",\"failed\":\"access\",\"asked\":\"access,tests\",\"mode\":\"questions\",\"criteria\":{{\"tests\":1,\"access\":0.5}},\"repo\":\"{repo_name}\",\"base\":\"{base}\",\"head\":\"{head}\",\"usage\":{{\"z\":1,\"a\":2,\"nested\":{{\"y\":true,\"x\":[\"s\",1]}}}},\"ts\":\"2000-01-01T00:00:00Z\"}}\n"
+        "{{\"verdict\":\"escalate\",\"failed\":\"access\",\"asked\":\"access,tests\",\"mode\":\"questions\",\"criteria\":{{\"tests\":1,\"access\":0.50}},\"repo\":\"{repo_name}\",\"base\":\"{base}\",\"head\":\"{head}\",\"usage\":{{\"z\":1,\"a\":2,\"nested\":{{\"y\":true,\"x\":[\"s\",0.50]}}}},\"ts\":\"2000-01-01T00:00:00Z\"}}\n"
     );
     assert_eq!(mask_ts(&outcome.stdout), mask_ts(&expected));
+    assert!(!outcome.stdout.trim_end().chars().any(char::is_whitespace));
 }
 
 #[test]
