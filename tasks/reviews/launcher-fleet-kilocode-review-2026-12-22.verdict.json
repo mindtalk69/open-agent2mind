@@ -1,0 +1,74 @@
+{
+  "verdict": "reject",
+  "blocking": [
+    {
+      "id": "B1",
+      "file": "tauri/ui/src/fleet/FleetCanvas.tsx",
+      "line": 12,
+      "related": ["tauri/ui/src/fleet/fleetField.js:108-117", "tauri/ui/src/index.css:124-147"],
+      "summary": "The fleet occupies the headline's space and its lower agents are obscured at supported window sizes.",
+      "details": "In Chromium with reduced motion at 1100x720, the headline rectangle is x=64..331.20, y=439..607, while the qwen label is x=198.27..224.76, y=442.02..453.02. Screenshots confirm the text/shade obscures qwen and lower fleet content. The same overlap occurs at 1000x640, 900x600, 640x600 and 400x720; at 900x600 the headline also obscures cline and much of the lower ring. At 860x600 qwen itself clears the headline, so the breakpoint alone is not a sufficient fix. With the macOS 40px inset at 1100x720, headline y=479..647 and qwen y=482.02..493.02 still overlap. The fixed 0.43 anchor and radius derived from the entire panel do not reserve space for the pitch.",
+      "requested_change": "Lay out the fleet within the space between the brand and the pitch, or calculate its anchor/radius from those reserved bounds. Keep all agent nodes and labels clear of the headline and shade in both desktop and stacked layouts, including reduced motion and macOS. Add a browser geometry regression check for the listed sizes. Do not change connection behavior."
+    }
+  ],
+  "nonblocking": [
+    {
+      "id": "N1",
+      "file": "tools/fleet-field.test.mjs",
+      "line": 94,
+      "summary": "The cleanup test covers the factory, not the React wrapper's required unmount contract.",
+      "details": "Both tests construct createFleetField directly. Removing the cleanup return from FleetCanvas's mounting effect would leave these tests passing, despite the brief requiring unit coverage of wrapper unmount cleanup. The current wrapper does call destroy() correctly by inspection, and factory cleanup passed unit and browser probes.",
+      "requested_change": "Add a wrapper mount/unmount regression test that observes destroy(), including remount/StrictMode behavior if feasible without a new dependency."
+    },
+    {
+      "id": "N2",
+      "file": "tauri/ui/src/App.tsx",
+      "line": 224,
+      "summary": "The left section still announces Connection route after the route diagram has been removed.",
+      "requested_change": "Use a product/fleet-oriented section label or remove the obsolete route label; retain the descriptive canvas aria-label."
+    }
+  ],
+  "checks": [
+    {
+      "name": "Brief, prototypes and exact diff",
+      "status": "pass",
+      "details": "Read tasks/agent-launcher-fleet.md first, then prototypes/09-launcher-home/index.html and prototypes/10-product/fleet-field.js. Reviewed git diff main...HEAD with main=1987dbdc60732da7be5603e601af805f8d910229 and HEAD=2d5ea5b7c7906f0ee52ba8b3267c7a19122741fd. Production changes stay within the brief's file allowlist; the added review brief is administrative. No dependency, Rust, token or connect-panel changes. The module is import-free JavaScript with the requested API, fifteen workers and two reviewers; route components/styles are removed. Flow uses a separately faded canvas, inward pull for connecting/ok, a red/slower error scene, and reviewer-mediated packets."
+    },
+    {
+      "name": "Required verification",
+      "status": "pass",
+      "details": "tauri/ui: npm ci && npm run build && npx tsc --noEmit completed successfully; npm reported zero vulnerabilities. node tools/check-tokens.mjs passed with the committed token hash unchanged. node --test tools/*.test.mjs: 30 passed, zero failed/skipped. No launcher lint script is declared. git diff --check passed."
+    },
+    {
+      "name": "Connection behavior",
+      "status": "pass",
+      "details": "App.tsx connection effects, callbacks, Tauri command arguments, saved-form loading, Forget and connect panel are unchanged in the diff. There is no startup connect path. Ran node tools/launcher-browser-check.mjs with PLAYWRIGHT_MODULE=/home/orca/.nvm/versions/node/v22.23.3/lib/node_modules/@playwright/cli/node_modules/playwright/index.mjs and CHROMIUM_PATH=/home/orca/.cache/ms-playwright/chromium-1260/chrome-linux64/chrome: all four scenarios passed. Saved Direct and SSH wait 1500ms with zero connect IPC calls; clicking Connect sends the expected request once; Enter connects once; rejected manual submission focuses/selects the enabled token field."
+    },
+    {
+      "name": "Real-browser layout and macOS inset",
+      "status": "fail",
+      "details": "Instrumented CanvasRenderingContext2D.fillText in the built launcher, compared qwen's drawn bounds with DOM headline bounds, and inspected screenshots. Tested 1100x720, 1000x640, 900x600, 860x600, 640x600 and 400x720, plus macOS platform mocks at 1100x720 and 900x600. B1 reproduces at every listed size except 860x600. No horizontal page overflow at these sizes. macOS brand top is 96px versus 56px on Linux, preserving the existing 40px inset; canvas top shifts by 40px too. Temporary screenshots are outside the repository under /tmp/kilo/fleet-*.png."
+    },
+    {
+      "name": "Reduced motion and mode rendering",
+      "status": "pass",
+      "details": "Imported the production ES module in a standalone Chromium canvas probe. With reduced motion, zero RAFs were scheduled and the canvas bitmap stayed identical across a 200ms wait. setMode(idle/connecting/error/ok) scheduled no RAFs. Orchestrator stroke matched the runtime orchestrator token for idle/connecting, error token for error, and success token for ok. Inspected error/ok screenshots. Switching to no-preference resumed exactly one RAF loop. Connected rendering was tested at module level, not by inventing a new App success state."
+    },
+    {
+      "name": "Theme, resizing and device pixel ratio",
+      "status": "pass",
+      "details": "In Chromium, changing html[data-theme] from dark to light cleared the trail, produced a different settled bitmap, and scheduled no RAF under reduced motion. Resizing the observed host from 800px to 500px updated the canvas backing width to 1000px at deviceScaleFactor=3, demonstrating the cap at 2. Built-launcher layout probes likewise used backing widths twice the CSS canvas widths. Source inspection confirms theme observation filters data-theme and both contexts are rescaled on container resize."
+    },
+    {
+      "name": "Hidden-window pause and destroy",
+      "status": "pass",
+      "details": "In Chromium, overriding document.hidden and dispatching visibilitychange cancelled the pending RAF; no draws occurred during a 100ms hidden wait. Restoring visibility resumed one RAF. destroy() cancelled it and disconnected both observers; subsequent theme, size, visibility, mode and media-query changes produced no draws or RAFs. No page errors occurred. Unit tests independently verify idempotent destroy, removal of visibility/media listeners, observer disconnection and RAF cancellation. FleetCanvas's effect cleanup calls destroy() by inspection; missing wrapper-level unit coverage is N1."
+    }
+  ],
+  "unverified": [
+    "Native macOS/Windows Tauri windows, actual titlebar buttons, OS keychain and real server/network connections were not exercised; browser checks mocked the existing IPC boundary and macOS platform flag.",
+    "App has no ok state: the existing successful connect command navigates away while busy stays true. Standalone ok rendering passed, but actual success navigation/unmount timing was not exercised and connection logic was deliberately not changed.",
+    "The hidden-window probe dispatched visibilitychange with a controlled document.hidden value; actual OS minimization/background throttling was not exercised.",
+    "Cross-monitor DPR-only changes without a container resize and prolonged animation performance were not tested."
+  ]
+}
