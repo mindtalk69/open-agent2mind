@@ -22,7 +22,7 @@ const MODES = new Set(["idle", "connecting", "error", "ok"]);
 export function createFleetField(canvas, options = {}) {
   const context = canvas.getContext("2d");
   if (!context) {
-    return { setMode() {}, destroy() {} };
+    return { setMode() {}, refresh() {}, destroy() {} };
   }
 
   const documentRef = canvas.ownerDocument || document;
@@ -38,7 +38,7 @@ export function createFleetField(canvas, options = {}) {
   const trailContext = trail.getContext("2d");
 
   if (!trailContext) {
-    return { setMode() {}, destroy() {} };
+    return { setMode() {}, refresh() {}, destroy() {} };
   }
 
   let colors = {};

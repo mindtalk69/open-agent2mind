@@ -199,3 +199,10 @@ test("destroy cancels animation and removes listeners and observers", () => {
   assert.equal(harness.observers.length, 2);
   assert.ok(harness.observers.every((observer) => observer.disconnected));
 });
+
+test('without a 2d context the field still accepts every call', () => {
+  const field = createFleetField({ getContext: () => null });
+  field.setMode('ok');
+  field.refresh();
+  field.destroy();
+});
