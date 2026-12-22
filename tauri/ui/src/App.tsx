@@ -6,7 +6,8 @@ import { Checkbox } from "./components/ui/checkbox";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "./components/ui/tabs";
-import { RouteDiagram, type RouteState } from "./components/route";
+import { FleetCanvas } from "./fleet/FleetCanvas";
+import type { FleetMode } from "./fleet/fleetField.js";
 import { loadSaved, connectArgs, savedToForm, type LauncherForm } from "./launcher-flow";
 import { connect, forgetSaved, getSavedServer, type ConnectArgs, type SavedServer } from "./tauri";
 
@@ -188,7 +189,7 @@ export default function App() {
     setSshPort("22");
   }, []);
 
-  const routeState: RouteState = error ? "error" : busy ? "connecting" : "idle";
+  const fleetMode: FleetMode = error ? "error" : busy ? "connecting" : "idle";
 
   const copy = (() => {
     if (busy) {
@@ -221,6 +222,7 @@ export default function App() {
   return (
     <div className="launcher">
       <section className="launcher-route" aria-label="Connection route">
+        <FleetCanvas mode={fleetMode} />
         <div className="launcher-brand">
           <span className="launcher-mark" aria-hidden="true">
             <svg
@@ -238,12 +240,6 @@ export default function App() {
           </span>
           <b>open-agent2mind</b>
         </div>
-
-        <RouteDiagram
-          labels={{ mode, server, host, user, sshPort, remotePort }}
-          state={routeState}
-          live={busy}
-        />
 
         <div className="launcher-pitch">
           <h2>Run your coding agents as one team.</h2>
