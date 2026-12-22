@@ -1,0 +1,66 @@
+# agent2mind in VS Code on Windows, without Orca
+
+Type: `wayfinder:grilling` · Status: open · Assignee: — · Blocked by: —
+Map: [open-agent2mind](MAP.md)
+
+## Operator direction (2026-12-22)
+
+agent2mind must work inside **VS Code on Windows directly**, with **no Orca**: no Orca app, no `orca`
+service account, no mlk-server paths, no Remote-SSH. A user installs it, opens a project in VS Code, and the
+orchestrator plans, dispatches, gates and reviews from there.
+
+[Ticket 19](19-orchestrator-in-vscode-smoke.md) does not prove this. It runs VS Code over Remote-SSH to
+mlk-server as `orca`, using the server's tooling: VS Code as a window onto the Orca host. Its result stays
+useful for that remote mode only.
+
+## Facts at the start (2026-12-22, read from agent2mind `main`)
+
+What already works with no Orca:
+- **MCP tools.** `.mcp.json` starts `node mcp/capabilities.mjs` over stdio; any Claude Code, the VS Code
+  extension included, loads them.
+- **Dashboard.** `src/runs.mjs` `runtimeContext()` has a `standalone` mode; the Orca monitor
+  (`src/orca-monitor.mjs`) reports "Orca unavailable" and the rest renders.
+- **Paths.** `src/paths.mjs` takes `AGENT2MIND_*` overrides and already splits lists with `path.delimiter`
+  for Windows.
+
+What still ties it to Orca or to mlk-server:
+
+| Piece | Where | Problem |
+|---|---|---|
+| Dispatcher | `/usr/local/bin/agent-dispatch`, 242-line bash | Not in the repo or the npm package (`package.json` `files`); line 3 hard-codes `/home/mlk/projects/agent2mind/.agents/bin`; bash, so no native Windows |
+| JEV diff gate | `/usr/local/bin/gate-push`, 122-line bash | Not in the repo; defaults to `/etc/jev/api-key` and `/var/log/jev/gate.jsonl`; bash |
+| Dispatcher path | `src/paths.mjs` `DISPATCH` | Defaults to `/usr/local/bin/agent-dispatch` |
+| Service account | `src/runs.mjs` `AGENT2MIND_SERVICE_USER` | Defaults to `orca`; any other user is flagged "limited" |
+| Model catalog | `src/paths.mjs` `CATALOG` | `~/.config/orca/agent-model-catalog.json` |
+| Instruction files | `CLAUDE.md`, `AGENTS.md` | Hard-code `/srv/orca/briefs`, `gate-push` paths and the `orca` account |
+| Worktrees | dispatcher `AGENT_WT_ROOT` | Default `<repo>/../.worktrees/<repo>` is portable; the server overrides it |
+
+Related decisions: the product is a headless Core with front ends ([ticket 10](10-plugin-and-addin-hosts.md));
+VS Code runs the orchestrator in whichever agent tool serves its model, and our extension is a read-only
+webview ([ticket 17](17-vscode-host-and-orchestrator-eligibility.md)); workers run in OpenShell sandboxes
+([ticket 06](06-sandbox-execution-model.md)), which are Linux-hosted.
+
+## Question
+
+What does agent2mind need so the whole loop (plan, dispatch, gate, review, merge) runs from VS Code on a
+Windows machine with no Orca?
+
+Decide:
+- **Where the dispatcher and the gate live:** ship them in agent2mind (`bin/`, on the npm package), port them
+  to Node so they run natively on Windows, or wait for the Rust Core to own dispatch.
+- **Windows support level:** native (PowerShell/cmd, Windows paths, no bash), WSL-only, or Git Bash;
+  which worker CLIs exist on Windows at all.
+- **Local layout:** where briefs, worktrees, the gate log and the JEV key live per user (under the agent2mind
+  state folder?), with the `/srv/orca/...` and `/etc/jev` paths kept only as a server override.
+- **Account defaults:** service user = the current user; the catalog path no longer under `~/.config/orca`.
+- **Instruction files:** generate host-neutral `CLAUDE.md` / `AGENTS.md` text from agent2mind settings
+  instead of fixed server paths.
+- **Sandboxes on Windows:** workers run unsandboxed locally, in WSL, or on a remote Linux host; how this
+  squares with ticket 06.
+- **Pass bar:** a clean Windows machine with no Orca: install agent2mind, open a project in VS Code with an
+  eligible agent tool, see the MCP tools, dispatch one bounded task, gate it, review it, merge it.
+
+## Fog this ticket graduates
+
+- "Orchestrator sandbox reach" (`agent-dispatch` worktrees and `/srv/orca/briefs`) is part of the local
+  layout question above.
