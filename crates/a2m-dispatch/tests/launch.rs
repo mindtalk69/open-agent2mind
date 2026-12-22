@@ -16,18 +16,6 @@ use std::time::{Duration, Instant};
 use a2m_dispatch::launch::{Launcher, LocalBash};
 use a2m_dispatch::recipes::{KNOWN_AGENTS, probe_script, worker_script};
 
-/// Serialises the tests below: they share process-wide `PATH`,
-/// `AGENT2MIND_STATE` and `FAKE_*` variables with the spawned workers.
-/// The lock is recovered after a panic so one failing test cannot cascade
-/// into the others.
-fn lock_env() -> std::sync::MutexGuard<'static, ()> {
-    ENV_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 const ALL_BINS: &[&str] = &[
     "codex",
     "opencode",
@@ -60,9 +48,9 @@ struct Setup {
 
 fn setup() -> Setup {
     let tmp = tempfile::tempdir().unwrap();
-    let work = tmp.path().join("work");
-    let state = tmp.path().join("state");
-    let bin = tmp.path().join("bin");
+    let work = tmp.path().join("work with spaces");
+    let state = work.join("state");
+    let bin = work.join("bin");
     fs::create_dir_all(&work).unwrap();
     fs::create_dir_all(&state).unwrap();
     fs::create_dir_all(&bin).unwrap();
@@ -70,28 +58,7 @@ fn setup() -> Setup {
     for name in ALL_BINS {
         symlink(&fake, bin.join(name)).unwrap();
     }
-    fs::write(state.join("env.sh"), "").unwrap();
-    let system_path = std::env::var("PATH").unwrap_or_default();
-    // Scrub the host environment so defaults are hermetic: any inherited
-    // `*_FLAGS`, `A2M_RUN_*` template or endpoint would leak into the worker
-    // through the environment (the reference reads them the same way).
-    let scrub: Vec<String> = std::env::vars()
-        .map(|(key, _)| key)
-        .filter(|key| key.ends_with("_FLAGS") || key.starts_with("A2M_RUN_"))
-        .collect();
-    unsafe {
-        std::env::set_var("PATH", format!("{}:{system_path}", bin.display()));
-        std::env::set_var("AGENT2MIND_STATE", &state);
-        std::env::remove_var("FAKE_EXIT");
-        std::env::remove_var("FAKE_SLEEP");
-        std::env::remove_var("FAKE_ENV_PROBE");
-        for key in scrub {
-            std::env::remove_var(key);
-        }
-        // The verbatim goose recipe trims this variable, which `set -u`
-        // rejects when unset; define it empty unless a test overrides it.
-        std::env::set_var("AZURE_OPENAI_ENDPOINT", "");
-    }
+    write_env(&state, "");
     Setup {
         _tmp: tmp,
         work,
@@ -104,25 +71,35 @@ fn write_prompt(work: &Path, text: &str) {
 }
 
 fn write_env(state: &Path, text: &str) {
-    fs::write(state.join("env.sh"), text).unwrap();
+    // Configure only the worker shell; never mutate the test process's
+    // environment while Rust's test harness has other threads running.
+    let defaults = r#"for name in $(compgen -v); do
+  case "$name" in *_FLAGS|A2M_RUN_*|FAKE_*) unset "$name" ;; esac
+done
+unset -f a2m_agent_env
+export PATH="$PWD/bin:$PATH"
+export AZURE_OPENAI_ENDPOINT=""
+if [ -f .fake-env ]; then . .fake-env; fi
+"#;
+    fs::write(state.join("env.sh"), format!("{defaults}{text}")).unwrap();
 }
 
 fn set_fake(out: &Path, exit: Option<&str>, sleep: Option<&str>, probe: Option<&str>) {
-    unsafe {
-        std::env::set_var("FAKE_OUT", out);
-        match exit {
-            Some(code) => std::env::set_var("FAKE_EXIT", code),
-            None => std::env::remove_var("FAKE_EXIT"),
-        }
-        match sleep {
-            Some(secs) => std::env::set_var("FAKE_SLEEP", secs),
-            None => std::env::remove_var("FAKE_SLEEP"),
-        }
-        match probe {
-            Some(name) => std::env::set_var("FAKE_ENV_PROBE", name),
-            None => std::env::remove_var("FAKE_ENV_PROBE"),
-        }
-    }
+    let quote = |value: &str| format!("'{}'", value.replace('\'', "'\\''"));
+    let text = format!(
+        "export FAKE_OUT={} FAKE_EXIT={} FAKE_SLEEP={} FAKE_ENV_PROBE={}\n",
+        quote(out.to_str().unwrap()),
+        quote(exit.unwrap_or("0")),
+        quote(sleep.unwrap_or("")),
+        quote(probe.unwrap_or("")),
+    );
+    fs::write(out.parent().unwrap().join(".fake-env"), text).unwrap();
+}
+
+fn test_script(script: &str) -> String {
+    // A fixed bootstrap selects the test's state directory without putting
+    // environment values into the generated script or argv.
+    format!("export AGENT2MIND_STATE=\"$PWD/state\"\n{script}")
 }
 
 fn run_agent(agent: &str, setup: &Setup, log_name: &str) -> i32 {
@@ -130,7 +107,7 @@ fn run_agent(agent: &str, setup: &Setup, log_name: &str) -> i32 {
     LocalBash
         .run(
             &setup.work,
-            &worker_script(agent),
+            &test_script(&worker_script(agent)),
             &[agent.to_owned()],
             None,
             &log,
@@ -141,8 +118,9 @@ fn run_agent(agent: &str, setup: &Setup, log_name: &str) -> i32 {
 fn read_argv(out: &Path) -> Vec<String> {
     let bytes = fs::read(out).unwrap();
     bytes
+        .strip_suffix(b"\0")
+        .expect("argv must end with NUL")
         .split(|b| *b == 0)
-        .filter(|part| !part.is_empty())
         .map(|part| String::from_utf8(part.to_vec()).unwrap())
         .collect()
 }
@@ -216,7 +194,6 @@ fn known_agents_match_reference() {
 
 #[test]
 fn argv_per_agent() {
-    let _guard = lock_env();
     let setup = setup();
     let prompt = "hello agent";
     write_prompt(&setup.work, &format!("{prompt}\n"));
@@ -248,26 +225,82 @@ fn argv_per_agent() {
     set_fake(&out, None, None, None);
     assert_eq!(run_agent("cline", &setup, "cline-flags.log"), 0);
     assert_eq!(read_argv(&out), vec!["-y", "--model", "m", prompt]);
+
+    for (agent, flags, expected) in [
+        (
+            "qwen",
+            "QWEN_FLAGS",
+            vec![
+                "-p",
+                prompt,
+                "--permission-mode",
+                "bypass_permissions",
+                "--model",
+                "m",
+            ],
+        ),
+        (
+            "copilot",
+            "COPILOT_FLAGS",
+            vec!["-s", "-p", prompt, "--yolo", "--model", "m"],
+        ),
+        (
+            "aider",
+            "AIDER_FLAGS",
+            vec![
+                "--yes-always",
+                "--no-auto-commits",
+                "--no-pretty",
+                "--no-stream",
+                "--model",
+                "m",
+                "--message",
+                prompt,
+            ],
+        ),
+    ] {
+        write_env(&setup.state, &format!("export {flags}=\"--model m\"\n"));
+        set_fake(&out, None, None, None);
+        assert_eq!(run_agent(agent, &setup, "appended-flags.log"), 0);
+        assert_eq!(read_argv(&out), expected, "{agent}");
+    }
 }
 
 #[test]
 fn prompt_verbatim() {
-    let _guard = lock_env();
     let setup = setup();
     let content = "a \"b\" 'c' $HOME `id` 100% \\n ünï\nsecond line\n";
     write_prompt(&setup.work, content);
     write_env(&setup.state, "");
-    let out = setup.work.join("prompt.argv");
-    set_fake(&out, None, None, None);
+    for agent in KNOWN_AGENTS.iter().copied().chain(["omp"]) {
+        if agent == "agy" && !have_script() {
+            println!("note: `script` not found, skipping agy");
+            continue;
+        }
+        write_env(&setup.state, "export A2M_RUN_OMP=omp\n");
+        let out = setup.work.join("prompt.argv");
+        set_fake(&out, None, None, None);
+        assert_eq!(run_agent(agent, &setup, "prompt.log"), 0, "{agent}");
+        let expected = content.trim_end_matches('\n');
+        let argv = read_argv(&out);
+        assert_eq!(
+            argv.iter().filter(|arg| *arg == expected).count(),
+            1,
+            "{agent}: {argv:?}"
+        );
+    }
+
+    // An empty prompt remains a real, empty argv element.
+    write_prompt(&setup.work, "\n\n");
     assert_eq!(run_agent("codex", &setup, "prompt.log"), 0);
-    let argv = read_argv(&out);
-    assert_eq!(argv.len(), 3);
-    assert_eq!(argv[2], content.trim_end_matches('\n'));
+    assert_eq!(
+        read_argv(&setup.work.join("prompt.argv")),
+        ["exec", "--approve-for-me", ""]
+    );
 }
 
 #[test]
 fn stdin_closed() {
-    let _guard = lock_env();
     let setup = setup();
     write_prompt(&setup.work, "hello\n");
     write_env(
@@ -285,7 +318,6 @@ fn stdin_closed() {
 
 #[test]
 fn goose_trims_openai_v1() {
-    let _guard = lock_env();
     let setup = setup();
     write_prompt(&setup.work, "hello\n");
     write_env(
@@ -301,7 +333,6 @@ fn goose_trims_openai_v1() {
 
 #[test]
 fn template_agent() {
-    let _guard = lock_env();
     let setup = setup();
     let prompt = "hello template";
     write_prompt(&setup.work, &format!("{prompt}\n"));
@@ -317,7 +348,7 @@ fn template_agent() {
     let probe_status = |baked: &str, arg: &str| {
         Command::new("bash")
             .arg("-c")
-            .arg(probe_script(baked))
+            .arg(test_script(&probe_script(baked)))
             .arg("_")
             .arg(arg)
             .current_dir(&setup.work)
@@ -329,11 +360,35 @@ fn template_agent() {
     assert_eq!(probe_status("omp", "omp"), 0);
     assert_ne!(probe_status("nosuch", "nosuch"), 0);
     assert_eq!(probe_status("codex", "codex"), 0);
+    assert_ne!(probe_status("codex", "nosuch"), 0);
+    assert_eq!(probe_status("nosuch", "codex"), 0);
+    for invalid in ["x", "bad.id", "$(touch injected)", "-bad"] {
+        assert_ne!(probe_status(invalid, invalid), 0);
+    }
+    assert!(!setup.work.join("injected").exists());
+
+    // The template and flags are split, never evaluated or glob-expanded.
+    fs::write(setup.work.join("expanded.txt"), "").unwrap();
+    write_env(
+        &setup.state,
+        "export A2M_RUN_OMP='omp --fixed *'\nexport OMP_FLAGS='--value * $HOME `id`'\n",
+    );
+    assert_eq!(run_agent("omp", &setup, "omp.log"), 0);
+    assert_eq!(
+        read_argv(&out),
+        ["--fixed", "*", "--value", "*", "$HOME", "`id`", prompt]
+    );
+
+    assert_eq!(run_agent("nosuch", &setup, "unknown.log"), 1);
+    assert!(
+        fs::read_to_string(setup.work.join("unknown.log"))
+            .unwrap()
+            .contains("unknown agent 'nosuch'")
+    );
 }
 
 #[test]
 fn a2m_agent_env_called_with_agent_id() {
-    let _guard = lock_env();
     let setup = setup();
     write_prompt(&setup.work, "hello\n");
     write_env(&setup.state, "a2m_agent_env(){ export SEEN_ID=\"$1\"; }\n");
@@ -346,7 +401,6 @@ fn a2m_agent_env_called_with_agent_id() {
 
 #[test]
 fn timeout_kills_stubborn_agent() {
-    let _guard = lock_env();
     let setup = setup();
     write_prompt(&setup.work, "hello\n");
     write_env(&setup.state, "");
@@ -357,7 +411,7 @@ fn timeout_kills_stubborn_agent() {
     let rc = LocalBash
         .run(
             &setup.work,
-            &worker_script("codex"),
+            &test_script(&worker_script("codex")),
             &["codex".to_owned()],
             Some(Duration::from_secs(1)),
             &log,
@@ -376,7 +430,6 @@ fn timeout_kills_stubborn_agent() {
 
 #[test]
 fn exit_code_passes_through() {
-    let _guard = lock_env();
     let setup = setup();
     write_prompt(&setup.work, "hello\n");
     write_env(&setup.state, "");
@@ -387,7 +440,6 @@ fn exit_code_passes_through() {
 
 #[test]
 fn log_appended() {
-    let _guard = lock_env();
     let setup = setup();
     write_env(&setup.state, "");
     let out = setup.work.join("log.argv");
@@ -398,7 +450,7 @@ fn log_appended() {
         LocalBash
             .run(
                 &setup.work,
-                &worker_script("codex"),
+                &test_script(&worker_script("codex")),
                 &["codex".to_owned()],
                 None,
                 &log,
@@ -411,7 +463,7 @@ fn log_appended() {
         LocalBash
             .run(
                 &setup.work,
-                &worker_script("codex"),
+                &test_script(&worker_script("codex")),
                 &["codex".to_owned()],
                 None,
                 &log,
@@ -424,5 +476,39 @@ fn log_appended() {
     assert!(
         text.contains("second-prompt"),
         "missing second run:\n{text}"
+    );
+    assert!(text.contains("fake-agent stderr: exec --approve-for-me first-prompt"));
+    assert!(text.contains("fake-agent stderr: exec --approve-for-me second-prompt"));
+}
+
+#[test]
+fn timed_launcher_preserves_exit_and_fractional_timeout() {
+    let setup = setup();
+    let log = setup.work.join("timed.log");
+    let started = Instant::now();
+    assert_eq!(
+        LocalBash
+            .run(
+                &setup.work,
+                "exit 3",
+                &[],
+                Some(Duration::from_secs(600)),
+                &log
+            )
+            .unwrap(),
+        3
+    );
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(
+        LocalBash
+            .run(
+                &setup.work,
+                "sleep 5",
+                &[],
+                Some(Duration::from_millis(100)),
+                &log
+            )
+            .unwrap(),
+        124
     );
 }

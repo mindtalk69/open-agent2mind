@@ -29,7 +29,28 @@ pub const KNOWN_AGENTS: &[&str] = &[
 
 /// Template branch for unknown agent ids: word-split `A2M_RUN_<ID>` with
 /// `<ID>_FLAGS` appended, stdin from `/dev/null`.
-const TEMPLATE_RECIPE: &str = r#"tpl=$(run_template "$1"); [[ -n $tpl ]] || die "unknown agent '$1' (no $1 branch and no A2M_RUN_ template in env.sh)"; fv="$(printf %s "$1" | tr 'a-z-' 'A-Z_')_FLAGS"; set -f; need "${tpl%% *}"; $tpl ${!fv:-} "$PROMPT" </dev/null"#;
+// Keep the reference's local variables and shell options inside a function.
+const TEMPLATE_RECIPE: &str = r#"run_agent() {
+       local agent=$1
+       local tpl fv; tpl=$(run_template "$agent")
+       [[ -n $tpl ]] || die "unknown agent '$agent' (no $agent) branch and no A2M_RUN_ template in env.sh)"
+       fv="$(printf %s "$agent" | tr 'a-z-' 'A-Z_')_FLAGS"
+       local -; set -f
+       need "${tpl%% *}"; $tpl ${!fv:-} "$PROMPT" </dev/null
+}
+run_agent "$1""#;
+
+const PRELUDE: &str = r#"[ -f "${AGENT2MIND_STATE:-$HOME/.config/agent2mind}/env.sh" ] && . "${AGENT2MIND_STATE:-$HOME/.config/agent2mind}/env.sh"
+set -euo pipefail
+die()  { echo "agent-dispatch: $*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null 2>&1 || die "'$1' not found in PATH"; }
+run_template() {
+  local id v
+  [[ $1 =~ ^[a-z][a-z0-9_-]{1,24}$ ]] || return 0
+  id=$(printf %s "$1" | tr 'a-z-' 'A-Z_'); v="A2M_RUN_$id"
+  printf %s "${!v:-}"; return 0
+}
+"#;
 
 /// Bash body for one agent, copied from the reference `run_agent` `case` arms
 /// with `"$prompt"` replaced by `"$PROMPT"`. The caller provides `$1` (agent
@@ -80,45 +101,20 @@ pub fn recipe(agent: &str) -> &'static str {
 /// reference, `PROMPT` from `.agent-prompt`, optional `a2m_agent_env`, recipe.
 pub fn worker_script(agent: &str) -> String {
     format!(
-        concat!(
-            "[ -f \"${{AGENT2MIND_STATE:-$HOME/.config/agent2mind}}/env.sh\" ]",
-            " && . \"${{AGENT2MIND_STATE:-$HOME/.config/agent2mind}}/env.sh\"\n",
-            "set -euo pipefail\n",
-            "die() {{ echo \"agent-dispatch: $*\" >&2; exit 1; }}\n",
-            "need() {{ command -v \"$1\" >/dev/null 2>&1 || die \"'$1' not found in PATH\"; }}\n",
-            "run_template() {{\n",
-            "  local id v\n",
-            "  [[ $1 =~ ^[a-z][a-z0-9_-]{{1,24}}$ ]] || return 0\n",
-            "  id=$(printf %s \"$1\" | tr 'a-z-' 'A-Z_'); v=\"A2M_RUN_$id\"\n",
-            "  printf %s \"${{!v:-}}\"; return 0\n",
-            "}}\n",
-            "PROMPT=$(cat .agent-prompt)\n",
-            "declare -F a2m_agent_env >/dev/null && a2m_agent_env \"$1\"\n",
-            "{}\n",
-        ),
+        "{PRELUDE}\
+PROMPT=$(cat .agent-prompt)
+declare -F a2m_agent_env >/dev/null && a2m_agent_env \"$1\"
+{}
+",
         recipe(agent),
     )
 }
 
 /// Bash text that sources `env.sh` and exits 0 iff `agent` is known or its
 /// `A2M_RUN_<ID>` template is non-empty. Run as `bash -c <script> _ <agent>`.
-pub fn probe_script(agent: &str) -> String {
-    let header = "[ -f \"${AGENT2MIND_STATE:-$HOME/.config/agent2mind}/env.sh\" ] && . \"${AGENT2MIND_STATE:-$HOME/.config/agent2mind}/env.sh\"\n";
-    if KNOWN_AGENTS.contains(&agent) {
-        format!("{header}exit 0\n")
-    } else {
-        format!(
-            concat!(
-                "{header}",
-                "run_template() {{\n",
-                "  local id v\n",
-                "  [[ $1 =~ ^[a-z][a-z0-9_-]{{1,24}}$ ]] || return 0\n",
-                "  id=$(printf %s \"$1\" | tr 'a-z-' 'A-Z_'); v=\"A2M_RUN_$id\"\n",
-                "  printf %s \"${{!v:-}}\"; return 0\n",
-                "}}\n",
-                "[ -n \"$(run_template \"$1\")\" ]\n",
-            ),
-            header = header,
-        )
-    }
+pub fn probe_script(_agent: &str) -> String {
+    format!(
+        "{PRELUDE}case \"$1\" in {}) exit 0 ;; esac\n[ -n \"$(run_template \"$1\")\" ]\n",
+        KNOWN_AGENTS.join("|")
+    )
 }

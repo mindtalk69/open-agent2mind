@@ -13,9 +13,7 @@ for arg in "$@"; do
   printf '%s\0' "$arg" >> "$out"
 done
 stdin_state="stdin=open"
-if target=$(readlink /proc/self/fd/0 2>/dev/null); then
-  [ "$target" = "/dev/null" ] && stdin_state="stdin=closed"
-elif ! read -t 0 <&0 2>/dev/null; then
+if [[ /dev/null -ef /proc/self/fd/0 || /dev/null -ef /dev/fd/0 ]]; then
   stdin_state="stdin=closed"
 fi
 {
@@ -27,6 +25,7 @@ fi
   fi
 } >> "$out.env"
 printf 'fake-agent: %s\n' "$*"
+printf 'fake-agent stderr: %s\n' "$*" >&2
 if [ -n "${FAKE_SLEEP:-}" ]; then
   trap '' TERM
   sleep "$FAKE_SLEEP"

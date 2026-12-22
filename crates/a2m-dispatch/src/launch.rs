@@ -40,6 +40,7 @@ impl Launcher for LocalBash {
         use std::fs::OpenOptions;
         use std::os::unix::process::ExitStatusExt;
         use std::process::{Command, Stdio};
+        use std::time::Instant;
 
         let stdout_log = OpenOptions::new().create(true).append(true).open(log)?;
         let stderr_log = stdout_log.try_clone()?;
@@ -50,22 +51,13 @@ impl Launcher for LocalBash {
                 command
                     .arg("-k")
                     .arg("30s")
-                    .arg(format!("{}s", limit.as_secs()))
-                    .arg("bash")
-                    .arg("-c")
-                    .arg(script)
-                    .arg("_");
+                    .arg(format!("{}s", limit.as_secs_f64()))
+                    .arg("bash");
                 command
             }
-            None => {
-                let mut command = Command::new("bash");
-                command.arg("-c").arg(script).arg("_");
-                command
-            }
+            None => Command::new("bash"),
         };
-        for arg in args {
-            command.arg(arg);
-        }
+        command.arg("-c").arg(script).arg("_").args(args);
 
         let mut child = command
             .current_dir(worktree)
@@ -74,25 +66,34 @@ impl Launcher for LocalBash {
             .stderr(stderr_log)
             .spawn()?;
 
-        if let Some(limit) = timeout {
-            let pid = child.id();
-            let grace = limit + Duration::from_secs(60);
-            std::thread::spawn(move || {
-                std::thread::sleep(grace);
-                let _ = Command::new("kill")
-                    .arg("-9")
-                    .arg(pid.to_string())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status();
-            });
-        }
+        let exit_code = |status: std::process::ExitStatus| {
+            status
+                .code()
+                .unwrap_or_else(|| status.signal().map_or(137, |signal| 128 + signal))
+        };
+        let Some(limit) = timeout else {
+            return child.wait().map(exit_code);
+        };
 
-        let status = child.wait()?;
-        if let Some(code) = status.code() {
-            Ok(code)
-        } else {
-            Ok(status.signal().map_or(137, |signal| 128 + signal))
-        }
+        // The watchdog owns the unreaped Child, so it cannot kill a reused
+        // PID and stops immediately when the child exits. Never wait while
+        // holding a lock that would prevent the watchdog from killing it.
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            let deadline = limit.saturating_add(Duration::from_secs(60));
+            loop {
+                if let Some(status) = child.try_wait()? {
+                    return Ok(exit_code(status));
+                }
+                if started.elapsed() >= deadline {
+                    child.kill()?;
+                    child.wait()?;
+                    return Ok(137);
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        })
+        .join()
+        .map_err(|_| io::Error::other("launcher watchdog panicked"))?
     }
 }
