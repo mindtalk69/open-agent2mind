@@ -3,7 +3,7 @@
 use std::{
     fs::{self, OpenOptions},
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Output},
 };
 
@@ -11,7 +11,8 @@ use std::{
 use std::process::Stdio;
 
 use crate::{
-    duration::parse_duration, env::Env, error::DispatchError, layout::Layout, run::RunArgs,
+    duration::parse_duration, env::Env, error::DispatchError, launch::Launcher, layout::Layout,
+    run::RunArgs,
 };
 
 const RUN_USAGE: &str = "usage: agent-dispatch run <agent> <branch> <task-file> [--base ref] [--timeout dur] [--no-setup] [--bg]";
@@ -62,6 +63,56 @@ printf '%s\0%s\0%s\0' "${AGENT_WT_ROOT:-}" "${AGENT_TIMEOUT:-}" "${AGENT_TEMPLAT
 
 fn git(root: &Path, args: &[&str]) -> Result<Output, DispatchError> {
     Ok(Command::new("git").current_dir(root).args(args).output()?)
+}
+
+/// Absolute worktree root for filesystem and Git arguments. A relative
+/// `AGENT_WT_ROOT` resolves against the main checkout, matching the reference
+/// which changes directory there before resolving it.
+fn wt_root_abs(layout: &Layout) -> PathBuf {
+    if layout.wt_root.is_absolute() {
+        layout.wt_root.clone()
+    } else {
+        layout.main_root.join(&layout.wt_root)
+    }
+}
+
+fn wt_path_abs(layout: &Layout, branch: &str) -> PathBuf {
+    wt_root_abs(layout).join(Layout::slug(branch))
+}
+
+fn dispatch_log_abs(layout: &Layout, branch: &str) -> PathBuf {
+    wt_root_abs(layout).join(format!("{}.dispatch.log", Layout::slug(branch)))
+}
+
+/// Repository-independent agent and task checks, matching the reference order
+/// (agent, then task file, both before `main_root` discovery).
+fn prevalidate(agent: &str, task: &Path) -> Result<(), DispatchError> {
+    if !crate::recipes::KNOWN_AGENTS.contains(&agent) {
+        #[cfg(unix)]
+        {
+            let launcher = crate::launch::LocalBash;
+            let cwd = std::env::current_dir()?;
+            let arg = agent.to_owned();
+            let probed = launcher.run(
+                &cwd,
+                &crate::recipes::probe_script(agent),
+                std::slice::from_ref(&arg),
+                None,
+                Path::new("/dev/null"),
+            )?;
+            if probed != 0 {
+                return Err(refused(format!("unknown agent '{agent}'")));
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            return Err(refused(format!("unknown agent '{agent}'")));
+        }
+    }
+    if !task.is_file() {
+        return Err(refused(format!("task file not found: {}", task.display())));
+    }
+    Ok(())
 }
 
 fn checked(output: Output) -> Result<Output, DispatchError> {
@@ -211,6 +262,7 @@ fn run(args: &[String], env: &Env) -> Result<i32, DispatchError> {
             option => return Err(refused(format!("unknown option '{option}'"))),
         }
     }
+    prevalidate(&run.agent, &run.task)?;
     run.timeout = parse_duration(&timeout)?;
     let layout = Layout::discover(&std::env::current_dir()?, env)?;
     run_platform(&run, &layout, &timeout, bg)
@@ -233,8 +285,8 @@ fn run_platform(
     let launcher = crate::launch::LocalBash;
     if bg {
         let (task, base) = crate::run::validate(args, layout, &launcher)?;
-        fs::create_dir_all(&layout.wt_root)?;
-        let log = fs::File::create(layout.dispatch_log(&args.branch))?;
+        fs::create_dir_all(wt_root_abs(layout))?;
+        let log = fs::File::create(dispatch_log_abs(layout, &args.branch))?;
         let mut command = Command::new(std::env::current_exe()?);
         command
             .arg("run")
@@ -299,24 +351,27 @@ pub fn list(layout: &Layout) -> String {
             }
         }
     }
-    if let Ok(entries) = fs::read_dir(&layout.wt_root) {
-        let mut paths: Vec<_> = entries
+    let wt_abs = wt_root_abs(layout);
+    if let Ok(entries) = fs::read_dir(&wt_abs) {
+        let mut names: Vec<_> = entries
             .filter_map(Result::ok)
-            .map(|entry| entry.path())
+            .map(|entry| entry.file_name())
             .collect();
-        paths.sort();
-        for path in paths {
-            if let Some(slug) = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .and_then(|name| name.strip_suffix(".dispatch.log"))
-                && !layout.wt_root.join(slug).is_dir()
-            {
-                result.push_str(&format!(
-                    "{slug:<36} state=starting-or-failed (see {})\n",
-                    path.display()
-                ));
+        names.sort();
+        for name in names {
+            let Some(name_str) = name.to_str() else {
+                continue;
+            };
+            let Some(slug) = name_str.strip_suffix(".dispatch.log") else {
+                continue;
+            };
+            if wt_abs.join(slug).is_dir() {
+                continue;
             }
+            result.push_str(&format!(
+                "{slug:<36} state=starting-or-failed (see {})\n",
+                layout.wt_root.join(name_str).display()
+            ));
         }
     }
     if result.is_empty() {
@@ -326,8 +381,8 @@ pub fn list(layout: &Layout) -> String {
 }
 
 fn log(layout: &Layout, args: &[String]) -> Result<i32, DispatchError> {
-    let worker = layout.wt_path(&args[0]).join(".agent.log");
-    let dispatch = layout.dispatch_log(&args[0]);
+    let worker = wt_path_abs(layout, &args[0]).join(".agent.log");
+    let dispatch = dispatch_log_abs(layout, &args[0]);
     let path = if worker.is_file() {
         worker
     } else if dispatch.is_file() {
@@ -372,7 +427,7 @@ fn log(layout: &Layout, args: &[String]) -> Result<i32, DispatchError> {
 fn clean(layout: &Layout, args: &[String]) -> Result<(), DispatchError> {
     let branch = &args[0];
     let force = args.get(1).is_some_and(|arg| arg == "--force");
-    let worktree = layout.wt_path(branch);
+    let worktree = wt_path_abs(layout, branch);
     if worktree.exists() {
         let mut command = Command::new("git");
         command
@@ -381,7 +436,7 @@ fn clean(layout: &Layout, args: &[String]) -> Result<(), DispatchError> {
         if force {
             command.arg("--force");
         }
-        let output = command.arg(worktree).output()?;
+        let output = command.arg(&worktree).output()?;
         io::stdout().write_all(&output.stdout)?;
         io::stderr().write_all(&output.stderr)?;
         if !output.status.success() {
@@ -416,7 +471,7 @@ fn clean(layout: &Layout, args: &[String]) -> Result<(), DispatchError> {
             )));
         }
     }
-    match fs::remove_file(layout.dispatch_log(branch)) {
+    match fs::remove_file(dispatch_log_abs(layout, branch)) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),

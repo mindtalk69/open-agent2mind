@@ -45,6 +45,13 @@ impl Repo {
             .env("GIT_CONFIG_NOSYSTEM", "1");
         cmd
     }
+    fn cli_in(&self, dir: &Path, args: &[&str]) -> Output {
+        self.command(env!("CARGO_BIN_EXE_agent-dispatch"))
+            .current_dir(dir)
+            .args(args)
+            .output()
+            .unwrap()
+    }
     fn git(&self, args: &[&str]) -> Output {
         let out = self.command("git").args(args).output().unwrap();
         assert!(
@@ -385,6 +392,108 @@ fn bg_validates_before_spawning() {
         ),
     );
     assert!(!repo.path().join(".worktrees/repo/x.dispatch.log").exists());
+}
+
+#[test]
+fn relative_wt_root_from_subdir() {
+    let repo = Repo::new();
+    repo.env_sh("export AGENT_WT_ROOT=workers");
+    assert!(repo.run("agent/rel", &[]).status.success());
+    fs::write(
+        repo.path().join("repo/workers/orphan.dispatch.log"),
+        "failed",
+    )
+    .unwrap();
+    let sub = repo.path().join("repo/sub");
+    fs::create_dir_all(&sub).unwrap();
+    let out = repo.cli_in(&sub, &["list"]);
+    assert!(out.status.success(), "{out:?}");
+    let text = stdout(&out);
+    assert!(text.contains("agent/rel"), "{text}");
+    assert!(text.contains("orphan"), "{text}");
+    assert!(text.contains("workers/orphan.dispatch.log"), "{text}");
+    assert!(!text.contains("no agent worktrees"), "{text}");
+    let out = repo.cli_in(&sub, &["clean", "agent/rel", "--force"]);
+    assert!(out.status.success(), "{out:?}");
+    assert!(stdout(&out).ends_with("cleaned agent/rel\n"), "{out:?}");
+    assert!(!repo.path().join("repo/workers/agent-rel").exists());
+    assert!(
+        repo.git(&["branch", "--list", "agent/rel"])
+            .stdout
+            .is_empty()
+    );
+}
+
+#[test]
+fn relative_wt_root_from_linked_worktree() {
+    let repo = Repo::new();
+    repo.env_sh("export AGENT_WT_ROOT=workers");
+    assert!(repo.run("agent/rel", &[]).status.success());
+    fs::write(
+        repo.path().join("repo/workers/orphan.dispatch.log"),
+        "failed",
+    )
+    .unwrap();
+    let linked = repo.path().join("linked");
+    assert!(
+        repo.command("git")
+            .args(["worktree", "add", "--detach", linked.to_str().unwrap()])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let out = repo.cli_in(&linked, &["list"]);
+    assert!(out.status.success(), "{out:?}");
+    let text = stdout(&out);
+    assert!(text.contains("agent/rel"), "{text}");
+    assert!(text.contains("workers/orphan.dispatch.log"), "{text}");
+    assert!(!text.contains("no agent worktrees"), "{text}");
+    let out = repo.cli_in(&linked, &["clean", "agent/rel", "--force"]);
+    assert!(out.status.success(), "{out:?}");
+    assert!(!repo.path().join("repo/workers/agent-rel").exists());
+    assert!(
+        repo.git(&["branch", "--list", "agent/rel"])
+            .stdout
+            .is_empty()
+    );
+}
+
+#[test]
+fn run_errors_outside_repo() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = tmp.path().join("state");
+    let home = tmp.path().join("home");
+    let work = tmp.path().join("work");
+    fs::create_dir_all(&state).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&work).unwrap();
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_agent-dispatch"))
+            .current_dir(&work)
+            .env("HOME", &home)
+            .env("AGENT2MIND_STATE", &state)
+            .env_remove("AGENT_WT_ROOT")
+            .env_remove("AGENT_TIMEOUT")
+            .env_remove("AGENT_TEMPLATE")
+            .env_remove("BASH_ENV")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let out = cli(&["run", "codex", "review", "missing-task.md"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "agent-dispatch: task file not found: missing-task.md\n"
+    );
+    let out = cli(&["run", "nosuch", "review", "missing-task.md"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "agent-dispatch: unknown agent 'nosuch'\n"
+    );
 }
 
 #[test]

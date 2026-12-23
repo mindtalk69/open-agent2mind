@@ -54,6 +54,23 @@ fn git_output(dir: &Path, args: &[&str]) -> Result<Output, DispatchError> {
     Ok(Command::new("git").current_dir(dir).args(args).output()?)
 }
 
+/// Absolute worktree paths for filesystem and Git use. A relative
+/// `AGENT_WT_ROOT` resolves against the main checkout, matching the reference
+/// which changes directory there before resolving it. Displayed paths keep the
+/// reference form (`layout.wt_path`), so only existence and file operations
+/// use these helpers.
+fn wt_root_abs(layout: &Layout) -> PathBuf {
+    if layout.wt_root.is_absolute() {
+        layout.wt_root.clone()
+    } else {
+        layout.main_root.join(&layout.wt_root)
+    }
+}
+
+fn wt_path_abs(layout: &Layout, branch: &str) -> PathBuf {
+    wt_root_abs(layout).join(Layout::slug(branch))
+}
+
 fn checked(output: Output) -> Result<String, DispatchError> {
     if !output.status.success() {
         return Err(DispatchError::Git(
@@ -130,11 +147,11 @@ pub fn validate(
     {
         return Err(DispatchError::Refused(format!("base '{base}' not found")));
     }
-    let worktree = layout.wt_path(branch);
-    if worktree.exists() {
+    let worktree_display = layout.wt_path(branch);
+    if wt_path_abs(layout, branch).exists() {
         return Err(DispatchError::Refused(format!(
             "worktree already exists: {} (agent-dispatch clean {branch})",
-            worktree.display()
+            worktree_display.display()
         )));
     }
     if git_output(
@@ -167,8 +184,9 @@ pub fn run_foreground(
     let agent = &args.agent;
     let branch = &args.branch;
     let root = &layout.main_root;
-    let worktree = layout.wt_path(branch);
-    fs::create_dir_all(&layout.wt_root)?;
+    let worktree = wt_path_abs(layout, branch);
+    let worktree_display = layout.wt_path(branch);
+    fs::create_dir_all(wt_root_abs(layout))?;
     let mut lock = fd_lock::RwLock::new(
         OpenOptions::new()
             .create(true)
@@ -233,7 +251,7 @@ pub fn run_foreground(
             write_status(&worktree, &status)?;
             return Err(DispatchError::Refused(format!(
                 "dependency setup failed, see {}",
-                log.display()
+                worktree_display.join(".agent.log").display()
             )));
         }
     }
@@ -317,7 +335,7 @@ pub fn run_foreground(
     for line in &lines[lines.len().saturating_sub(20)..] {
         out.write_all(line.as_bytes())?;
     }
-    writeln!(out, "worktree: {}", worktree.display())?;
+    writeln!(out, "worktree: {}", worktree_display.display())?;
     writeln!(out, "review:   git diff {base}...{branch}")?;
     Ok(status.state)
 }
