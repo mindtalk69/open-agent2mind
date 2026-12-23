@@ -99,9 +99,10 @@ def compare(case, left, right, expected=None):
 
 
 class Side:
-    def __init__(self, root, binaries):
+    def __init__(self, root, binaries, label):
         self.root = root
         self.binaries = binaries
+        self.label = label
         self.env = {
             'PATH': '/usr/bin:/bin', 'HOME': str(root / 'home'),
             'XDG_CONFIG_HOME': str(root / 'home/.config'),
@@ -185,6 +186,140 @@ exec "${A2M_RUN_FAKE%/*}/fake-agent" "$@"
         return result
 
 
+RUN_EXPECTATIONS = {
+    'done': dict(state='done', agent_exit=0, commits=1, cli=0, fake='invoked',
+                 changed=True),
+    'failed': dict(state='failed', agent_exit=3, commits=1, cli=1, fake='invoked',
+                   changed=True),
+    'timeout': dict(state='timeout', agent_exit=124, commits=1, cli=1,
+                    fake='started', changed=True),
+    'setup-failed': dict(state='setup-failed', agent_exit=None, commits=0, cli=1,
+                         fake='not-run', changed=False),
+    'setup-errexit': dict(state='setup-failed', agent_exit=None, commits=0, cli=1,
+                          fake='not-run', changed=False),
+    'diff-cached-error': dict(state='done', agent_exit=0, commits=1, cli=0,
+                              fake='invoked', changed=True),
+    'no-change': dict(state='done', agent_exit=0, commits=0, cli=0,
+                      fake='invoked', changed=False),
+    'no-setup': dict(state='done', agent_exit=0, commits=1, cli=0,
+                     fake='invoked', changed=True),
+    'base': dict(state='done', agent_exit=0, commits=1, cli=0,
+                 fake='invoked', changed=True, base='base'),
+    'bg': dict(state='done', agent_exit=0, commits=1, cli=0,
+               fake='invoked', changed=True),
+}
+
+
+def assert_run_case(case, side, result, fired):
+    spec = RUN_EXPECTATIONS[case]
+
+    def fail(message):
+        raise RuntimeError(
+            f'parity harness expectation missed: run {case} [{side.label}]: {message}')
+
+    if result.get('exit') != f"{spec['cli']}\n".encode():
+        fail(f"CLI exit {result.get('exit')!r}, expected {spec['cli']}")
+    status_text = result.get('.agent-status')
+    if status_text is None:
+        fail('missing required artifact .agent-status')
+    status = {}
+    for token in status_text.decode('utf-8', 'replace').split():
+        if '=' in token:
+            key, value = token.split('=', 1)
+            status[key] = value
+    if status.get('state') != spec['state']:
+        fail(f"state {status.get('state')!r}, expected {spec['state']!r}")
+    if status.get('agent') != 'fake':
+        fail(f"status agent {status.get('agent')!r}, expected 'fake'")
+    expected_base = spec.get('base', 'main')
+    if status.get('base') != expected_base:
+        fail(f"status base {status.get('base')!r}, expected {expected_base!r}")
+    if spec['agent_exit'] is None:
+        if 'exit' in status or 'commits' in status:
+            fail(f'setup failure status has unexpected exit/commits: {status_text!r}')
+    else:
+        if status.get('exit') != str(spec['agent_exit']):
+            fail(f"agent exit {status.get('exit')!r}, expected {spec['agent_exit']}")
+        if status.get('commits') != str(spec['commits']):
+            fail(f"status commits {status.get('commits')!r}, expected {spec['commits']}")
+        if 'finished' not in status:
+            fail(f'finished timestamp missing from status: {status_text!r}')
+
+    for artifact in ('.agent-task.md', '.agent.log', '.agent-status', 'info/exclude'):
+        if result.get(artifact) is None:
+            fail(f'required artifact missing: {artifact}')
+    if 'commit messages' not in result:
+        fail(f'branch {side.branch} was not created')
+
+    ahead = int(side.git('rev-list', '--count', 'base..' + side.branch).strip())
+    if ahead != spec['commits']:
+        fail(f'branch has {ahead} commit(s) ahead of base, expected {spec["commits"]}')
+    if spec['commits']:
+        if result.get('committed files') != b'A\tresult.txt\n':
+            fail(f"committed files {result.get('committed files')!r}, expected result.txt only")
+        contents = result.get('committed contents') or b''
+        if (b'diff --git a/result.txt b/result.txt\n' not in contents
+                or b'+++ b/result.txt\n' not in contents
+                or b'+agent change\n' not in contents):
+            fail('committed result.txt content does not match the fake agent change')
+    else:
+        if result.get('committed files') != b'' or result.get('commit messages') != b'':
+            fail('expected no commits, but the branch differs from base')
+
+    log = result['.agent.log']
+    if case in ('setup-failed', 'setup-errexit'):
+        if b'setup rejected\n' not in log:
+            fail('.agent.log does not record the failing setup hook')
+        if b'== fake (' in log:
+            fail('.agent.log shows the agent launched after setup failure')
+    if case == 'setup-errexit' and b'exit:1\n' not in log:
+        fail(f'exit trap did not observe setup exit 1: {log!r}')
+    if case == 'no-setup' and b'== setup (' in log:
+        fail('.agent.log shows setup ran despite --no-setup')
+    if case not in ('setup-failed', 'setup-errexit') and b'== fake (' not in log:
+        fail('.agent.log does not record the fake agent launch')
+
+    wt = Path(side.env['AGENT_WT_ROOT']) / side.branch.replace('/', '-')
+    changed = (wt / 'result.txt').exists()
+    if changed != spec['changed']:
+        fail(f'worktree result.txt present={changed}, expected {spec["changed"]}')
+
+    argv = result.get('fake-argv')
+    argv_env = result.get('fake-argv.env')
+    if spec['fake'] == 'invoked':
+        if not argv:
+            fail('fake agent was not invoked (fake-argv missing or empty)')
+        if not argv_env or b'stdin=closed\n' not in argv_env:
+            fail(f'fake agent invocation record invalid: {argv_env!r}')
+    elif spec['fake'] == 'not-run':
+        if argv is not None or argv_env is not None:
+            fail('fake agent was invoked during a setup failure')
+    elif spec['fake'] == 'started':
+        if argv is not None or argv_env is not None:
+            fail('fake agent unexpectedly completed during a timeout')
+
+    if case == 'diff-cached-error':
+        if fired is None or not fired.exists():
+            fail('injected cached-diff error did not fire')
+        marker = fired.read_text().splitlines()
+        if marker[0:3] != ['diff', '--cached', '--quiet']:
+            fail(f'injected cached-diff marker unexpected: {marker!r}')
+
+    if case == 'bg':
+        dlog = result.get('dispatch log')
+        if dlog is None:
+            fail('background dispatch log is missing')
+        if b'[done] fake on ' not in dlog:
+            fail(f'background dispatch log lacks done summary: {dlog[:200]!r}')
+        if b'started fake on ' not in result.get('stdout', b''):
+            fail('background CLI did not report the started run')
+
+    if case != 'bg' and spec['agent_exit'] is not None:
+        summary = f"[{spec['state']}] fake on ".encode()
+        if summary not in result.get('stdout', b''):
+            fail(f"CLI stdout lacks {spec['state']} summary")
+
+
 def run_cases(sides):
     for name in ('done', 'failed', 'timeout', 'setup-failed', 'setup-errexit',
                  'diff-cached-error', 'no-change', 'no-setup', 'base', 'bg'):
@@ -206,9 +341,14 @@ def run_cases(sides):
                 args += ['--base', 'base']
             if name == 'bg':
                 args += ['--bg']
+            for extra in ('fake-argv', 'fake-argv.env'):
+                stale = side.root / extra
+                if stale.exists():
+                    stale.unlink()
             env_sh = Path(side.env['AGENT2MIND_STATE'], 'env.sh')
             original_env = env_sh.read_text()
             original_path = side.env['PATH']
+            fired = None
             try:
                 if name == 'setup-errexit':
                     # A failing hook distinguishes set -e (exit 7 before the
@@ -222,10 +362,16 @@ def run_cases(sides):
                     wrapper.mkdir()
                     git_bin = wrapper / 'git'
                     real_git = shutil.which('git')
+                    fired = side.root / name / 'cached-diff-error-fired'
+                    if fired.exists():
+                        fired.unlink()
                     git_bin.write_text(
                         '#!/bin/sh\n'
                         'if [ "$#" -eq 3 ] && [ "$1" = diff ] && [ "$2" = --cached ] '
-                        '&& [ "$3" = --quiet ]; then exit 2; fi\n'
+                        '&& [ "$3" = --quiet ]; then\n'
+                        f'  printf "%s\\n" "$@" >> {shlex.quote(str(fired))}\n'
+                        '  exit 2\n'
+                        'fi\n'
                         f'exec {shlex.quote(real_git)} "$@"\n'
                     )
                     git_bin.chmod(0o755)
@@ -254,7 +400,11 @@ def run_cases(sides):
                 else:
                     raise RuntimeError('background summary never finished')
                 result['dispatch log'] = log.read_bytes()
+            for extra in ('fake-argv', 'fake-argv.env'):
+                path = side.root / extra
+                result[extra] = path.read_bytes() if path.exists() else None
             result.update(side.artifacts())
+            assert_run_case(name, side, result, fired)
             results.append(result)
         compare('run ' + name, *results)
         for args in [('list',), ('log', sides[0].branch), ('log', sides[0].branch, '1')]:
@@ -403,7 +553,8 @@ try:
             bash_bins[tool] = str(path)
             if tool not in rust_bins:
                 raise RuntimeError('cargo did not report executable: ' + tool)
-        sides = [Side(ROOTS[0], bash_bins), Side(ROOTS[1], rust_bins)]
+        sides = [Side(ROOTS[0], bash_bins, 'bash'),
+                 Side(ROOTS[1], rust_bins, 'rust')]
         run_cases(sides)
         cli_cases(sides)
         clean_cases(sides)
