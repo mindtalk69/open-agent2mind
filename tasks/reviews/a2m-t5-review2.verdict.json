@@ -1,0 +1,51 @@
+{
+  "verdict": "reject",
+  "blocking": [
+    {
+      "id": "T5-R1",
+      "severity": "high",
+      "location": "crates/a2m-dispatch/src/wsl.rs:344-369",
+      "finding": "Cleanup can report all stopped while a tagged worker is still alive. match() returns the status of the pipeline's while loop, not grep; there is no pipefail or explicit scanner-status check. A grep error, unsupported scanning option, or unreadable live /proc/<pid>/environ therefore becomes an empty successful scan. The initial scan and every subsequent verification can exit 0 on this false absence. run_cleanup accepts that result, and run_foreground can then stage and commit a tree still being written (run.rs:272-309). T5-R1 is not closed.",
+      "evidence": "Executed the cleanup script's executable body against a same-user Python process carrying a unique A2M_RUN_ID and using prctl(PR_SET_DUMPABLE, 0). A direct grep of its environ returned 2 with Permission denied; cleanup returned 0 and the worker remained running. Also injected a grep function returning 2: cleanup still returned 0. The reproduction explicitly killed and reaped its worker afterward.",
+      "required_change": "Propagate scanner/tool errors and establish a fail-closed policy for live potentially owned processes whose identity cannot be read, distinguishing exited processes and unrelated protected system processes. Do not accept an empty scan as proof when ownership is unknown. Add regressions for scanner failure and an unreadable tagged live process, checking survival independently of the same /proc-environ scanner. Preserve the Windows-side deadline and error-before-commit behavior."
+    },
+    {
+      "id": "T5-R3",
+      "severity": "medium",
+      "location": "crates/a2m-dispatch/src/wsl.rs:257-259; crates/a2m-dispatch/src/cli.rs:107-112,194-209",
+      "finding": "The requested bounded-wait property is not satisfied on every WSL path. run(None) uses an unbounded child.wait() and never constructs cleanup. Both setup (run.rs:249) and the validation probe (run.rs:111-117) invoke that path. The Windows env.sh loader uses unbounded output(), and the initial unknown-agent probe uses unbounded status(). A hung WSL transport, env.sh, or setup script can therefore hang dispatch indefinitely, before the timed-worker watchdog is reached. This applies to the background child as well as foreground execution.",
+      "evidence": "Read all launch call sites and traced timeout=None from setup and validation into Wsl::run's immediate child.wait() return. The 15-second bound in run_cleanup and timeout-plus-60-second bound in watch_worker only apply to timed worker execution, not these calls.",
+      "required_change": "Provide explicit bounded Windows-side waits for WSL env loading, both probe paths, and setup, with bounded termination/cleanup where a tagged process may have started. Preserve Unix behavior. Add hung/slow fake-wsl regressions for these paths."
+    }
+  ],
+  "nonblocking": [
+    {
+      "id": "T5-N1",
+      "location": "crates/a2m-dispatch/src/wsl.rs:921-947,1068-1083,1100-1120",
+      "finding": "The process-test oracle silently skips unreadable environ files just like cleanup, so token_pids(...).is_empty() cannot prove that all owned processes stopped under restricted /proc visibility. Cleanup is invoked through unbounded status(), and isolated tests through unbounded status(); the elapsed-time assertion runs only after return. A hanging scanner or launcher can hang the tests rather than fail the claimed time bound.",
+      "recommendation": "Use independently retained process handles or explicit liveness checks for relevant workers, and enforce test subprocess deadlines rather than checking elapsed time after an unbounded wait."
+    },
+    {
+      "id": "T5-N2",
+      "location": "crates/a2m-dispatch/src/wsl.rs:348-358,366",
+      "finding": "Signals are sent to PIDs captured by an earlier scan without checking process start identity. A tagged process can exit and its PID can be reused by a bystander between scan and signal. Repeated scans address ordinary exits but do not remove this wrong-process race; the current tests do not exercise PID reuse.",
+      "recommendation": "Consider tracking start identity and rechecking it before signaling, or a stronger process ownership primitive where available. Document residual races if the bounded shell scanner remains the chosen mechanism."
+    }
+  ],
+  "checks": [
+    "Reviewed git diff a2m-t5-fix-base...HEAD; exact base d07148e3447ccacbb7a4b2391f0468aece6e29e9 and head 6868c74f7c3a4ee03005f4617139bac268a41e5a. Compared fixes against tasks/agent-a2m-t5-fix.md and read final wsl.rs and cli.rs in full, plus run.rs and recipes.rs call-site context.",
+    "cargo test -p a2m-dispatch && cargo clippy -p a2m-dispatch --all-targets -- -D warnings: passed. Top-level suites: 23 library, 15 CLI, 31 gate, 11 launch, 10 run, and 8 types tests; no failures.",
+    "cargo fmt -p a2m-dispatch --check: passed.",
+    "bash crates/a2m-dispatch/tests/parity.sh: passed, parity: 0 differences; 419 fields compared with 22 declared expected differences excluded.",
+    "T5-R2 appears closed by inspection: UNC worktree/gitdir resolution is case-insensitive and rejects conflicting selectors/distributions; Windows environment() pins the resolved selector before env.sh loading; prevalidation, run/setup/validation launchers, the --bg child, and cleanup retain that selector. Drive-only paths use the selected/default distribution. Existing helper and argv tests cover unset, empty, matching, case variants, and conflicts.",
+    "Timed worker watchdog invokes cleanup on 124/137, polling errors, and deadline expiry. Explicit cleanup spawn/exit/timeout errors return Err before run_foreground's git add/commit; outer cleanup polling is bounded at 15 seconds and does not use child.wait() after expiry. This protection is defeated by the confirmed false-success scanner result.",
+    "Fixed-string, exact NUL-delimited token matching avoids path/argv and near-token matches. Cleanup unsets its inherited tag and excludes its own/scanner PIDs; real-process tests cover detached and TERM-ignoring workers and surviving bystanders.",
+    "Inspected cfg(windows) imports, signatures, Command construction and background flags; no compile issue identified by inspection. --exec is retained. Dispatcher credentials remain in WSL env.sh rather than being copied into launcher argv; inserted run IDs are not secrets.",
+    "Only the requested verdict file was edited; implementation files were not changed."
+  ],
+  "unverified": [
+    "No native Windows build or real Windows/WSL runtime was available; cfg(windows) correctness, real wsl.exe argument semantics, distribution routing, and background process behavior were assessed by inspection and Linux helper/fake-wsl tests only.",
+    "The 15-second slow-cleanup deadline was inspected but not exercised end-to-end with a hung real WSL transport. Existing tests exercise failed cleanup and immediate watchdog expiry, not a slow cleanup deadline or the full no-commit lifecycle after cleanup failure.",
+    "PID reuse and adversarial fork/exec races during scans were not reproduced. The review does not establish race-free termination or ownership verification."
+  ]
+}

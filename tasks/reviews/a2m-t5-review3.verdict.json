@@ -1,0 +1,36 @@
+{
+  "verdict": "accept",
+  "blocking": [],
+  "nonblocking": [
+    {
+      "id": "T5-R3-N1",
+      "location": "crates/a2m-dispatch/src/wsl.rs:1024-1076",
+      "finding": "The healthy_scans=2 case counts grep invocations rather than accepted scans. A control-startup race can consume a healthy invocation before the control is visible, so this case can pass without reaching the intended later-scan failure. It also does not specifically exercise failure of the final post-KILL scan.",
+      "recommendation": "Have the fake scanner count successful control observations, record the reached cleanup phase, and add a final-scan failure case. The implementation's explicit control check on every match call is correct by inspection."
+    },
+    {
+      "id": "T5-R3-N2",
+      "location": "crates/a2m-dispatch/src/wsl.rs:457,1194",
+      "finding": "The no-worker test allows only two seconds for process startup and cleanup, while the implementation itself permits two seconds of initial retry sleeps. The detached parent also has a one-second post-cleanup wait. These margins can fail under severe CI scheduling delays despite correct cleanup; no such failure occurred in this review.",
+      "recommendation": "Use the existing ten-second test deadline for these process waits while retaining the bounded production retries."
+    }
+  ],
+  "checks": [
+    "Reviewed git diff a2m-t5-fix2-base...HEAD -- crates/ against tasks/agent-a2m-t5-fix2.md; base 57719629b36b4670243845e1bac3ebbf099ca2d0, head c34fdbb1439f34add244af833e8b7fc45afd812e. The scoped implementation diff changes only crates/a2m-dispatch/src/wsl.rs.",
+    "T5-R1 is closed: match returns success only when its pipeline consumer observes the control PID. An empty broken scan fails initial retries or immediately fails a later scan; all three exit-0 paths follow an accepted scan, including the final post-KILL scan.",
+    "The control PID is filtered before worker output, so neither worker TERM nor worker KILL receives it. The EXIT trap kills and waits for the control on ordinary success/failure and the installed HUP/INT/TERM exit paths; preflight failures occur before control creation.",
+    "Initial retries add at most 2 seconds of sleeps; TERM polling adds 2 seconds; post-KILL verification adds 0.5 seconds. The unchanged run_cleanup watchdog treats its 15-second expiry as an error, logs inability to confirm cleanup, and refuses success.",
+    "Broken-scan regression checks worker survival through its Child handle and checks for control leaks. Successful cleanup checks the TERM-ignoring worker's SIGKILL status, detached parent completion, empty tagged scan, and surviving bystander handles.",
+    "Reviewed surrounding wsl.rs launcher, distribution, environment, watchdog and cleanup-error handling. No blocking regression found. Coordinator decisions concerning non-dumpable workers, setup/probe/env.sh waits and PID reuse were respected.",
+    "cargo test -p a2m-dispatch: passed, 110 top-level tests, zero failures.",
+    "cargo clippy -p a2m-dispatch --all-targets -- -D warnings: passed.",
+    "cargo fmt -p a2m-dispatch --check: passed.",
+    "git diff --check a2m-t5-fix2-base...HEAD -- crates/: passed."
+  ],
+  "unverified": [
+    "Actual Windows/WSL transport execution was not available on this Linux host; WSL wiring was checked by inspection and the project's fake-WSL tests.",
+    "A strict worst-case script completion time below 15 seconds is not proven: synchronous grep scans and process scheduling have no per-operation deadline. The nominal sleep budget is 4.5 seconds, and the existing Windows-side watchdog fails closed rather than reporting all stopped on expiry.",
+    "Signal-triggered control reaping and the final-scan failure path were inspected but are not directly covered by the added tests. SIGKILL cannot run a shell EXIT trap.",
+    "No heavily loaded CI stress run was performed; the short process-wait margins are recorded as nonblocking test robustness findings."
+  ]
+}
