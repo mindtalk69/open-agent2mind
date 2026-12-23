@@ -196,10 +196,10 @@ Each of T0–T5 has a review task (`review-<id>`, review lane, separate session)
 
 - [ ] **Step 1: Write the failing tests:**
   - `drive_paths`, `spaces_stay_one_arg`, `lowercases_drive_letter`, `wsl_unc_path`, `other_unc_rejected`.
-  - `argv_shape`: `["wsl.exe", ("-d", distro)?, "--cd", <wsl wt>, "--", "env", "GIT_DIR=<wsl git dir>", "GIT_WORK_TREE=<wsl wt>", "timeout", "-k", "30s", "<n>s", "bash", "-c", <script>, "_", args..]`.
+  - `argv_shape`: `["wsl.exe", ("-d", distro)?, "--cd", <wsl wt>, "--exec", "env", "GIT_DIR=<wsl git dir>", "GIT_WORK_TREE=<wsl wt>", "timeout", "-k", "30s", "<n>s", "bash", "-c", <script>, "_", args..]`.
   - `no_secrets_in_argv`: an `Env` holding `OPENAI_API_KEY` produces no argv element containing its value (keys come from the WSL-side `env.sh` only).
 - [ ] **Step 2:** tests fail.
-- [ ] **Step 3:** Implement. `git_dir` = `<common>/worktrees/<wt dir name>` (the worktree's own gitdir). Outer watchdog as in `LocalBash`; on expiry also run `wsl.exe -d <distro> -- pkill -f <wt wsl path>` before returning 137.
+- [ ] **Step 3:** Implement. `git_dir` = `<common>/worktrees/<wt dir name>` (the worktree's own gitdir). Outer watchdog as in `LocalBash`; on expiry also run `wsl.exe -d <distro> --exec pkill -f <wt wsl path>` before returning 137.
 - [ ] **Step 4:** `cargo test -p a2m-dispatch` passes on the Linux and Windows CI jobs.
 - [ ] **Step 5:** Commit `a2m-dispatch: WSL launcher`.
 

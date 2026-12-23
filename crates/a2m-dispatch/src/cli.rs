@@ -78,7 +78,7 @@ printf '%s\0%s\0%s\0' "${AGENT_WT_ROOT:-}" "${AGENT_TIMEOUT:-}" "${AGENT_TEMPLAT
         // env.sh. Convert absolute Linux setting paths for Windows consumers.
         let output = crate::wsl::Wsl::from_env(&env)
             .command()
-            .args(["--", "bash", "-c", WSL_ENV_SCRIPT])
+            .args(["--exec", "bash", "-c", WSL_ENV_SCRIPT])
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .output()?;
@@ -166,7 +166,7 @@ fn prevalidate(agent: &str, task: &Path) -> Result<(), DispatchError> {
             let status = crate::wsl::Wsl::from_env(&Env::from_process())
                 .command()
                 .args([
-                    "--",
+                    "--exec",
                     "bash",
                     "-c",
                     &crate::recipes::probe_script(agent),

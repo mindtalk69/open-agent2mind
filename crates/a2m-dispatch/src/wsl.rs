@@ -91,7 +91,9 @@ impl Wsl {
         argv.extend([
             "--cd".into(),
             worktree.clone(),
-            "--".into(),
+            // Not `--`: that goes through the default Linux shell, which would
+            // expand `$` in the script before bash sees it.
+            "--exec".into(),
             "env".into(),
             format!("GIT_DIR={git_dir}"),
             format!("GIT_WORK_TREE={worktree}"),
@@ -196,7 +198,7 @@ impl Launcher for Wsl {
             })
             .collect();
         cleanup
-            .args(["--", "pkill", "-f", "--", &pattern])
+            .args(["--exec", "pkill", "-f", "--", &pattern])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -344,7 +346,7 @@ set -eu
 [[ -z ${WSLENV:-} && ! -v AGENT2MIND_STATE ]]
 if [[ ${1:-} == -d ]]; then [[ $2 == 'Test Distro' ]]; shift 2; fi
 [[ $1 == --cd ]]; cd "$2"; shift 2
-[[ $1 == -- ]]; shift
+[[ $1 == --exec ]]; shift
 exec "$@"
 "#,
             )
@@ -497,7 +499,7 @@ exec "$@"
                 expected.extend([
                     "--cd",
                     "/mnt/c/wt/x",
-                    "--",
+                    "--exec",
                     "env",
                     "GIT_DIR=/mnt/c/repo/.git/worktrees/x",
                     "GIT_WORK_TREE=/mnt/c/wt/x",
