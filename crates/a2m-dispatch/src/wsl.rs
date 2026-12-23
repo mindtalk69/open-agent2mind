@@ -2,9 +2,10 @@
 
 use std::{
     fs::OpenOptions,
-    io,
+    io::{self, Write},
     path::Path,
     process::{Command, Stdio},
+    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
@@ -46,6 +47,28 @@ pub fn to_wsl_path(p: &Path) -> Result<String, DispatchError> {
     Err(invalid())
 }
 
+/// Distribution named by a WSL UNC path (`\\wsl.localhost\<distro>\...`).
+/// Returns `None` for drive paths, plain Linux paths and non-WSL UNC paths.
+pub fn unc_distro(p: &Path) -> Option<String> {
+    let normalized = p.to_str()?.replace('\\', "/");
+    let mut path = normalized.as_str();
+    if let Some(rest) = path.strip_prefix("//?/") {
+        path = rest;
+    }
+    let unc = path
+        .strip_prefix("//")
+        .or_else(|| path.strip_prefix("UNC/"))?;
+    let mut parts = unc.splitn(3, '/');
+    let host = parts.next().unwrap_or_default();
+    let distro = parts.next().unwrap_or_default();
+    if !(host.eq_ignore_ascii_case("wsl.localhost") || host.eq_ignore_ascii_case("wsl$"))
+        || distro.is_empty()
+    {
+        return None;
+    }
+    Some(distro.to_owned())
+}
+
 pub struct Wsl {
     pub distro: Option<String>,
 }
@@ -57,9 +80,9 @@ impl Wsl {
         }
     }
 
-    fn prefix(&self) -> Vec<String> {
+    fn prefix_for(distro: Option<&str>) -> Vec<String> {
         let mut argv = vec!["wsl.exe".into()];
-        if let Some(distro) = self.distro.as_deref().filter(|d| !d.is_empty()) {
+        if let Some(distro) = distro {
             argv.extend(["-d".into(), distro.into()]);
         }
         argv
@@ -67,14 +90,48 @@ impl Wsl {
 
     /// WSL owns credentials and state. Disable WSLENV forwarding so Windows
     /// settings (including secrets explicitly listed there) cannot leak in.
-    pub(crate) fn command(&self) -> Command {
-        let prefix = self.prefix();
+    pub(crate) fn command_for(&self, distro: Option<&str>) -> Command {
+        let prefix = Self::prefix_for(distro);
         let mut command = Command::new(&prefix[0]);
         command
             .args(&prefix[1..])
             .env("WSLENV", "")
             .env_remove("AGENT2MIND_STATE");
         command
+    }
+
+    /// One distribution for every WSL call in a run. With no selector (unset
+    /// or empty `A2M_WSL_DISTRO`) the UNC path names the distribution;
+    /// otherwise the selector must agree with it (case-insensitive), and the
+    /// worktree and gitdir must not name different distributions.
+    pub fn resolve_distro(&self, paths: &[&Path]) -> Result<Option<String>, DispatchError> {
+        let mut unc: Option<(String, String)> = None;
+        for path in paths {
+            let Some(distro) = unc_distro(path) else {
+                continue;
+            };
+            if let Some((first_path, seen)) = unc.take() {
+                if !seen.eq_ignore_ascii_case(&distro) {
+                    return Err(DispatchError::Refused(format!(
+                        "worktree distribution '{seen}' does not match gitdir distribution '{distro}' (from {first_path} and {})",
+                        path.display(),
+                    )));
+                }
+                unc = Some((first_path, seen));
+                continue;
+            }
+            unc = Some((path.display().to_string(), distro));
+        }
+        let selector = self.distro.as_deref().filter(|d| !d.is_empty());
+        match (selector, unc) {
+            (Some(selector), Some((path, distro))) if !selector.eq_ignore_ascii_case(&distro) => {
+                Err(DispatchError::Refused(format!(
+                    "A2M_WSL_DISTRO '{selector}' does not match WSL distribution '{distro}' from {path}",
+                )))
+            }
+            (Some(selector), _) => Ok(Some(selector.to_owned())),
+            (None, unc) => Ok(unc.map(|(_, distro)| distro)),
+        }
     }
 
     pub fn wsl_argv(
@@ -85,9 +142,10 @@ impl Wsl {
         args: &[String],
         timeout: Option<Duration>,
     ) -> Result<Vec<String>, DispatchError> {
+        let distro = self.resolve_distro(&[worktree, git_dir])?;
         let worktree = to_wsl_path(worktree)?;
         let git_dir = to_wsl_path(git_dir)?;
-        let mut argv = self.prefix();
+        let mut argv = Self::prefix_for(distro.as_deref());
         argv.extend([
             "--cd".into(),
             worktree.clone(),
@@ -167,13 +225,29 @@ impl Launcher for Wsl {
         )?;
         let eol = git_value(worktree, &["config", "--get", "core.eol"], Some("native"))?;
         let script = git_config_script(&autocrlf, &eol, script)?;
-        let argv = self
-            .wsl_argv(worktree, Path::new(&git_dir), &script, args, timeout)
+        let git_dir_path = Path::new(&git_dir);
+        let distro = self
+            .resolve_distro(&[worktree, git_dir_path])
             .map_err(io::Error::other)?;
+        let mut argv = self
+            .wsl_argv(worktree, git_dir_path, &script, args, timeout)
+            .map_err(io::Error::other)?;
+        // Tag every process in this run after GIT_WORK_TREE, so cleanup finds
+        // even descendants that left timeout's process group or rewrote argv.
+        let token = new_run_id();
+        let env_pos = argv
+            .iter()
+            .position(|arg| arg.starts_with("GIT_WORK_TREE="))
+            .ok_or_else(|| io::Error::other("missing GIT_WORK_TREE in WSL argv"))?;
+        argv.insert(env_pos + 1, format!("A2M_RUN_ID={token}"));
         let stdout = OpenOptions::new().create(true).append(true).open(log)?;
-        let mut command = self.command();
-        // command() already includes the optional distribution selector.
-        command.args(&argv[self.prefix().len()..]);
+        let mut command = self.command_for(distro.as_deref());
+        // wsl_argv starts with wsl.exe and the resolved distribution selector.
+        let cd_pos = argv
+            .iter()
+            .position(|arg| arg == "--cd")
+            .ok_or_else(|| io::Error::other("missing --cd in WSL argv"))?;
+        command.args(&argv[cd_pos..]);
         let mut child = command
             .current_dir(worktree)
             .stdin(Stdio::null())
@@ -183,47 +257,30 @@ impl Launcher for Wsl {
         let Some(limit) = timeout else {
             return child.wait().map(|status| status.code().unwrap_or(137));
         };
-        let mut cleanup = self.command();
-        let path = to_wsl_path(worktree).map_err(io::Error::other)?;
-        // pkill takes a regular expression. Escape path metacharacters to
-        // avoid matching another worktree when a directory contains e.g. '.'.
-        let pattern: String = path
-            .chars()
-            .flat_map(|c| {
-                if ".^$*+?()[]{}|\\".contains(c) {
-                    vec!['\\', c]
-                } else {
-                    vec![c]
-                }
-            })
-            .collect();
+        let mut cleanup = self.command_for(distro.as_deref());
         cleanup
-            .args(["--exec", "pkill", "-f", "--", &pattern])
+            .args(["--exec", "bash", "-c", CLEANUP_SCRIPT, "_", &token])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        let log_path = log.to_path_buf();
         std::thread::spawn(move || {
             let started = Instant::now();
             let deadline = limit.saturating_add(Duration::from_secs(60));
             loop {
                 if let Some(status) = child.try_wait()? {
-                    return Ok(status.code().unwrap_or(137));
+                    let code = status.code().unwrap_or(137);
+                    if code == 124 || code == 137 {
+                        // The inner timeout reaped the direct child, but a
+                        // descendant may have left its process group.
+                        run_cleanup(&mut cleanup, &token, &log_path)?;
+                    }
+                    return Ok(code);
                 }
                 if started.elapsed() >= deadline {
                     child.kill()?;
                     child.wait()?;
-                    // Cleanup is best effort and bounded even if WSL is stuck.
-                    if let Ok(mut killer) = cleanup.spawn() {
-                        let started = Instant::now();
-                        while matches!(killer.try_wait(), Ok(None)) {
-                            if started.elapsed() >= Duration::from_secs(5) {
-                                let _ = killer.kill();
-                                let _ = killer.wait();
-                                break;
-                            }
-                            std::thread::sleep(Duration::from_millis(20));
-                        }
-                    }
+                    run_cleanup(&mut cleanup, &token, &log_path)?;
                     return Ok(137);
                 }
                 std::thread::sleep(Duration::from_millis(20));
@@ -234,6 +291,90 @@ impl Launcher for Wsl {
     }
 }
 
+/// Tag for the processes of one run: owning pid, wall clock and a counter.
+static RUN_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn new_run_id() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let count = RUN_COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!("{}-{nanos}-{count}", std::process::id())
+}
+
+/// One fixed cleanup script, run as `wsl.exe [-d d] --exec bash -c <script>
+/// _ <token>`. It finds processes whose `/proc/<pid>/environ` holds exactly
+/// the NUL-delimited entry `A2M_RUN_ID=<token>` (never argv, so a detached
+/// worker that rewrote its command line is still found, and a bystander
+/// whose argv merely contains the path is not), sends TERM, waits a bounded
+/// time, sends KILL, and exits 0 only when none remain. The script's own
+/// environment never carries the tag, and it also skips its own pid, so it
+/// cannot match itself. Processes that exit during the scan are fine.
+pub(crate) const CLEANUP_SCRIPT: &str = r#"token=$1
+self=$$
+match() {
+  grep -l -z -x -F -e "A2M_RUN_ID=$token" /proc/[0-9]*/environ 2>/dev/null \
+    | tr '\0' '\n' \
+    | while IFS= read -r f; do
+      pid=${f#/proc/}
+      pid=${pid%/environ}
+      if [ "$pid" = "$self" ]; then continue; fi
+      printf '%s\n' "$pid"
+    done
+}
+pids=$(match)
+if [ -z "$pids" ]; then exit 0; fi
+kill -TERM $pids 2>/dev/null || true
+i=0
+while [ $i -lt 20 ]; do
+  sleep 0.1
+  pids=$(match)
+  if [ -z "$pids" ]; then exit 0; fi
+  i=$((i + 1))
+done
+kill -KILL $pids 2>/dev/null || true
+sleep 0.5
+pids=$(match)
+if [ -z "$pids" ]; then exit 0; fi
+exit 1
+"#;
+
+/// Run the fixed cleanup script and confirm nothing with this run's tag is
+/// left. The wait is bounded on the Windows side as well. On failure a clear
+/// line is appended to the worker log and an error is returned, so
+/// `run_foreground` refuses to commit a tree that may still be changing.
+fn run_cleanup(cleanup: &mut Command, token: &str, log: &Path) -> io::Result<()> {
+    let mut killer = cleanup.spawn()?;
+    let started = Instant::now();
+    let bound = Duration::from_secs(15);
+    let confirmed = loop {
+        match killer.try_wait()? {
+            Some(status) => break status.success(),
+            None => {
+                if started.elapsed() >= bound {
+                    let _ = killer.kill();
+                    let _ = killer.wait();
+                    break false;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    };
+    if confirmed {
+        return Ok(());
+    }
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(log) {
+        let _ = writeln!(
+            file,
+            "agent-dispatch: WSL cleanup could not confirm all worker processes stopped (A2M_RUN_ID={token}); refusing to commit a tree that may still be changing"
+        );
+    }
+    Err(io::Error::other(
+        "WSL cleanup could not confirm all worker processes stopped",
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,7 +382,7 @@ mod tests {
     #[test]
     fn windows_environment_is_not_forwarded() {
         let launcher = Wsl { distro: None };
-        let command = launcher.command();
+        let command = launcher.command_for(None);
         let overrides: std::collections::BTreeMap<_, _> = command.get_envs().collect();
         assert_eq!(
             overrides.get(std::ffi::OsStr::new("WSLENV")),
@@ -542,5 +683,461 @@ exec "$@"
                     .any(|arg| arg.contains("secret-marker") || arg.contains("private-state"))
             );
         }
+    }
+
+    fn wsl_with(selector: Option<&str>) -> Wsl {
+        Wsl {
+            distro: selector.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn unc_distro_cases() {
+        for path in [
+            r"C:\a\b",
+            "C:/a/b",
+            "/mnt/c/a",
+            "/home/ana/repo",
+            r"\\server\share\x",
+            "//server/share/x",
+            r"\\wsl.localhost\",
+            "relative/path",
+        ] {
+            assert_eq!(unc_distro(Path::new(path)), None, "{path}");
+        }
+        for path in [
+            r"\\wsl.localhost\Ubuntu\home\ana\repo",
+            "//wsl.localhost/Ubuntu/home/ana/repo",
+            r"\\wsl$\Ubuntu\home/ana\repo",
+            r"\\?\UNC\wsl.localhost\Ubuntu\home\ana\repo",
+        ] {
+            assert_eq!(
+                unc_distro(Path::new(path)),
+                Some("Ubuntu".to_owned()),
+                "{path}"
+            );
+        }
+        assert_eq!(
+            unc_distro(Path::new(r"\\WSl.LOCALHOST\Debian\home\ana")),
+            Some("Debian".to_owned())
+        );
+    }
+
+    #[test]
+    fn resolve_distro_cases() {
+        let unc = Path::new(r"\\wsl.localhost\Ubuntu\home\ana\repo");
+        let unc_git = Path::new(r"\\wsl.localhost\Ubuntu\home\ana\repo\.git");
+        let unc_upper = Path::new(r"\\wsl.localhost\UBUNTU\home\ana\repo\.git");
+        let unc_other = Path::new(r"\\wsl.localhost\Debian\home\ana\repo\.git");
+        let drive = Path::new(r"C:\wt\x");
+        let drive_git = Path::new(r"C:\repo\.git\worktrees\x");
+        // No selector: the UNC path names the distribution.
+        assert_eq!(
+            wsl_with(None).resolve_distro(&[unc, unc_git]).unwrap(),
+            Some("Ubuntu".to_owned())
+        );
+        // An empty selector counts as unset.
+        assert_eq!(
+            wsl_with(Some("")).resolve_distro(&[unc, unc_git]).unwrap(),
+            Some("Ubuntu".to_owned())
+        );
+        // A matching selector wins, case-insensitively, keeping its spelling.
+        assert_eq!(
+            wsl_with(Some("Ubuntu"))
+                .resolve_distro(&[unc, unc_git])
+                .unwrap(),
+            Some("Ubuntu".to_owned())
+        );
+        assert_eq!(
+            wsl_with(Some("ubuntu"))
+                .resolve_distro(&[unc, unc_git])
+                .unwrap(),
+            Some("ubuntu".to_owned())
+        );
+        // Drive paths stay on the default distribution; a selector applies.
+        assert_eq!(
+            wsl_with(None).resolve_distro(&[drive, drive_git]).unwrap(),
+            None
+        );
+        assert_eq!(
+            wsl_with(Some("Debian"))
+                .resolve_distro(&[drive, drive_git])
+                .unwrap(),
+            Some("Debian".to_owned())
+        );
+        // Worktree and gitdir agreeing case-insensitively is fine.
+        assert_eq!(
+            wsl_with(None).resolve_distro(&[unc, unc_upper]).unwrap(),
+            Some("Ubuntu".to_owned())
+        );
+        // Both mismatches name both distributions.
+        let err = wsl_with(Some("Debian"))
+            .resolve_distro(&[unc, unc_git])
+            .unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("Debian") && msg.contains("Ubuntu"), "{msg}");
+        let err = wsl_with(None)
+            .resolve_distro(&[unc, unc_other])
+            .unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("Ubuntu") && msg.contains("Debian"), "{msg}");
+    }
+
+    #[test]
+    fn wsl_argv_uses_unc_distro() {
+        let unc = r"\\wsl.localhost\Ubuntu\home\ana\repo";
+        let unc_git = r"\\wsl.localhost\Ubuntu\home\ana\repo\.git";
+        for selector in [None, Some(""), Some("Ubuntu"), Some("UBUNTU")] {
+            let argv = wsl_with(selector)
+                .wsl_argv(Path::new(unc), Path::new(unc_git), "true", &[], None)
+                .unwrap();
+            let expected = selector.filter(|s| !s.is_empty()).unwrap_or("Ubuntu");
+            assert_eq!(argv[0], "wsl.exe");
+            assert_eq!(argv[1], "-d");
+            assert_eq!(argv[2], expected);
+            assert_eq!(argv[3], "--cd");
+            assert_eq!(argv[4], "/home/ana/repo");
+            assert_eq!(argv[5], "--exec");
+            // Still --exec, never the default shell; no run tag here.
+            assert!(!argv.contains(&"--".to_owned()));
+            assert!(!argv.iter().any(|arg| arg.starts_with("A2M_RUN_ID=")));
+        }
+        let err = wsl_with(Some("Debian"))
+            .wsl_argv(Path::new(unc), Path::new(unc_git), "true", &[], None)
+            .unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("Debian") && msg.contains("Ubuntu"), "{msg}");
+        let err = wsl_with(None)
+            .wsl_argv(
+                Path::new(unc),
+                Path::new(r"\\wsl.localhost\Debian\home\ana\repo\.git"),
+                "true",
+                &[],
+                None,
+            )
+            .unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("Ubuntu") && msg.contains("Debian"), "{msg}");
+    }
+
+    #[cfg(unix)]
+    fn token_pids(token: &str) -> Vec<u32> {
+        let needle = format!("A2M_RUN_ID={token}");
+        let mut found = Vec::new();
+        let Ok(entries) = std::fs::read_dir("/proc") else {
+            return found;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(pid): Option<u32> = name.to_str().and_then(|s| s.parse().ok()) else {
+                continue;
+            };
+            if pid == std::process::id() {
+                continue;
+            }
+            let Ok(bytes) = std::fs::read(entry.path().join("environ")) else {
+                continue;
+            };
+            if bytes
+                .split(|byte| *byte == 0)
+                .any(|field| field == needle.as_bytes())
+            {
+                found.push(pid);
+            }
+        }
+        found
+    }
+
+    /// Kill every process carrying `token`, so a failed assertion cannot leak
+    /// sleepers into later tests.
+    #[cfg(unix)]
+    struct Sweep(String);
+
+    #[cfg(unix)]
+    impl Drop for Sweep {
+        fn drop(&mut self) {
+            for pid in token_pids(&self.0) {
+                let _ = Command::new("sh")
+                    .args(["-c", &format!("kill -KILL {pid} 2>/dev/null")])
+                    .status();
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cleanup_script_kills_tagged_leaves_bystanders() {
+        let token = format!("wsl-cleanup-{}", new_run_id());
+        let other = format!("wsl-cleanup-{}", new_run_id());
+        assert_ne!(token, other);
+        let _sweep_tagged = Sweep(token.clone());
+        let _sweep_other = Sweep(other.clone());
+        let marker = format!("/tmp/wsl-cleanup-marker-{}", std::process::id());
+
+        // Detached grandchild: the shell exits at once, leaving a reparented
+        // sleeper whose argv carries no path.
+        let mut detached = Command::new("bash")
+            .args(["-c", &format!("setsid env A2M_RUN_ID={token} sleep 60 &")])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        detached.wait().unwrap();
+        // TERM ignorer under the same tag: only KILL stops it.
+        let mut ignorer = Command::new("env")
+            .args([
+                format!("A2M_RUN_ID={token}"),
+                "bash".into(),
+                "-c".into(),
+                "trap '' TERM; exec sleep 60".into(),
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        // Same tag, already exited: fine.
+        assert!(
+            Command::new("env")
+                .args([format!("A2M_RUN_ID={token}"), "true".into()])
+                .status()
+                .unwrap()
+                .success()
+        );
+        // Bystanders: a different tag, an argv containing a worktree-like
+        // path, and a near-miss variable name. All must survive.
+        let mut bystander = Command::new("env")
+            .args([format!("A2M_RUN_ID={other}"), "sleep".into(), "60".into()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut decoy = Command::new("bash")
+            .args(["-c", &format!("exec -a '{marker} sleep' sleep 60")])
+            .env("A2M_RUN_ID", &other)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut similar = Command::new("env")
+            .args([format!("A2M_RUN_ID2={token}"), "sleep".into(), "60".into()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        // Wait for the detached grandchild to appear.
+        let start = Instant::now();
+        while token_pids(&token).len() < 2 {
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "detached worker never appeared"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+
+        let start = Instant::now();
+        let status = Command::new("bash")
+            .args(["-c", CLEANUP_SCRIPT, "_", &token])
+            .stdin(Stdio::null())
+            .status()
+            .unwrap();
+        let elapsed = start.elapsed();
+        assert!(status.success(), "cleanup failed: {status:?}");
+        assert!(
+            elapsed < Duration::from_secs(10),
+            "cleanup took too long: {elapsed:?}"
+        );
+        assert!(token_pids(&token).is_empty());
+        let _ = ignorer.wait();
+        // Bystanders are untouched.
+        assert_eq!(token_pids(&other).len(), 2);
+        for child in [&bystander, &decoy, &similar] {
+            assert!(
+                std::path::Path::new(&format!("/proc/{}", child.id())).exists(),
+                "bystander {} is gone",
+                child.id()
+            );
+        }
+
+        let _ = bystander.kill();
+        let _ = decoy.kill();
+        let _ = similar.kill();
+        let _ = bystander.wait();
+        let _ = decoy.wait();
+        let _ = similar.wait();
+    }
+
+    #[cfg(unix)]
+    fn write_fake_wsl(root: &std::path::Path, body: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        let fake = root.join("wsl.exe");
+        std::fs::write(&fake, body).unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[cfg(unix)]
+    fn spawn_isolated_child(name: &str, root: &std::path::Path, extra_env: &[(&str, String)]) {
+        let paths = std::env::join_paths(
+            std::iter::once(root.to_path_buf())
+                .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+        )
+        .unwrap();
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", name, "--nocapture"])
+            .env("A2M_WSL_TEST_CHILD", name)
+            .env("PATH", paths)
+            .env("WSLENV", "")
+            .env("AGENT2MIND_STATE", "/nonexistent")
+            .env_remove("BASH_ENV")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        for (key, value) in extra_env {
+            command.env(key, value);
+        }
+        let status = command.status().unwrap();
+        assert!(status.success(), "isolated test {name} failed");
+    }
+
+    #[cfg(unix)]
+    fn init_git_repo(root: &std::path::Path) {
+        for args in [
+            vec!["init", "-q"],
+            vec!["config", "user.name", "Test"],
+            vec!["config", "user.email", "test@localhost"],
+            vec!["config", "commit.gpgsign", "false"],
+            vec!["config", "core.autocrlf", "false"],
+        ] {
+            assert!(
+                Command::new("git")
+                    .current_dir(root)
+                    .args(&args)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_inserts_unique_run_id_after_git_work_tree() {
+        const NAME: &str = "wsl::tests::run_inserts_unique_run_id_after_git_work_tree";
+        if std::env::var("A2M_WSL_TEST_CHILD").as_deref() != Ok(NAME) {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path();
+            write_fake_wsl(
+                root,
+                r#"#!/bin/bash
+set -eu
+if [[ ${1:-} == -d ]]; then shift 2; fi
+[[ ${1:-} == --cd ]]
+cd "$2"; shift 2
+printf '%s\0' "$@" > "$FAKE_ARGV_DIR/capture-$BASHPID.bin"
+[[ ${1:-} == --exec ]]; shift
+exec "$@"
+"#,
+            );
+            let argv_dir = root.join("argv");
+            std::fs::create_dir(&argv_dir).unwrap();
+            spawn_isolated_child(
+                NAME,
+                root,
+                &[("FAKE_ARGV_DIR", argv_dir.to_str().unwrap().to_owned())],
+            );
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        init_git_repo(root);
+        let argv_dir_string = std::env::var("FAKE_ARGV_DIR").unwrap();
+        let argv_dir = std::path::Path::new(&argv_dir_string);
+        let mut tags = Vec::new();
+        for _ in 0..2 {
+            let log = root.join("worker.log");
+            let rc = Wsl { distro: None }
+                .run(root, "exit \"$1\"", &["0".into()], None, &log)
+                .unwrap();
+            assert_eq!(rc, 0);
+        }
+        let mut captures: Vec<_> = std::fs::read_dir(argv_dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        captures.sort();
+        assert_eq!(captures.len(), 2);
+        for capture in captures {
+            let bytes = std::fs::read(&capture).unwrap();
+            let argv: Vec<String> = bytes
+                .split(|byte| *byte == 0)
+                .filter(|field| !field.is_empty())
+                .map(|field| String::from_utf8(field.to_vec()).unwrap())
+                .collect();
+            // --exec, never the default shell.
+            assert!(argv.contains(&"--exec".to_owned()));
+            assert!(!argv.contains(&"--".to_owned()));
+            // wsl_argv itself carries no tag; run() inserts exactly one.
+            let tag_count = argv
+                .iter()
+                .filter(|arg| arg.starts_with("A2M_RUN_ID="))
+                .count();
+            assert_eq!(tag_count, 1);
+            let tag_pos = argv
+                .iter()
+                .position(|arg| arg.starts_with("A2M_RUN_ID="))
+                .unwrap();
+            let tree_pos = argv
+                .iter()
+                .position(|arg| arg.starts_with("GIT_WORK_TREE="))
+                .unwrap();
+            assert_eq!(tag_pos, tree_pos + 1);
+            let tag = argv[tag_pos].clone();
+            assert!(!tags.contains(&tag), "run id reused: {tag}");
+            tags.push(tag);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_cleanup_returns_err_and_logs() {
+        const NAME: &str = "wsl::tests::failed_cleanup_returns_err_and_logs";
+        if std::env::var("A2M_WSL_TEST_CHILD").as_deref() != Ok(NAME) {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path();
+            write_fake_wsl(
+                root,
+                r#"#!/bin/bash
+set -eu
+if [[ ${1:-} == -d ]]; then shift 2; fi
+# Worker calls always carry --cd; the cleanup call never does.
+if [[ ${1:-} != --cd ]]; then exit 1; fi
+cd "$2"; shift 2
+[[ ${1:-} == --exec ]]; shift
+exec "$@"
+"#,
+            );
+            spawn_isolated_child(NAME, root, &[]);
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        init_git_repo(root);
+        let log = root.join("worker.log");
+        let err = Wsl { distro: None }
+            .run(root, "exit 124", &[], Some(Duration::from_secs(5)), &log)
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("could not confirm"),
+            "unexpected error: {err}"
+        );
+        let log_text = std::fs::read_to_string(&log).unwrap();
+        assert!(
+            log_text.contains("WSL cleanup could not confirm all worker processes stopped"),
+            "log lacks cleanup line: {log_text:?}"
+        );
     }
 }

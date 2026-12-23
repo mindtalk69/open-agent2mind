@@ -76,8 +76,12 @@ printf '%s\0%s\0%s\0' "${AGENT_WT_ROOT:-}" "${AGENT_TIMEOUT:-}" "${AGENT_TEMPLAT
     {
         // Only dispatcher settings return from WSL; credentials stay in its
         // env.sh. Convert absolute Linux setting paths for Windows consumers.
-        let output = crate::wsl::Wsl::from_env(&env)
-            .command()
+        // A repository inside WSL gets that distribution's env.sh.
+        let wsl = crate::wsl::Wsl::from_env(&env);
+        let cwd = std::env::current_dir().unwrap_or_default();
+        let distro = wsl.resolve_distro(std::slice::from_ref(&cwd.as_path()))?;
+        let output = wsl
+            .command_for(distro.as_deref())
             .args(["--exec", "bash", "-c", WSL_ENV_SCRIPT])
             .stdin(Stdio::null())
             .stderr(Stdio::null())
@@ -163,8 +167,12 @@ fn prevalidate(agent: &str, task: &Path) -> Result<(), DispatchError> {
         }
         #[cfg(windows)]
         {
-            let status = crate::wsl::Wsl::from_env(&Env::from_process())
-                .command()
+            // Probe in the same distribution the run would use.
+            let wsl = crate::wsl::Wsl::from_env(&Env::from_process());
+            let cwd = std::env::current_dir().unwrap_or_default();
+            let distro = wsl.resolve_distro(std::slice::from_ref(&cwd.as_path()))?;
+            let status = wsl
+                .command_for(distro.as_deref())
                 .args([
                     "--exec",
                     "bash",
