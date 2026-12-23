@@ -341,19 +341,34 @@ self=$$
 unset A2M_RUN_ID
 [[ -d /proc/self ]] || exit 1
 command -v grep >/dev/null || exit 1
+trap 'kill -KILL "$control" 2>/dev/null || true; wait "$control" 2>/dev/null || true' EXIT
+trap 'exit 1' HUP INT TERM
+env A2M_RUN_ID="$token" sleep 60 &
+control=$!
 match() {
   local scanner=$BASHPID
   # grep scans binary environments in one pass; -z and -x match a complete
   # NUL-delimited entry. Exits and protected system environments are normal.
-  grep -l -z -x -F -e "A2M_RUN_ID=$token" /proc/[0-9]*/environ 2>/dev/null |
-  while IFS= read -r f; do
-    pid=${f#/proc/}
-    pid=${pid%/environ}
-    if [[ $pid == "$self" || $pid == "$scanner" || $pid == "$BASHPID" ]]; then continue; fi
-    printf '%s\n' "$pid"
-  done
+  # Same-user non-dumpable processes also have unreadable environ and are
+  # not detected: an accepted limit (ssh-agent and gpg-agent are normally unreadable).
+  grep -l -z -x -F -e "A2M_RUN_ID=$token" /proc/[0-9]*/environ 2>/dev/null | {
+    local found=0
+    while IFS= read -r f; do
+      pid=${f#/proc/}
+      pid=${pid%/environ}
+      if [[ $pid == "$control" ]]; then found=1; continue; fi
+      if [[ $pid == "$self" || $pid == "$scanner" || $pid == "$BASHPID" ]]; then continue; fi
+      printf '%s\n' "$pid"
+    done
+    [[ $found == 1 ]]
+  }
 }
-pids=$(match) || exit 1
+i=0
+until pids=$(match); do
+  if [ $i -ge 20 ]; then exit 1; fi
+  sleep 0.1 || exit 1
+  i=$((i + 1))
+done
 if [ -z "$pids" ]; then exit 0; fi
 kill -TERM $pids 2>/dev/null || true
 i=0
@@ -430,13 +445,18 @@ mod tests {
     #[test]
     fn cleanup_does_not_match_itself_or_its_scanner() {
         let token = new_run_id();
-        let output = Command::new("bash")
-            .args(["-c", CLEANUP_SCRIPT, "_", &token])
-            .env("A2M_RUN_ID", &token)
-            .env_remove("BASH_ENV")
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
+        let _sweep = Sweep(token.clone());
+        let mut cleanup = TestChild(
+            Command::new("bash")
+                .args(["-c", CLEANUP_SCRIPT, "_", &token])
+                .env("A2M_RUN_ID", &token)
+                .env_remove("BASH_ENV")
+                .spawn()
+                .unwrap(),
+        );
+        let status = wait_for_exit(&mut cleanup, Duration::from_secs(2));
+        assert!(status.success(), "{status:?}");
+        assert!(token_pids(&token).is_empty(), "control leaked");
     }
 
     #[cfg(unix)]
@@ -974,6 +994,90 @@ exec "$@"
     }
 
     #[cfg(unix)]
+    fn wait_for_exit(child: &mut TestChild, deadline: Duration) -> std::process::ExitStatus {
+        let start = Instant::now();
+        loop {
+            if let Some(status) = child.0.try_wait().unwrap() {
+                return status;
+            }
+            assert!(
+                start.elapsed() < deadline,
+                "child did not exit before deadline"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn cleanup_script_rejects_broken_scans() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let real_grep = Command::new("bash")
+            .args(["-c", "command -v grep"])
+            .env_remove("BASH_ENV")
+            .output()
+            .unwrap();
+        assert!(real_grep.status.success());
+        let real_grep = String::from_utf8(real_grep.stdout).unwrap();
+        // Fail immediately, or after cleanup has already used healthy scans.
+        for healthy_scans in [0, 2] {
+            let tmp = tempfile::tempdir().unwrap();
+            let token = new_run_id();
+            let _sweep = Sweep(token.clone());
+            let ready = tmp.path().join("ready");
+            let mut worker = TestChild(
+                Command::new("bash")
+                    .args(["-c", "trap '' TERM; : > \"$1\"; exec sleep 60", "_"])
+                    .arg(&ready)
+                    .env("A2M_RUN_ID", &token)
+                    .env_remove("BASH_ENV")
+                    .spawn()
+                    .unwrap(),
+            );
+            let start = Instant::now();
+            while !ready.exists() {
+                assert!(start.elapsed() < Duration::from_secs(5));
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let grep = tmp.path().join("grep");
+            std::fs::write(
+                &grep,
+                "#!/bin/bash\nread -r remaining < \"$GREP_STATE\"\n\
+                 (( remaining > 0 )) || exit 2\n\
+                 printf '%s\\n' \"$((remaining - 1))\" > \"$GREP_STATE\"\n\
+                 exec \"$REAL_GREP\" \"$@\"\n",
+            )
+            .unwrap();
+            std::fs::set_permissions(&grep, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let state = tmp.path().join("scans");
+            std::fs::write(&state, healthy_scans.to_string()).unwrap();
+            let paths = std::env::join_paths(
+                std::iter::once(tmp.path().to_path_buf())
+                    .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+            )
+            .unwrap();
+            let mut cleanup = TestChild(
+                Command::new("bash")
+                    .args(["-c", CLEANUP_SCRIPT, "_", &token])
+                    .env("PATH", paths)
+                    .env("GREP_STATE", &state)
+                    .env("REAL_GREP", real_grep.trim())
+                    .env_remove("BASH_ENV")
+                    .spawn()
+                    .unwrap(),
+            );
+            let status = wait_for_exit(&mut cleanup, Duration::from_secs(10));
+            assert!(worker.0.try_wait().unwrap().is_none(), "worker exited");
+            assert!(
+                !status.success(),
+                "broken scan reported success ({healthy_scans})"
+            );
+            assert_eq!(token_pids(&token), vec![worker.0.id()], "control leaked");
+        }
+    }
+
+    #[cfg(unix)]
     #[test]
     fn cleanup_script_kills_tagged_leaves_bystanders() {
         let token = format!("wsl-cleanup-{}", new_run_id());
@@ -1066,11 +1170,15 @@ exec "$@"
         }
 
         let start = Instant::now();
-        let status = Command::new("bash")
-            .args(["-c", CLEANUP_SCRIPT, "_", &token])
-            .stdin(Stdio::null())
-            .status()
-            .unwrap();
+        let mut cleanup = TestChild(
+            Command::new("bash")
+                .args(["-c", CLEANUP_SCRIPT, "_", &token])
+                .env_remove("BASH_ENV")
+                .stdin(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        let status = wait_for_exit(&mut cleanup, Duration::from_secs(10));
         let elapsed = start.elapsed();
         assert!(status.success(), "cleanup failed: {status:?}");
         assert!(
@@ -1079,8 +1187,11 @@ exec "$@"
         );
         assert!(token_pids(&token).is_empty());
         use std::os::unix::process::ExitStatusExt;
-        assert_eq!(ignorer.0.wait().unwrap().signal(), Some(9));
-        detached.0.wait().unwrap();
+        assert_eq!(
+            wait_for_exit(&mut ignorer, Duration::from_secs(1)).signal(),
+            Some(9)
+        );
+        assert!(wait_for_exit(&mut detached, Duration::from_secs(1)).success());
         // Bystanders are untouched.
         assert_eq!(token_pids(&other).len(), 2);
         for child in [&mut bystander, &mut decoy, &mut similar] {
