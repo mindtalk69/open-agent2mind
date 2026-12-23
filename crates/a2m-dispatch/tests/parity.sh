@@ -60,15 +60,20 @@ def normalized(value):
     return re.sub(rb'\bpid [0-9]+\b', b'pid <PID>', value)
 
 
-def compare(case, left, right):
-    global DIFFERENCES, CHECKS
+def compare(case, left, right, expected=None):
+    global DIFFERENCES, CHECKS, EXPECTED
     for field in sorted(left.keys() | right.keys()):
         CHECKS += 1
         a, b = normalized(left.get(field)), normalized(right.get(field))
         if a == b:
             continue
-        DIFFERENCES += 1
-        print(f'\nDIFFERENCE {DIFFERENCES}: {case}: {field}', flush=True)
+        if expected and expected.get(field) == (a, b):
+            EXPECTED += 1
+            label = 'EXPECTED (Rust matches xit( only at a word start)'
+        else:
+            DIFFERENCES += 1
+            label = f'DIFFERENCE {DIFFERENCES}'
+        print(f'\n{label}: {case}: {field}', flush=True)
         # Keep whitespace and final-newline differences visible without changing
         # the bytes used for comparison. NULs in fake-agent records are escaped.
         a = a.decode('utf-8', 'backslashreplace').replace('\0', r'\0')
@@ -215,6 +220,121 @@ def run_cases(sides):
                     *(side.invoke('agent-dispatch', *args) for side in sides))
 
 
+def cli_cases(sides):
+    for side in sides:
+        side.fixture('cli')
+    for attempt in range(2):
+        results = []
+        for side in sides:
+            result = side.invoke('agent-dispatch', 'init')
+            for name in ('tasks/TEMPLATE.md', '.gitignore'):
+                path = side.repo / name
+                result[name] = path.read_bytes() if path.exists() else None
+            results.append(result)
+        compare(f'init attempt {attempt + 1}', *results)
+    for args in [(), ('help',), ('--help',), ('-h',), ('bogus',),
+                 ('run',), ('run', 'fake', 'branch'),
+                 ('run', 'fake', 'branch', 'absent.md'),
+                 ('run', 'unknown', 'branch', 'absent.md'),
+                 ('run', 'fake', 'branch', 'absent.md', '--bogus'),
+                 ('run', 'fake', 'branch', 'absent.md', '--base'),
+                 ('run', 'fake', 'branch', 'absent.md', '--timeout'),
+                 ('log',), ('clean',), ('log', 'missing'), ('list',)]:
+        compare('CLI ' + ' '.join(args),
+                *(side.invoke('agent-dispatch', *args) for side in sides))
+    # Validation with a real brief, plus repeated worktree/branch refusals.
+    for side in sides:
+        side.fixture('refusals')
+    for case in ('bad-base', 'existing-branch', 'existing-worktree'):
+        results = []
+        for side in sides:
+            args = ['run', 'fake', side.branch, str(side.task)]
+            if case == 'bad-base':
+                args += ['--base', 'missing-ref']
+            elif case == 'existing-branch':
+                side.git('branch', side.branch)
+            else:
+                Path(side.env['AGENT_WT_ROOT'], side.branch.replace('/', '-')).mkdir(parents=True)
+            result = side.invoke('agent-dispatch', *args)
+            result.update(side.artifacts())
+            results.append(result)
+        compare(case, *results)
+    for side in sides:
+        side.fixture('orphan-log')
+        root = Path(side.env['AGENT_WT_ROOT'])
+        root.mkdir()
+        (root / 'orphan.dispatch.log').write_text(''.join(f'line {i}\n' for i in range(75)))
+    for args in [('list',), ('log', 'orphan'), ('log', 'orphan', '2'),
+                 ('clean', 'orphan'), ('clean', 'missing', '--force')]:
+        compare('orphan ' + ' '.join(args),
+                *(side.invoke('agent-dispatch', *args) for side in sides))
+
+
+def clean_cases(sides):
+    for name in ('merged', 'unmerged', 'dirty'):
+        for side in sides:
+            side.fixture('clean-' + name)
+            side.env['FAKE_MODE'] = 'no-change' if name == 'merged' else 'done'
+        compare('prepare clean ' + name,
+                *(side.invoke('agent-dispatch', 'run', 'fake', side.branch,
+                              str(side.task)) for side in sides))
+        if name == 'dirty':
+            for side in sides:
+                wt = Path(side.env['AGENT_WT_ROOT'], side.branch.replace('/', '-'))
+                (wt / 'seed.txt').write_text('uncommitted\n')
+        for force in (False, True):
+            results = []
+            for side in sides:
+                args = ['clean', side.branch] + (['--force'] if force else [])
+                result = side.invoke('agent-dispatch', *args)
+                result.update(side.artifacts())
+                wt = Path(side.env['AGENT_WT_ROOT'], side.branch.replace('/', '-'))
+                result['worktree exists'] = f'{wt.exists()}\n'.encode()
+                log = Path(str(wt) + '.dispatch.log')
+                result['dispatch log exists'] = f'{log.exists()}\n'.encode()
+                results.append(result)
+            compare(f'clean {name} force={force}', *results)
+
+
+def gate_cases(sides):
+    for name in ('in-scope', 'out-of-scope', 'deleted-test', 'added-skip',
+                 'bad-base', 'bad-head', 'missing-brief', 'empty-diff',
+                 'docs', 'tests', 'access', 'word-xit', 'substring-xit'):
+        results = []
+        for side in sides:
+            side.fixture('gate-' + name)
+            file = 'change.rs'
+            if name == 'deleted-test':
+                file = 'sample.test.js'
+                (side.repo / file).unlink()
+            else:
+                file = {'docs': 'change.md', 'tests': 'change.test.js',
+                        'access': 'change.controller.ts'}.get(name, file)
+                text = {'added-skip': 'it.skip("later", () => {});\n',
+                        'word-xit': 'xit("later", () => {});\n',
+                        'substring-xit': 'process::exit(0);\n'}.get(name, 'change\n')
+                (side.repo / file).write_text(text)
+            side.git('add', '-A')
+            side.git('commit', '-qm', 'gate change')
+            side.task.write_text('Gate fixture\n\nFiles: ' +
+                                 ('other.rs' if name == 'out-of-scope' else file) + '\n')
+            brief = side.task if name != 'missing-brief' else side.task.with_name('missing.md')
+            base = 'missing-ref' if name == 'bad-base' else 'base'
+            head = {'bad-head': 'missing-ref', 'empty-diff': 'base'}.get(name, 'HEAD')
+            results.append(side.invoke('gate-push', '-C', str(side.repo),
+                                       str(brief), base, head, '--dry'))
+        # Exempt only the exact known pair. Any other output/exit/stderr change
+        # in this case still counts, including a change to the expected result.
+        expected = None
+        if name == 'substring-xit':
+            expected = {
+                'exit': (b'1\n', b'0\n'),
+                'stdout': (b'{"verdict":"escalate","failed":"test_skipped","extra":""}\n',
+                           b'{"verdict":"dry-ok","mode":"offline-only","asked":"none","files":["change.rs"]}\n'),
+            }
+        compare('gate --dry ' + name, *results, expected=expected)
+
+
 try:
     with tempfile.TemporaryDirectory(prefix='a2m-parity-bash-') as bash_root, \
          tempfile.TemporaryDirectory(prefix='a2m-parity-rust-') as rust_root:
@@ -243,6 +363,9 @@ try:
                 raise RuntimeError('cargo did not report executable: ' + tool)
         sides = [Side(ROOTS[0], bash_bins), Side(ROOTS[1], rust_bins)]
         run_cases(sides)
+        cli_cases(sides)
+        clean_cases(sides)
+        gate_cases(sides)
         print(f'\nCompared {CHECKS} fields; {EXPECTED} expected differences excluded.')
         print(f'parity: {DIFFERENCES} differences', flush=True)
 except Exception as error:
