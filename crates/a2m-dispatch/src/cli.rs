@@ -10,9 +10,10 @@ use std::{
 #[cfg(unix)]
 use std::process::Stdio;
 
+#[cfg(unix)]
+use crate::launch::Launcher;
 use crate::{
-    duration::parse_duration, env::Env, error::DispatchError, launch::Launcher, layout::Layout,
-    run::RunArgs,
+    duration::parse_duration, env::Env, error::DispatchError, layout::Layout, run::RunArgs,
 };
 
 const RUN_USAGE: &str = "usage: agent-dispatch run <agent> <branch> <task-file> [--base ref] [--timeout dur] [--no-setup] [--bg]";

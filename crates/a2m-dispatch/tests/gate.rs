@@ -254,6 +254,8 @@ fn start_mock(
         loop {
             match listener.accept() {
                 Ok((stream, _)) => {
+                    // Windows hands the listener's non-blocking mode to accepted sockets.
+                    stream.set_nonblocking(false).unwrap();
                     thread_hits.fetch_add(1, Ordering::SeqCst);
                     handle_mock(stream, status, body, &tx);
                 }
@@ -439,7 +441,8 @@ fn missing_brief_exits_2() {
         outcome.stdout,
         format!(
             "{{\"verdict\":\"error\",\"reason\":\"no_brief: {}\"}}\n",
-            missing.display()
+            // A JSON string: Windows path separators are escaped.
+            missing.display().to_string().replace('\\', "\\\\")
         )
     );
 }
