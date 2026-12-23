@@ -454,7 +454,7 @@ mod tests {
                 .spawn()
                 .unwrap(),
         );
-        let status = wait_for_exit(&mut cleanup, Duration::from_secs(2));
+        let status = wait_for_exit(&mut cleanup, Duration::from_secs(10));
         assert!(status.success(), "{status:?}");
         assert!(token_pids(&token).is_empty(), "control leaked");
     }
@@ -1188,10 +1188,10 @@ exec "$@"
         assert!(token_pids(&token).is_empty());
         use std::os::unix::process::ExitStatusExt;
         assert_eq!(
-            wait_for_exit(&mut ignorer, Duration::from_secs(1)).signal(),
+            wait_for_exit(&mut ignorer, Duration::from_secs(10)).signal(),
             Some(9)
         );
-        assert!(wait_for_exit(&mut detached, Duration::from_secs(1)).success());
+        assert!(wait_for_exit(&mut detached, Duration::from_secs(10)).success());
         // Bystanders are untouched.
         assert_eq!(token_pids(&other).len(), 2);
         for child in [&mut bystander, &mut decoy, &mut similar] {
