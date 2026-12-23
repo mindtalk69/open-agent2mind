@@ -35,6 +35,18 @@ fn refused(message: impl Into<String>) -> DispatchError {
     DispatchError::Refused(message.into())
 }
 
+#[cfg(any(windows, test))]
+fn wsl_launcher(env: &mut Env, paths: &[&Path]) -> Result<crate::wsl::Wsl, DispatchError> {
+    let wsl = crate::wsl::Wsl::from_env(env);
+    let distro = wsl.resolve_distro(paths)?;
+    // Pin a UNC selection for probes, drive-based worktrees and background
+    // re-execution, so they also use the distribution that supplied env.sh.
+    if let Some(distro) = &distro {
+        env.0.insert("A2M_WSL_DISTRO".into(), distro.clone());
+    }
+    Ok(crate::wsl::Wsl { distro })
+}
+
 /// Only these dispatcher settings may cross back from the credential shell.
 fn environment() -> Result<Env, DispatchError> {
     let env = Env::from_process();
@@ -77,11 +89,23 @@ printf '%s\0%s\0%s\0' "${AGENT_WT_ROOT:-}" "${AGENT_TIMEOUT:-}" "${AGENT_TEMPLAT
         // Only dispatcher settings return from WSL; credentials stay in its
         // env.sh. Convert absolute Linux setting paths for Windows consumers.
         // A repository inside WSL gets that distribution's env.sh.
-        let wsl = crate::wsl::Wsl::from_env(&env);
-        let cwd = std::env::current_dir().unwrap_or_default();
-        let distro = wsl.resolve_distro(std::slice::from_ref(&cwd.as_path()))?;
+        let cwd = std::env::current_dir()?;
+        // Outside a repository (for example, `--help`) there is no gitdir.
+        let git_dir = git(&cwd, &["rev-parse", "--absolute-git-dir"])
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| {
+                PathBuf::from(
+                    String::from_utf8_lossy(&output.stdout).trim_end_matches(['\r', '\n']),
+                )
+            });
+        let mut paths = vec![cwd.as_path()];
+        if let Some(git_dir) = &git_dir {
+            paths.push(git_dir.as_path());
+        }
+        let wsl = wsl_launcher(&mut env, &paths)?;
         let output = wsl
-            .command_for(distro.as_deref())
+            .command_for(wsl.distro.as_deref())
             .args(["--exec", "bash", "-c", WSL_ENV_SCRIPT])
             .stdin(Stdio::null())
             .stderr(Stdio::null())
@@ -147,7 +171,7 @@ fn dispatch_log_abs(layout: &Layout, branch: &str) -> PathBuf {
 
 /// Repository-independent agent and task checks, matching the reference order
 /// (agent, then task file, both before `main_root` discovery).
-fn prevalidate(agent: &str, task: &Path) -> Result<(), DispatchError> {
+fn prevalidate(agent: &str, task: &Path, _env: &Env) -> Result<(), DispatchError> {
     if !crate::recipes::KNOWN_AGENTS.contains(&agent) {
         #[cfg(unix)]
         {
@@ -168,11 +192,9 @@ fn prevalidate(agent: &str, task: &Path) -> Result<(), DispatchError> {
         #[cfg(windows)]
         {
             // Probe in the same distribution the run would use.
-            let wsl = crate::wsl::Wsl::from_env(&Env::from_process());
-            let cwd = std::env::current_dir().unwrap_or_default();
-            let distro = wsl.resolve_distro(std::slice::from_ref(&cwd.as_path()))?;
+            let wsl = crate::wsl::Wsl::from_env(_env);
             let status = wsl
-                .command_for(distro.as_deref())
+                .command_for(wsl.distro.as_deref())
                 .args([
                     "--exec",
                     "bash",
@@ -347,14 +369,14 @@ fn run(args: &[String], env: &Env) -> Result<i32, DispatchError> {
             option => return Err(refused(format!("unknown option '{option}'"))),
         }
     }
-    prevalidate(&run.agent, &run.task)?;
+    prevalidate(&run.agent, &run.task, env)?;
     run.timeout = parse_duration(&timeout)?;
     let layout = Layout::discover(&std::env::current_dir()?, env)?;
-    run_platform(&run, &layout, &timeout, bg)
+    run_platform(&run, &layout, &timeout, bg, env)
 }
 
 #[cfg(not(any(unix, windows)))]
-fn run_platform(_: &RunArgs, _: &Layout, _: &str, _: bool) -> Result<i32, DispatchError> {
+fn run_platform(_: &RunArgs, _: &Layout, _: &str, _: bool, _: &Env) -> Result<i32, DispatchError> {
     Err(refused(
         "run requires the Unix bash launcher; WSL support is not available yet",
     ))
@@ -366,16 +388,21 @@ fn run_platform(
     layout: &Layout,
     timeout: &str,
     bg: bool,
+    _env: &Env,
 ) -> Result<i32, DispatchError> {
     #[cfg(unix)]
     let launcher = crate::launch::LocalBash;
     #[cfg(windows)]
-    let launcher = crate::wsl::Wsl::from_env(&Env::from_process());
+    let launcher = crate::wsl::Wsl::from_env(_env);
     if bg {
         let (task, base) = crate::run::validate(args, layout, &launcher)?;
         fs::create_dir_all(wt_root_abs(layout))?;
         let log = fs::File::create(dispatch_log_abs(layout, &args.branch))?;
         let mut command = Command::new(std::env::current_exe()?);
+        #[cfg(windows)]
+        if let Some(distro) = _env.get("A2M_WSL_DISTRO") {
+            command.env("A2M_WSL_DISTRO", distro);
+        }
         command
             .arg("run")
             .arg(&args.agent)
@@ -581,6 +608,66 @@ fn clean(layout: &Layout, args: &[String]) -> Result<(), DispatchError> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unc_distribution_is_retained_for_later_drive_worktrees() {
+        for selector in [None, Some(""), Some("Ubuntu"), Some("UBUNTU")] {
+            let mut env = Env::default();
+            if let Some(selector) = selector {
+                env.0.insert("A2M_WSL_DISTRO".into(), selector.into());
+            }
+            let initial = wsl_launcher(
+                &mut env,
+                &[Path::new(r"\\wsl.localhost\Ubuntu\home\ana\repo")],
+            )
+            .unwrap();
+            let later = crate::wsl::Wsl::from_env(&env);
+            let argv = later
+                .wsl_argv(
+                    Path::new("C:/wt/worker"),
+                    Path::new("C:/repo/.git/worktrees/worker"),
+                    "true",
+                    &[],
+                    None,
+                )
+                .unwrap();
+            assert_eq!(
+                &argv[..3],
+                &["wsl.exe", "-d", initial.distro.as_deref().unwrap()]
+            );
+            let error = later
+                .resolve_distro(&[Path::new(r"\\wsl.localhost\Debian\home\ana\worker")])
+                .unwrap_err();
+            assert!(error.to_string().contains("Ubuntu") || error.to_string().contains("UBUNTU"));
+            assert!(error.to_string().contains("Debian"));
+        }
+    }
+
+    #[test]
+    fn cli_distribution_accounts_for_unc_gitdir() {
+        let mut env = Env::default();
+        let wsl = wsl_launcher(
+            &mut env,
+            &[
+                Path::new("C:/wt/worker"),
+                Path::new(r"\\wsl.localhost\Ubuntu\home\ana\repo\.git\worktrees\worker"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(wsl.distro.as_deref(), Some("Ubuntu"));
+        assert_eq!(env.get("A2M_WSL_DISTRO"), Some("Ubuntu"));
+        let error = wsl_launcher(
+            &mut Env::default(),
+            &[
+                Path::new(r"\\wsl.localhost\Debian\home\ana\worker"),
+                Path::new(r"\\wsl.localhost\Ubuntu\home\ana\repo\.git\worktrees\worker"),
+            ],
+        )
+        .err()
+        .unwrap()
+        .to_string();
+        assert!(error.contains("Debian") && error.contains("Ubuntu"));
+    }
 
     #[test]
     fn wsl_env_settings_come_from_linux_home() {
