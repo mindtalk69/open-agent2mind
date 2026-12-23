@@ -98,20 +98,19 @@ body {
 }
 
 .launcher-mark {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: var(--logo-container-bg);
-  border: 1px solid var(--logo-container-border);
-  box-shadow: var(--logo-container-shadow);
-  display: grid;
-  place-items: center;
+  width: 36px;
+  height: 36px;
   flex: none;
 }
 
-.launcher-mark svg {
-  width: 18px;
-  height: 18px;
+.launcher-name {
+  display: flex;
+  flex-direction: column;
+}
+
+.launcher-name small {
+  font-size: 12px;
+  color: var(--text-secondary);
 }
 
 .launcher-brand b {

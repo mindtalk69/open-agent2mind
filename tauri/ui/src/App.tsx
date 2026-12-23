@@ -1,3 +1,4 @@
+import appIcon from "./assets/app-icon.svg";
 import * as React from "react";
 import { Alert, AlertDescription, AlertTitle } from "./components/ui/alert";
 import { Button } from "./components/ui/button";
@@ -224,21 +225,11 @@ export default function App() {
       <section className="launcher-route" aria-label="Fleet overview">
         <FleetCanvas mode={fleetMode} />
         <div className="launcher-brand">
-          <span className="launcher-mark" aria-hidden="true">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="var(--selection)"
-              strokeWidth="2"
-              strokeLinecap="round"
-            >
-              <circle cx="6" cy="6" r="2.5" />
-              <circle cx="18" cy="12" r="2.5" />
-              <circle cx="6" cy="18" r="2.5" />
-              <path d="M8.3 7.1 15.7 10.9M8.3 16.9l7.4-3.8" />
-            </svg>
+          <img className="launcher-mark" src={appIcon} alt="" />
+          <span className="launcher-name">
+            <b>open-agent2mind</b>
+            <small>Part of the agent2mind project</small>
           </span>
-          <b>open-agent2mind</b>
         </div>
 
         <div className="launcher-pitch">
