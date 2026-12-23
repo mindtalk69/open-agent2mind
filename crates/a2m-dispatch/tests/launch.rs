@@ -16,6 +16,20 @@ use std::time::{Duration, Instant};
 use a2m_dispatch::launch::{Launcher, LocalBash};
 use a2m_dispatch::recipes::{KNOWN_AGENTS, probe_script, worker_script};
 
+fn isolated(name: &str) -> bool {
+    if std::env::var("A2M_LAUNCH_TEST_CHILD").as_deref() == Ok(name) {
+        return false;
+    }
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name, "--nocapture"])
+        .env("A2M_LAUNCH_TEST_CHILD", name)
+        .env_remove("BASH_ENV")
+        .status()
+        .unwrap();
+    assert!(status.success(), "isolated test {name} failed");
+    true
+}
+
 const ALL_BINS: &[&str] = &[
     "codex",
     "opencode",
@@ -169,6 +183,9 @@ fn have_script() -> bool {
 
 #[test]
 fn known_agents_match_reference() {
+    if isolated("known_agents_match_reference") {
+        return;
+    }
     assert_eq!(
         KNOWN_AGENTS,
         &[
@@ -194,6 +211,9 @@ fn known_agents_match_reference() {
 
 #[test]
 fn argv_per_agent() {
+    if isolated("argv_per_agent") {
+        return;
+    }
     let setup = setup();
     let prompt = "hello agent";
     write_prompt(&setup.work, &format!("{prompt}\n"));
@@ -268,6 +288,9 @@ fn argv_per_agent() {
 
 #[test]
 fn prompt_verbatim() {
+    if isolated("prompt_verbatim") {
+        return;
+    }
     let setup = setup();
     let content = "a \"b\" 'c' $HOME `id` 100% \\n ünï\nsecond line\n";
     write_prompt(&setup.work, content);
@@ -301,6 +324,9 @@ fn prompt_verbatim() {
 
 #[test]
 fn stdin_closed() {
+    if isolated("stdin_closed") {
+        return;
+    }
     let setup = setup();
     write_prompt(&setup.work, "hello\n");
     write_env(
@@ -318,6 +344,9 @@ fn stdin_closed() {
 
 #[test]
 fn goose_trims_openai_v1() {
+    if isolated("goose_trims_openai_v1") {
+        return;
+    }
     let setup = setup();
     write_prompt(&setup.work, "hello\n");
     write_env(
@@ -333,6 +362,9 @@ fn goose_trims_openai_v1() {
 
 #[test]
 fn template_agent() {
+    if isolated("template_agent") {
+        return;
+    }
     let setup = setup();
     let prompt = "hello template";
     write_prompt(&setup.work, &format!("{prompt}\n"));
@@ -389,6 +421,9 @@ fn template_agent() {
 
 #[test]
 fn a2m_agent_env_called_with_agent_id() {
+    if isolated("a2m_agent_env_called_with_agent_id") {
+        return;
+    }
     let setup = setup();
     write_prompt(&setup.work, "hello\n");
     write_env(&setup.state, "a2m_agent_env(){ export SEEN_ID=\"$1\"; }\n");
@@ -401,6 +436,9 @@ fn a2m_agent_env_called_with_agent_id() {
 
 #[test]
 fn timeout_kills_stubborn_agent() {
+    if isolated("timeout_kills_stubborn_agent") {
+        return;
+    }
     let setup = setup();
     write_prompt(&setup.work, "hello\n");
     write_env(&setup.state, "");
@@ -430,6 +468,9 @@ fn timeout_kills_stubborn_agent() {
 
 #[test]
 fn exit_code_passes_through() {
+    if isolated("exit_code_passes_through") {
+        return;
+    }
     let setup = setup();
     write_prompt(&setup.work, "hello\n");
     write_env(&setup.state, "");
@@ -440,6 +481,9 @@ fn exit_code_passes_through() {
 
 #[test]
 fn log_appended() {
+    if isolated("log_appended") {
+        return;
+    }
     let setup = setup();
     write_env(&setup.state, "");
     let out = setup.work.join("log.argv");
@@ -483,6 +527,9 @@ fn log_appended() {
 
 #[test]
 fn timed_launcher_preserves_exit_and_fractional_timeout() {
+    if isolated("timed_launcher_preserves_exit_and_fractional_timeout") {
+        return;
+    }
     let setup = setup();
     let log = setup.work.join("timed.log");
     let started = Instant::now();

@@ -4,6 +4,8 @@ pub enum DispatchError {
     NotGitRepo,
     #[error("invalid duration '{0}'")]
     BadDuration(String),
+    #[error("{0}")]
+    Refused(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error("{0}")]
