@@ -1,4 +1,3 @@
 fn main() {
-    eprintln!("usage: agent-dispatch init|run|list|log|clean|help");
-    std::process::exit(1);
+    std::process::exit(a2m_dispatch::cli::main(std::env::args().collect()))
 }

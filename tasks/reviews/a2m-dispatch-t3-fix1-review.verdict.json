@@ -1,0 +1,27 @@
+{
+  "verdict": "reject",
+  "reviewer": "copilot/auto",
+  "task": "a2m-dispatch-t3-fix1",
+  "base": "70a3885",
+  "head": "65fa909",
+  "findings": [
+    {
+      "id": "C1",
+      "severity": "blocking",
+      "file": "crates/a2m-dispatch/src/cli.rs",
+      "line": 430,
+      "summary": "clean accepts branch '..', letting --force remove a linked worktree outside AGENT_WT_ROOT."
+    }
+  ],
+  "checks": [
+    "cargo test -p a2m-dispatch --offline: passed",
+    "cargo clippy --workspace --all-targets --offline -- -D warnings: passed",
+    "cargo fmt --check: passed",
+    "Confirmed run/list/log/clean/background filesystem paths resolve relative AGENT_WT_ROOT against main_root; added regression tests cover list and clean from a subdirectory and linked worktree.",
+    "Inspected prevalidate probe: agent input is passed as an argv value and only used as a case/validated template key; it is not interpolated into the probe script.",
+    "Reproduced clean .. --force with relative AGENT_WT_ROOT in an isolated temporary repository; it successfully removed a linked worktree located outside that root."
+  ],
+  "unverified": [
+    "Windows behavior was not exercised; CLI integration tests are Unix-only."
+  ]
+}
