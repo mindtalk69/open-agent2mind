@@ -1,0 +1,19 @@
+{
+  "verdict": "accept",
+  "blocking": [],
+  "nonblocking": [],
+  "checks": [
+    "Reviewed git diff a2m-t04-fix2-base...HEAD, exact base ce55ff9ceee893d073c850c4a322e22d83181f9d and head 9ff8daf9d07cc110afd6279fd766682caebbf84a, against R1/N1 in tasks/reviews/a2m-t04-parity-review.verdict.json and tasks/agent-a2m-t04-fix2.md. No implementation or reference files edited.",
+    "R1 resolved: parity.sh:189-320 declares independent expectations for all ten named run cases. At lines 403-409 each side collects artifacts and calls assert_run_case before cross-side comparison. Assertions require CLI exit, status presence/state/agent/base, agent exit and status commit count where applicable, actual branch commit count, required artifacts, expected committed files/content, worktree change presence, and relevant launch/setup/summary evidence. Setup failures require no agent invocation; no-change requires zero commits; background requires state=done and a done dispatch summary.",
+    "Cached-diff coverage is non-vacuous: parity.sh:360-377 injects status 2 for exactly git diff --cached --quiet and writes an invocation marker. Lines 301-306 require that marker on each side and check its argument sequence; the case also requires successful completion and the expected commit.",
+    "N1 resolved: parity.sh:344-347 removes stale fake invocation records before every run. Lines 403-405 collect fake-argv and fake-argv.env into the compared result. compare() retains NUL-delimited argument boundaries and normalizes both temporary fixture roots at lines 56-63. Applicable completed cases require nonempty argv and stdin=closed; setup-failed and timeout cases require absent completed invocation records.",
+    "bash crates/a2m-dispatch/tests/parity.sh: exit 0; compared 419 fields, excluded 22 exact expected differences, reported parity: 0 differences. The 20 additional fields are the two fake invocation records for each of the ten run cases.",
+    "Anti-vacuity regression probes executed in memory from git show HEAD:crates/a2m-dispatch/tests/parity.sh, without changing tracked files. Independently forced failed and timeout fixtures to FAKE_MODE=done and FAKE_EXIT=0 on each side, for four probes total. Every probe exited 2 with parity harness expectation missed: run failed/timeout [bash/rust]: CLI exit b'0\\n', expected 1. Rust-only probes first allowed the corresponding unaltered Bash case to pass, proving guards execute for both sides.",
+    "cargo test --offline -p a2m-dispatch: exit 0, all 75 integration tests passed, including isolated child tests. cargo clippy --offline -p a2m-dispatch --all-targets -- -D warnings, cargo fmt -p a2m-dispatch --check, and bash -n crates/a2m-dispatch/tests/parity.sh: all exit 0."
+  ],
+  "unverified": [
+    "Negative execution probes focused on the requested failed/timeout forced-success regression; individual missing-artifact, wrong-commit, suppressed-injection and argv-boundary mutations were not separately executed. Their guards and comparison paths were inspected and passed in the unmodified harness.",
+    "Timeout invocation is inferred from the agent-launch log, result.txt change, terminal timeout state and exit 124. The fake wrapper sleeps before exec of fake-agent, so timeout intentionally has no fake-argv or fake-argv.env record; no separate pre-sleep invocation marker is asserted.",
+    "This re-review does not extend the harness beyond its existing cases. Prior review limitations for transient running states, background non-success paths, built-in agent recipes, additional argument/environment variants and live gate responses remain outside this fix."
+  ]
+}
