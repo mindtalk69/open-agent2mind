@@ -4,7 +4,7 @@ use std::{
     fs::OpenOptions,
     io::{self, Write},
     path::Path,
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
@@ -265,29 +265,53 @@ impl Launcher for Wsl {
             .stderr(Stdio::null());
         let log_path = log.to_path_buf();
         std::thread::spawn(move || {
-            let started = Instant::now();
-            let deadline = limit.saturating_add(Duration::from_secs(60));
-            loop {
-                if let Some(status) = child.try_wait()? {
-                    let code = status.code().unwrap_or(137);
-                    if code == 124 || code == 137 {
-                        // The inner timeout reaped the direct child, but a
-                        // descendant may have left its process group.
-                        run_cleanup(&mut cleanup, &token, &log_path)?;
-                    }
-                    return Ok(code);
-                }
-                if started.elapsed() >= deadline {
-                    child.kill()?;
-                    child.wait()?;
-                    run_cleanup(&mut cleanup, &token, &log_path)?;
-                    return Ok(137);
-                }
-                std::thread::sleep(Duration::from_millis(20));
-            }
+            watch_worker(
+                &mut child,
+                &mut cleanup,
+                &token,
+                &log_path,
+                limit.saturating_add(Duration::from_secs(60)),
+            )
         })
         .join()
         .map_err(|_| io::Error::other("launcher watchdog panicked"))?
+    }
+}
+
+fn watch_worker(
+    child: &mut Child,
+    cleanup: &mut Command,
+    token: &str,
+    log: &Path,
+    deadline: Duration,
+) -> io::Result<i32> {
+    let started = Instant::now();
+    loop {
+        let status = match child.try_wait() {
+            Ok(status) => status,
+            Err(error) => {
+                run_cleanup(cleanup, token, log)?;
+                return Err(error);
+            }
+        };
+        if let Some(status) = status {
+            let code = status.code().unwrap_or(137);
+            if code == 124 || code == 137 {
+                // A descendant may have left timeout's process group.
+                run_cleanup(cleanup, token, log)?;
+            }
+            return Ok(code);
+        }
+        if started.elapsed() >= deadline {
+            let stopped = child.kill();
+            // Cleanup must still run if terminating the Windows transport
+            // fails. Do not introduce an unbounded wait after the watchdog.
+            let _ = child.try_wait();
+            run_cleanup(cleanup, token, log)?;
+            stopped?;
+            return Ok(137);
+        }
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -313,29 +337,35 @@ pub(crate) fn new_run_id() -> String {
 /// cannot match itself. Processes that exit during the scan are fine.
 pub(crate) const CLEANUP_SCRIPT: &str = r#"token=$1
 self=$$
+# The scanner's children must not inherit a tag from its caller either.
+unset A2M_RUN_ID
+[[ -d /proc/self ]] || exit 1
+command -v grep >/dev/null || exit 1
 match() {
-  grep -l -z -x -F -e "A2M_RUN_ID=$token" /proc/[0-9]*/environ 2>/dev/null \
-    | tr '\0' '\n' \
-    | while IFS= read -r f; do
-      pid=${f#/proc/}
-      pid=${pid%/environ}
-      if [ "$pid" = "$self" ]; then continue; fi
-      printf '%s\n' "$pid"
-    done
+  local scanner=$BASHPID
+  # grep scans binary environments in one pass; -z and -x match a complete
+  # NUL-delimited entry. Exits and protected system environments are normal.
+  grep -l -z -x -F -e "A2M_RUN_ID=$token" /proc/[0-9]*/environ 2>/dev/null |
+  while IFS= read -r f; do
+    pid=${f#/proc/}
+    pid=${pid%/environ}
+    if [[ $pid == "$self" || $pid == "$scanner" || $pid == "$BASHPID" ]]; then continue; fi
+    printf '%s\n' "$pid"
+  done
 }
-pids=$(match)
+pids=$(match) || exit 1
 if [ -z "$pids" ]; then exit 0; fi
 kill -TERM $pids 2>/dev/null || true
 i=0
 while [ $i -lt 20 ]; do
-  sleep 0.1
-  pids=$(match)
+  sleep 0.1 || exit 1
+  pids=$(match) || exit 1
   if [ -z "$pids" ]; then exit 0; fi
   i=$((i + 1))
 done
 kill -KILL $pids 2>/dev/null || true
-sleep 0.5
-pids=$(match)
+sleep 0.5 || exit 1
+pids=$(match) || exit 1
 if [ -z "$pids" ]; then exit 0; fi
 exit 1
 "#;
@@ -345,39 +375,107 @@ exit 1
 /// line is appended to the worker log and an error is returned, so
 /// `run_foreground` refuses to commit a tree that may still be changing.
 fn run_cleanup(cleanup: &mut Command, token: &str, log: &Path) -> io::Result<()> {
-    let mut killer = cleanup.spawn()?;
-    let started = Instant::now();
-    let bound = Duration::from_secs(15);
-    let confirmed = loop {
-        match killer.try_wait()? {
-            Some(status) => break status.success(),
-            None => {
-                if started.elapsed() >= bound {
-                    let _ = killer.kill();
-                    let _ = killer.wait();
-                    break false;
+    let result = (|| {
+        let mut killer = cleanup.spawn()?;
+        let started = Instant::now();
+        loop {
+            match killer.try_wait() {
+                Ok(Some(status)) if status.success() => return Ok(()),
+                Ok(Some(status)) => {
+                    return Err(io::Error::other(format!("cleanup exited {status}")));
                 }
-                std::thread::sleep(Duration::from_millis(20));
+                Ok(None) if started.elapsed() < Duration::from_secs(15) => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                outcome => {
+                    let _ = killer.kill();
+                    // Do not block past the Windows-side deadline on a failed
+                    // termination. A failed wait must use the same log path.
+                    let _ = killer.try_wait();
+                    return match outcome {
+                        Err(error) => Err(error),
+                        _ => Err(io::Error::new(io::ErrorKind::TimedOut, "cleanup timed out")),
+                    };
+                }
             }
         }
-    };
-    if confirmed {
-        return Ok(());
-    }
+    })();
+    let Err(error) = result else { return Ok(()) };
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(log) {
         let _ = writeln!(
             file,
-            "agent-dispatch: WSL cleanup could not confirm all worker processes stopped (A2M_RUN_ID={token}); refusing to commit a tree that may still be changing"
+            "agent-dispatch: WSL cleanup could not confirm all worker processes stopped (A2M_RUN_ID={token}): {error}; refusing to commit a tree that may still be changing"
         );
     }
-    Err(io::Error::other(
-        "WSL cleanup could not confirm all worker processes stopped",
-    ))
+    Err(io::Error::other(format!(
+        "WSL cleanup could not confirm all worker processes stopped: {error}"
+    )))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cleanup_spawn_failure_returns_err_and_logs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let log = tmp.path().join("worker.log");
+        let mut cleanup = Command::new(tmp.path().join("missing-wsl.exe"));
+        assert!(run_cleanup(&mut cleanup, "spawn-failure", &log).is_err());
+        let text = std::fs::read_to_string(log).expect("cleanup failure must be logged");
+        assert!(text.contains("could not confirm all worker processes stopped"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn cleanup_does_not_match_itself_or_its_scanner() {
+        let token = new_run_id();
+        let output = Command::new("bash")
+            .args(["-c", CLEANUP_SCRIPT, "_", &token])
+            .env("A2M_RUN_ID", &token)
+            .env_remove("BASH_ENV")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn watchdog_cleans_up_and_refuses_failed_cleanup() {
+        let tmp = tempfile::tempdir().unwrap();
+        let marker = tmp.path().join("cleaned");
+        let log = tmp.path().join("worker.log");
+        for cleanup_code in ["0", "1"] {
+            let mut worker = TestChild(Command::new("sleep").arg("60").spawn().unwrap());
+            let mut cleanup = Command::new("bash");
+            cleanup.args([
+                "-c",
+                "printf cleaned > \"$1\"; exit \"$2\"",
+                "_",
+                marker.to_str().unwrap(),
+                cleanup_code,
+            ]);
+            let result = watch_worker(
+                &mut worker.0,
+                &mut cleanup,
+                "watchdog-test",
+                &log,
+                Duration::ZERO,
+            );
+            assert_eq!(std::fs::read_to_string(&marker).unwrap(), "cleaned");
+            std::fs::remove_file(&marker).unwrap();
+            if cleanup_code == "0" {
+                assert_eq!(result.unwrap(), 137);
+            } else {
+                assert!(result.is_err());
+                assert!(
+                    std::fs::read_to_string(&log)
+                        .unwrap()
+                        .contains("could not confirm")
+                );
+            }
+        }
+    }
 
     #[test]
     fn windows_environment_is_not_forwarded() {
@@ -865,38 +963,59 @@ exec "$@"
     }
 
     #[cfg(unix)]
+    struct TestChild(std::process::Child);
+
+    #[cfg(unix)]
+    impl Drop for TestChild {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    #[cfg(unix)]
     #[test]
     fn cleanup_script_kills_tagged_leaves_bystanders() {
         let token = format!("wsl-cleanup-{}", new_run_id());
-        let other = format!("wsl-cleanup-{}", new_run_id());
+        let other = format!("{token}-other");
         assert_ne!(token, other);
         let _sweep_tagged = Sweep(token.clone());
         let _sweep_other = Sweep(other.clone());
         let marker = format!("/tmp/wsl-cleanup-marker-{}", std::process::id());
 
-        // Detached grandchild: the shell exits at once, leaving a reparented
-        // sleeper whose argv carries no path.
-        let mut detached = Command::new("bash")
-            .args(["-c", &format!("setsid env A2M_RUN_ID={token} sleep 60 &")])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        detached.wait().unwrap();
+        // Detached grandchild whose argv carries no path. Retain its parent
+        // to reap it rather than leaving a zombie with the host's PID 1.
+        let mut detached = TestChild(
+            Command::new("bash")
+                .args([
+                    "-c",
+                    &format!("setsid env A2M_RUN_ID={token} sleep 60 & wait"),
+                ])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
         // TERM ignorer under the same tag: only KILL stops it.
-        let mut ignorer = Command::new("env")
-            .args([
-                format!("A2M_RUN_ID={token}"),
-                "bash".into(),
-                "-c".into(),
-                "trap '' TERM; exec sleep 60".into(),
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let ready = tmp.path().join("ready");
+        let mut ignorer = TestChild(
+            Command::new("env")
+                .args([
+                    format!("A2M_RUN_ID={token}"),
+                    "bash".into(),
+                    "-c".into(),
+                    "trap '' TERM; : > \"$1\"; exec sleep 60".into(),
+                    "_".into(),
+                    ready.to_str().unwrap().into(),
+                ])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
         // Same tag, already exited: fine.
         assert!(
             Command::new("env")
@@ -907,31 +1026,38 @@ exec "$@"
         );
         // Bystanders: a different tag, an argv containing a worktree-like
         // path, and a near-miss variable name. All must survive.
-        let mut bystander = Command::new("env")
-            .args([format!("A2M_RUN_ID={other}"), "sleep".into(), "60".into()])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let mut decoy = Command::new("bash")
-            .args(["-c", &format!("exec -a '{marker} sleep' sleep 60")])
-            .env("A2M_RUN_ID", &other)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let mut similar = Command::new("env")
-            .args([format!("A2M_RUN_ID2={token}"), "sleep".into(), "60".into()])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
+        let mut bystander = TestChild(
+            Command::new("env")
+                .args([format!("A2M_RUN_ID={other}"), "sleep".into(), "60".into()])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        let mut decoy = TestChild(
+            Command::new("bash")
+                .args(["-c", &format!("exec -a '{marker} sleep' sleep 60")])
+                .env("A2M_RUN_ID", &other)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        let mut similar = TestChild(
+            Command::new("env")
+                .args([format!("A2M_RUN_ID2={token}"), "sleep".into(), "60".into()])
+                .env("UNRELATED", format!("value\nA2M_RUN_ID={token}"))
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
         // Wait for the detached grandchild to appear.
         let start = Instant::now();
-        while token_pids(&token).len() < 2 {
+        while token_pids(&token).len() < 2 || !ready.exists() || token_pids(&other).len() < 2 {
             assert!(
                 start.elapsed() < Duration::from_secs(5),
                 "detached worker never appeared"
@@ -952,23 +1078,14 @@ exec "$@"
             "cleanup took too long: {elapsed:?}"
         );
         assert!(token_pids(&token).is_empty());
-        let _ = ignorer.wait();
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(ignorer.0.wait().unwrap().signal(), Some(9));
+        detached.0.wait().unwrap();
         // Bystanders are untouched.
         assert_eq!(token_pids(&other).len(), 2);
-        for child in [&bystander, &decoy, &similar] {
-            assert!(
-                std::path::Path::new(&format!("/proc/{}", child.id())).exists(),
-                "bystander {} is gone",
-                child.id()
-            );
+        for child in [&mut bystander, &mut decoy, &mut similar] {
+            assert!(child.0.try_wait().unwrap().is_none(), "bystander exited");
         }
-
-        let _ = bystander.kill();
-        let _ = decoy.kill();
-        let _ = similar.kill();
-        let _ = bystander.wait();
-        let _ = decoy.wait();
-        let _ = similar.wait();
     }
 
     #[cfg(unix)]
@@ -1127,17 +1244,26 @@ exec "$@"
         let root = tmp.path();
         init_git_repo(root);
         let log = root.join("worker.log");
-        let err = Wsl { distro: None }
-            .run(root, "exit 124", &[], Some(Duration::from_secs(5)), &log)
-            .unwrap_err();
-        assert!(
-            err.to_string().contains("could not confirm"),
-            "unexpected error: {err}"
-        );
-        let log_text = std::fs::read_to_string(&log).unwrap();
-        assert!(
-            log_text.contains("WSL cleanup could not confirm all worker processes stopped"),
-            "log lacks cleanup line: {log_text:?}"
-        );
+        for code in ["124", "137"] {
+            std::fs::write(&log, "").unwrap();
+            let err = Wsl { distro: None }
+                .run(
+                    root,
+                    "exit \"$1\"",
+                    &[code.into()],
+                    Some(Duration::from_secs(5)),
+                    &log,
+                )
+                .unwrap_err();
+            assert!(
+                err.to_string().contains("could not confirm"),
+                "unexpected error: {err}"
+            );
+            let log_text = std::fs::read_to_string(&log).unwrap();
+            assert!(
+                log_text.contains("WSL cleanup could not confirm all worker processes stopped"),
+                "log lacks cleanup line: {log_text:?}"
+            );
+        }
     }
 }
