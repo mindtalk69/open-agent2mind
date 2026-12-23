@@ -40,7 +40,7 @@ const TEMPLATE_RECIPE: &str = r#"run_agent() {
 }
 run_agent "$1""#;
 
-const PRELUDE: &str = r#"[ -f "${AGENT2MIND_STATE:-$HOME/.config/agent2mind}/env.sh" ] && . "${AGENT2MIND_STATE:-$HOME/.config/agent2mind}/env.sh"
+pub(crate) const PRELUDE: &str = r#"[ -f "${AGENT2MIND_STATE:-$HOME/.config/agent2mind}/env.sh" ] && . "${AGENT2MIND_STATE:-$HOME/.config/agent2mind}/env.sh"
 set -euo pipefail
 die()  { echo "agent-dispatch: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "'$1' not found in PATH"; }
