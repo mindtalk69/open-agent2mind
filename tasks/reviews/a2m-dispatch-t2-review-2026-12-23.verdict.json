@@ -1,0 +1,62 @@
+{
+  "reviewer": "muse",
+  "branch": "agent/muse/review-a2m-dispatch-t2-r882b8b877bc12e67",
+  "base": "fd9cc323574f3e4fb0d06d27bf250dc17c3e71fc",
+  "head": "47a251932866374d34f2b2f7ad879c03f01f5009",
+  "verdict": "accept",
+  "findings": [
+    {
+      "id": "R1",
+      "severity": "nit",
+      "file": "crates/a2m-dispatch/src/run.rs",
+      "line": 183,
+      "claim": "Exclude list adds .agent-prompt; the reference ensure_excludes writes only .agent-task.md, .agent.log, .agent-status.",
+      "evidence": "reference/agent-dispatch.sh:45-47 lists three names; run.rs:180-184 writes four. Brief tasks/a2m-dispatch-t2.md order-of-work step 3 explicitly requires all four, so the implementation follows the brief. No action."
+    },
+    {
+      "id": "R2",
+      "severity": "nit",
+      "file": "crates/a2m-dispatch/src/run.rs",
+      "line": 167,
+      "claim": "fd-lock guard covers exclude-file appends plus worktree add; the script holds flock only around git worktree add.",
+      "evidence": "reference stark lines 161-164: ensure_excludes runs before flock. run.rs:167-189 holds _guard across the exclude block and worktree add. Wider scope is safe and serializes concurrent exclude appends (parallel_runs asserts each name appears exactly once). No action."
+    },
+    {
+      "id": "R3",
+      "severity": "nit",
+      "file": "crates/a2m-dispatch/src/run.rs",
+      "line": 26,
+      "claim": "setup_script runs with set -e active inside setup_deps; the script invokes setup_deps as the condition of `if !`, where bash disables set -e for the function body.",
+      "evidence": "reference line 172 `if ! setup_deps >> .agent.log 2>&1` vs setup_script() composing PRELUDE (set -euo pipefail) + setup_deps + bare `setup_deps` call, launched with timeout None. A hook whose intermediate command fails but final command succeeds fails setup in Rust, passes in the script. Brief requires setup_script to behave like setup_deps under set -euo pipefail, so this follows the brief. No action."
+    },
+    {
+      "id": "R4",
+      "severity": "nit",
+      "file": "crates/a2m-dispatch/src/run.rs",
+      "line": 258,
+      "claim": "Identity fallback triggers on any whitespace-only user.email; the script falls back only when the substitution is empty.",
+      "evidence": "reference line 198 `[[ -n $(git config user.email || true) ]]` (command substitution strips only trailing newlines, so a single space counts as set) vs run.rs:258 all(u8::is_ascii_whitespace). Real configs are never a bare space; identity_fallback test passes. No action."
+    },
+    {
+      "id": "R5",
+      "severity": "nit",
+      "file": "crates/a2m-dispatch/src/run.rs",
+      "line": 250,
+      "claim": "Non-1 errors from git diff --cached --quiet return Err(Git); the script's `if ! git diff --cached --quiet` treats any nonzero as 'has changes' and attempts a commit.",
+      "evidence": "run.rs:250-254 checks status.code() == Some(1) and routes other failures through checked(). Failing loudly on a broken index is strictly safer than attempting a commit. No action."
+    }
+  ],
+  "checks_run": [
+    "cargo test -p a2m-dispatch: all suites pass (run 8/8 incl. 31s stubborn-agent timeout case, launch, types; each run.rs/launch.rs test re-executes as an isolated child and the child line is ok, so no zero-test vacuous pass)",
+    "cargo clippy --workspace --all-targets -- -D warnings: clean",
+    "cargo fmt --check: clean (exit 0)",
+    "grep for std::env::set_var/remove_var/set_current_dir in src and tests: none (isolation via Command env, per T1-R1)",
+    "scope: git diff --stat base..head touches exactly the five allowed files (error.rs, recipes.rs, run.rs, tests/run.rs, tests/launch.rs); launch.rs diff adds only isolated() guards, no removed or skipped tests (agy script(1) skip pre-exists)",
+    "fd-lock = 4 already present in base Cargo.toml:22, so no new dependency",
+    "PROMPT_HEAD byte-parity with reference preamble proven by happy_path, which extracts the reference prompt text and asserts equality (passed)"
+  ],
+  "unverified": [
+    "Post-worktree unhandled errors (launcher IO failure, git add/commit hook failure) leave the worktree, branch and a `running` .agent-status behind in both implementations (Rust `?` propagation vs script set -e with no trap): parity confirmed by code inspection only, no dedicated test, and the brief requires no cleanup.",
+    "Two parallel runs against the same branch name (lock serializes, loser gets a Git error rather than the friendly Refused message in both implementations) is not exercised; parallel_runs covers distinct branches only."
+  ]
+}
