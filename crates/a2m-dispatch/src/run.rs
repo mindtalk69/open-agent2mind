@@ -76,12 +76,12 @@ fn write_status(worktree: &Path, status: &Status) -> Result<(), DispatchError> {
     )?)
 }
 
-pub fn run_foreground(
+/// Validate without creating any run artifacts; return the absolute task and base.
+pub fn validate(
     args: &RunArgs,
     layout: &Layout,
     launcher: &dyn Launcher,
-    out: &mut dyn Write,
-) -> Result<State, DispatchError> {
+) -> Result<(PathBuf, String), DispatchError> {
     let agent = &args.agent;
     let branch = &args.branch;
     let root = &layout.main_root;
@@ -154,6 +154,20 @@ pub fn run_foreground(
         )));
     }
 
+    Ok((task, base))
+}
+
+pub fn run_foreground(
+    args: &RunArgs,
+    layout: &Layout,
+    launcher: &dyn Launcher,
+    out: &mut dyn Write,
+) -> Result<State, DispatchError> {
+    let (task, base) = validate(args, layout, launcher)?;
+    let agent = &args.agent;
+    let branch = &args.branch;
+    let root = &layout.main_root;
+    let worktree = layout.wt_path(branch);
     fs::create_dir_all(&layout.wt_root)?;
     let mut lock = fd_lock::RwLock::new(
         OpenOptions::new()

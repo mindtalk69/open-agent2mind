@@ -1,0 +1,339 @@
+#![cfg(unix)]
+
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+    time::{Duration, Instant},
+};
+
+struct Repo {
+    tmp: tempfile::TempDir,
+}
+impl Repo {
+    fn new() -> Self {
+        let repo = Self {
+            tmp: tempfile::tempdir().unwrap(),
+        };
+        fs::create_dir(repo.path().join("repo")).unwrap();
+        fs::create_dir(repo.path().join("state")).unwrap();
+        fs::create_dir(repo.path().join("home")).unwrap();
+        repo.git(&["init", "-q", "-b", "main"]);
+        repo.git(&["config", "user.name", "Test"]);
+        repo.git(&["config", "user.email", "test@localhost"]);
+        repo.git(&["config", "commit.gpgsign", "false"]);
+        fs::write(repo.path().join("repo/seed"), "seed").unwrap();
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "-qm", "initial"]);
+        fs::write(repo.path().join("task.md"), "Do a task\n").unwrap();
+        repo.env_sh("");
+        repo
+    }
+    fn path(&self) -> &Path {
+        self.tmp.path()
+    }
+    fn command(&self, program: &str) -> Command {
+        let mut cmd = Command::new(program);
+        cmd.current_dir(self.path().join("repo"))
+            .env("HOME", self.path().join("home"))
+            .env("AGENT2MIND_STATE", self.path().join("state"))
+            .env_remove("AGENT_WT_ROOT")
+            .env_remove("AGENT_TIMEOUT")
+            .env_remove("AGENT_TEMPLATE")
+            .env_remove("BASH_ENV")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1");
+        cmd
+    }
+    fn git(&self, args: &[&str]) -> Output {
+        let out = self.command("git").args(args).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out
+    }
+    fn cli(&self, args: &[&str]) -> Output {
+        self.command(env!("CARGO_BIN_EXE_agent-dispatch"))
+            .args(args)
+            .output()
+            .unwrap()
+    }
+    fn env_sh(&self, extra: &str) {
+        let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-agent");
+        fs::write(self.path().join("state/env.sh"), format!(
+            "export A2M_RUN_FAKE='bash {}'\nexport FAKE_OUT='{}'\nexport FAKE_EXIT=0\nunset FAKE_SLEEP\n{extra}\n",
+            fake.display(), self.path().join("argv").display())).unwrap();
+    }
+    fn run(&self, branch: &str, options: &[&str]) -> Output {
+        let task = self.path().join("task.md");
+        let mut args = vec!["run", "fake", branch, task.to_str().unwrap(), "--no-setup"];
+        args.extend(options);
+        self.cli(&args)
+    }
+    fn wt(&self, branch: &str) -> std::path::PathBuf {
+        self.path()
+            .join(".worktrees/repo")
+            .join(branch.replace('/', "-"))
+    }
+}
+fn stdout(out: &Output) -> String {
+    String::from_utf8(out.stdout.clone()).unwrap()
+}
+fn error(out: Output, message: &str) {
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        format!("agent-dispatch: {message}\n")
+    );
+}
+
+#[test]
+fn bg_returns_immediately() {
+    let repo = Repo::new();
+    repo.env_sh("export FAKE_SLEEP=2");
+    let start = Instant::now();
+    let out = repo.run("agent/bg", &["--bg"]);
+    assert!(start.elapsed() < Duration::from_secs(2));
+    assert!(out.status.success(), "{out:?}");
+    let text = stdout(&out);
+    assert!(text.starts_with("started fake on 'agent/bg' in background (pid "));
+    assert!(text.ends_with(&format!(
+        "worktree: {}\ncheck:    agent-dispatch list | agent-dispatch log agent/bg\n",
+        repo.wt("agent/bg").display()
+    )));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let log = fs::read_to_string(repo.path().join(".worktrees/repo/agent-bg.dispatch.log"))
+            .unwrap_or_default();
+        if log.contains("[done] fake") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "background run did not finish: {log}"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert!(
+        fs::read_to_string(repo.wt("agent/bg").join(".agent-status"))
+            .unwrap()
+            .starts_with("state=done")
+    );
+    assert!(
+        repo.cli(&["log", "agent/bg"])
+            .stdout
+            .windows(10)
+            .any(|s| s == b"fake-agent")
+    );
+}
+
+#[test]
+fn list_format() {
+    let repo = Repo::new();
+    assert_eq!(stdout(&repo.cli(&["list"])), "no agent worktrees\n");
+    assert!(repo.run("agent/list", &[]).status.success());
+    let status = fs::read_to_string(repo.wt("agent/list").join(".agent-status")).unwrap();
+    fs::write(
+        repo.path().join(".worktrees/repo/orphan.dispatch.log"),
+        "failed",
+    )
+    .unwrap();
+    assert_eq!(
+        stdout(&repo.cli(&["list"])),
+        format!(
+            "{:<36} {}{:<36} state=starting-or-failed (see {})\n",
+            "agent/list",
+            status,
+            "orphan",
+            repo.path()
+                .join(".worktrees/repo/orphan.dispatch.log")
+                .display()
+        )
+    );
+}
+
+#[test]
+fn log_tail() {
+    let repo = Repo::new();
+    error(repo.cli(&["log", "absent"]), "no log for 'absent'");
+    fs::create_dir_all(repo.wt("logs")).unwrap();
+    let lines: String = (1..=75).map(|n| format!("{n}\n")).collect();
+    let dlog = repo.path().join(".worktrees/repo/logs.dispatch.log");
+    fs::write(&dlog, &lines).unwrap();
+    assert_eq!(stdout(&repo.cli(&["log", "logs", "2"])), "74\n75\n");
+    assert_eq!(
+        stdout(&repo.cli(&["log", "logs"])),
+        (16..=75).map(|n| format!("{n}\n")).collect::<String>()
+    );
+    fs::write(repo.wt("logs").join(".agent.log"), "worker\n").unwrap();
+    assert_eq!(stdout(&repo.cli(&["log", "logs"])), "worker\n");
+}
+
+#[test]
+fn clean() {
+    let repo = Repo::new();
+    assert!(repo.run("agent/clean", &[]).status.success());
+    fs::write(repo.wt("agent/clean").join("changed"), "changed").unwrap();
+    repo.command("git")
+        .current_dir(repo.wt("agent/clean"))
+        .args(["add", "."])
+        .output()
+        .unwrap();
+    assert!(
+        repo.command("git")
+            .current_dir(repo.wt("agent/clean"))
+            .args(["commit", "-qm", "change"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::write(
+        repo.path().join(".worktrees/repo/agent-clean.dispatch.log"),
+        "log",
+    )
+    .unwrap();
+    let out = repo.cli(&["clean", "agent/clean"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("agent-dispatch: 'agent/clean' is not merged; use --force to delete anyway")
+    );
+    let out = repo.cli(&["clean", "agent/clean", "--force"]);
+    assert!(out.status.success());
+    assert!(stdout(&out).ends_with("cleaned agent/clean\n"));
+    assert!(!repo.wt("agent/clean").exists());
+    assert!(
+        !repo
+            .path()
+            .join(".worktrees/repo/agent-clean.dispatch.log")
+            .exists()
+    );
+    assert!(
+        repo.git(&["branch", "--list", "agent/clean"])
+            .stdout
+            .is_empty()
+    );
+    // Only the second argument enables force.
+    assert!(repo.run("dirty", &[]).status.success());
+    fs::write(repo.wt("dirty").join("dirty"), "dirty").unwrap();
+    assert_eq!(
+        repo.cli(&["clean", "dirty", "ignored", "--force"])
+            .status
+            .code(),
+        Some(1)
+    );
+    assert!(repo.cli(&["clean", "dirty", "--force"]).status.success());
+}
+
+#[test]
+fn init() {
+    let repo = Repo::new();
+    let out = repo.cli(&["init"]);
+    assert!(out.status.success());
+    assert_eq!(
+        fs::read_to_string(repo.path().join("repo/tasks/TEMPLATE.md")).unwrap(),
+        include_str!("../reference/TEMPLATE.md")
+    );
+    let ignore = fs::read_to_string(repo.path().join("repo/.gitignore")).unwrap();
+    assert_eq!(
+        ignore,
+        "\n# agent-dispatch task files\ntasks/*\n!tasks/TEMPLATE.md\n"
+    );
+    assert!(stdout(&repo.cli(&["init"])).starts_with("tasks/TEMPLATE.md already exists, kept\n"));
+    assert_eq!(
+        fs::read_to_string(repo.path().join("repo/.gitignore")).unwrap(),
+        ignore
+    );
+    fs::remove_file(repo.path().join("repo/tasks/TEMPLATE.md")).unwrap();
+    repo.env_sh("export AGENT_TEMPLATE=missing");
+    error(repo.cli(&["init"]), "template not found: missing");
+    fs::write(repo.path().join("custom"), "custom template").unwrap();
+    repo.env_sh(&format!(
+        "export AGENT_TEMPLATE='{}'",
+        repo.path().join("custom").display()
+    ));
+    assert!(repo.cli(&["init"]).status.success());
+    assert_eq!(
+        fs::read_to_string(repo.path().join("repo/tasks/TEMPLATE.md")).unwrap(),
+        "custom template"
+    );
+}
+
+#[test]
+fn usage_errors() {
+    let repo = Repo::new();
+    let reference = include_str!("../reference/agent-dispatch.sh");
+    let expected: String = reference
+        .lines()
+        .skip_while(|l| !l.starts_with("# agent-dispatch —"))
+        .take_while(|l| l.starts_with('#'))
+        .map(|l| {
+            format!(
+                "{}\n",
+                l.strip_prefix("# ")
+                    .or_else(|| l.strip_prefix('#'))
+                    .unwrap()
+            )
+        })
+        .collect();
+    for args in [vec![], vec!["help"], vec!["-h"], vec!["--help"]] {
+        let out = repo.cli(&args);
+        assert!(out.status.success());
+        assert_eq!(stdout(&out), expected);
+    }
+    error(
+        repo.cli(&["unknown"]),
+        "unknown command 'unknown' (init|run|list|log|clean)",
+    );
+    let usage = "usage: agent-dispatch run <agent> <branch> <task-file> [--base ref] [--timeout dur] [--no-setup] [--bg]";
+    error(repo.cli(&["run"]), usage);
+    error(repo.cli(&["run", "fake", "x", "task", "--base"]), usage);
+    error(
+        repo.cli(&["log"]),
+        "usage: agent-dispatch log <branch> [lines]",
+    );
+    error(
+        repo.cli(&["clean"]),
+        "usage: agent-dispatch clean <branch> [--force]",
+    );
+    error(repo.run("x", &["--what"]), "unknown option '--what'");
+    error(
+        repo.run("x", &["--base", "missing", "--bg"]),
+        "base 'missing' not found",
+    );
+    assert!(!repo.path().join(".worktrees").exists());
+    error(
+        repo.run("x", &["--timeout", "bad"]),
+        "invalid duration 'bad'",
+    );
+}
+
+#[test]
+fn run_exit_code() {
+    let repo = Repo::new();
+    assert!(repo.run("success", &[]).status.success());
+    repo.env_sh("export FAKE_EXIT=3");
+    assert_eq!(repo.run("failure", &[]).status.code(), Some(1));
+    repo.env_sh("export FAKE_SLEEP=2");
+    // coreutils reports timeout even if the agent exits during the grace period.
+    assert_eq!(
+        repo.run("timeout", &["--timeout", "0s"]).status.code(),
+        Some(0)
+    );
+}
+
+#[test]
+fn env_sh_overrides() {
+    let repo = Repo::new();
+    let custom = repo.path().join("custom worktrees");
+    repo.env_sh(&format!("echo discarded\necho discarded >&2\nexport AGENT_WT_ROOT='{}'\nexport AGENT_TIMEOUT=bad\nexport SECRET_TEST_VALUE=must-not-appear", custom.display()));
+    error(repo.run("override", &[]), "invalid duration 'bad'");
+    let out = repo.run("override", &["--timeout", "30s"]);
+    assert!(out.status.success(), "{out:?}");
+    assert!(custom.join("override/.agent-status").exists());
+    assert!(out.stderr.is_empty());
+    assert!(!stdout(&out).contains("discarded"));
+    assert!(!stdout(&out).contains("must-not-appear"));
+}

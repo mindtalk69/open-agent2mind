@@ -1,1 +1,423 @@
-//! Task 3: CLI, background runs, list, log, clean, init.
+//! Command-line interface matching the reference dispatcher.
+
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Write},
+    path::Path,
+    process::{Command, Output, Stdio},
+};
+
+use crate::{
+    duration::parse_duration, env::Env, error::DispatchError, layout::Layout, run::RunArgs,
+};
+
+const RUN_USAGE: &str = "usage: agent-dispatch run <agent> <branch> <task-file> [--base ref] [--timeout dur] [--no-setup] [--bg]";
+
+fn refused(message: impl Into<String>) -> DispatchError {
+    DispatchError::Refused(message.into())
+}
+
+/// Only these dispatcher settings may cross back from the credential shell.
+fn environment() -> Result<Env, DispatchError> {
+    let mut env = Env::from_process();
+    #[cfg(unix)]
+    {
+        let output = Command::new("bash")
+            .args([
+                "-c",
+                r#"
+if [[ -f ${AGENT2MIND_STATE:-$HOME/.config/agent2mind}/env.sh ]]; then
+  source "${AGENT2MIND_STATE:-$HOME/.config/agent2mind}/env.sh" >/dev/null 2>&1
+fi
+printf '%s\0%s\0%s\0' "${AGENT_WT_ROOT:-}" "${AGENT_TIMEOUT:-}" "${AGENT_TEMPLATE:-}"
+"#,
+            ])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()?;
+        if !output.status.success() {
+            return Err(refused("could not load env.sh"));
+        }
+        let values: Vec<_> = output.stdout.split(|b| *b == 0).collect();
+        if values.len() != 4 || !values[3].is_empty() {
+            return Err(refused("could not load env.sh"));
+        }
+        for (name, value) in ["AGENT_WT_ROOT", "AGENT_TIMEOUT", "AGENT_TEMPLATE"]
+            .iter()
+            .zip(values)
+        {
+            env.0.insert(
+                (*name).to_owned(),
+                String::from_utf8(value.to_vec()).map_err(|_| refused("could not load env.sh"))?,
+            );
+        }
+    }
+    Ok(env)
+}
+
+fn git(root: &Path, args: &[&str]) -> Result<Output, DispatchError> {
+    Ok(Command::new("git").current_dir(root).args(args).output()?)
+}
+
+fn checked(output: Output) -> Result<Output, DispatchError> {
+    if output.status.success() {
+        Ok(output)
+    } else {
+        Err(DispatchError::Git(
+            String::from_utf8_lossy(&output.stderr)
+                .trim_end()
+                .to_owned(),
+        ))
+    }
+}
+
+pub fn main(argv: Vec<String>) -> i32 {
+    match execute(&argv) {
+        Ok(code) => code,
+        Err(error) => {
+            eprintln!("agent-dispatch: {error}");
+            1
+        }
+    }
+}
+
+fn execute(argv: &[String]) -> Result<i32, DispatchError> {
+    let env = environment()?;
+    let command = argv.get(1).map(String::as_str).unwrap_or("");
+    let args = argv.get(2..).unwrap_or_default();
+    if matches!(command, "" | "help" | "-h" | "--help") {
+        for line in include_str!("../reference/agent-dispatch.sh")
+            .lines()
+            .skip_while(|line| !line.starts_with("# agent-dispatch —"))
+            .take_while(|line| line.starts_with('#'))
+        {
+            println!(
+                "{}",
+                line.strip_prefix("# ")
+                    .or_else(|| line.strip_prefix('#'))
+                    .unwrap_or(line)
+            );
+        }
+        return Ok(0);
+    }
+    if !matches!(command, "init" | "run" | "list" | "log" | "clean") {
+        return Err(refused(format!(
+            "unknown command '{command}' (init|run|list|log|clean)"
+        )));
+    }
+    // Match the script's argument errors before attempting repository discovery.
+    match command {
+        "log" | "clean" if args.first().is_none_or(String::is_empty) => {
+            return Err(refused(if command == "log" {
+                "usage: agent-dispatch log <branch> [lines]"
+            } else {
+                "usage: agent-dispatch clean <branch> [--force]"
+            }));
+        }
+        "run" => return run(args, &env),
+        _ => {}
+    }
+    let cwd = std::env::current_dir()?;
+    let layout = Layout::discover(&cwd, &env)?;
+    match command {
+        "init" => init(&cwd, &env)?,
+        "list" => print!("{}", list(&layout)),
+        "log" => log(&layout, args)?,
+        "clean" => clean(&layout, args)?,
+        _ => unreachable!(),
+    }
+    Ok(0)
+}
+
+fn init(cwd: &Path, env: &Env) -> Result<(), DispatchError> {
+    let output = checked(git(cwd, &["rev-parse", "--show-toplevel"])?)?;
+    let root = String::from_utf8_lossy(&output.stdout);
+    let root = Path::new(root.trim_end());
+    fs::create_dir_all(root.join("tasks"))?;
+    let template = root.join("tasks/TEMPLATE.md");
+    if template.is_file() {
+        println!("tasks/TEMPLATE.md already exists, kept");
+    } else {
+        if let Some(path) = env.get("AGENT_TEMPLATE") {
+            let path = Path::new(path);
+            let resolved = if path.is_absolute() {
+                path.to_path_buf()
+            } else {
+                root.join(path)
+            };
+            if !resolved.is_file() {
+                return Err(refused(format!("template not found: {}", path.display())));
+            }
+            fs::copy(resolved, template)?;
+        } else {
+            fs::write(template, include_str!("../reference/TEMPLATE.md"))?;
+        }
+        println!("created tasks/TEMPLATE.md");
+    }
+    let ignore = root.join(".gitignore");
+    let mut file = OpenOptions::new().create(true).append(true).open(&ignore)?;
+    if !fs::read_to_string(ignore)?
+        .lines()
+        .any(|line| line == "tasks/*")
+    {
+        file.write_all(b"\n# agent-dispatch task files\ntasks/*\n!tasks/TEMPLATE.md\n")?;
+        println!("added tasks/ rules to .gitignore");
+    }
+    println!(
+        "ready: write tasks/<branch>.md, then: agent-dispatch run <agent> <branch> tasks/<branch>.md --bg"
+    );
+    Ok(())
+}
+
+fn run(args: &[String], env: &Env) -> Result<i32, DispatchError> {
+    if args.len() < 3 {
+        return Err(refused(RUN_USAGE));
+    }
+    let mut run = RunArgs {
+        agent: args[0].clone(),
+        branch: args[1].clone(),
+        task: args[2].clone().into(),
+        base: None,
+        timeout: std::time::Duration::ZERO,
+        setup: true,
+    };
+    let mut timeout = env.get("AGENT_TIMEOUT").unwrap_or("30m").to_owned();
+    let mut bg = false;
+    let mut i = 3;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--base" | "--timeout" => {
+                let value = args.get(i + 1).ok_or_else(|| refused(RUN_USAGE))?;
+                if args[i] == "--base" {
+                    run.base = Some(value.clone());
+                } else {
+                    timeout.clone_from(value);
+                }
+                i += 2;
+            }
+            "--no-setup" => {
+                run.setup = false;
+                i += 1;
+            }
+            "--bg" => {
+                bg = true;
+                i += 1;
+            }
+            option => return Err(refused(format!("unknown option '{option}'"))),
+        }
+    }
+    run.timeout = parse_duration(&timeout)?;
+    let layout = Layout::discover(&std::env::current_dir()?, env)?;
+    run_platform(&run, &layout, &timeout, bg)
+}
+
+#[cfg(not(unix))]
+fn run_platform(_: &RunArgs, _: &Layout, _: &str, _: bool) -> Result<i32, DispatchError> {
+    Err(refused(
+        "run requires the Unix bash launcher; WSL support is not available yet",
+    ))
+}
+
+#[cfg(unix)]
+fn run_platform(
+    args: &RunArgs,
+    layout: &Layout,
+    timeout: &str,
+    bg: bool,
+) -> Result<i32, DispatchError> {
+    let launcher = crate::launch::LocalBash;
+    if bg {
+        let (task, base) = crate::run::validate(args, layout, &launcher)?;
+        fs::create_dir_all(&layout.wt_root)?;
+        let log = File::create(layout.dispatch_log(&args.branch))?;
+        let mut command = Command::new(std::env::current_exe()?);
+        command
+            .arg("run")
+            .arg(&args.agent)
+            .arg(&args.branch)
+            .arg(task)
+            .args(["--base", &base, "--timeout", timeout]);
+        if !args.setup {
+            command.arg("--no-setup");
+        }
+        command
+            .current_dir(&layout.main_root)
+            .stdin(Stdio::null())
+            .stdout(log.try_clone()?)
+            .stderr(log);
+        detach(&mut command);
+        let child = command.spawn()?;
+        println!(
+            "started {} on '{}' in background (pid {})",
+            args.agent,
+            args.branch,
+            child.id()
+        );
+        println!("worktree: {}", layout.wt_path(&args.branch).display());
+        println!(
+            "check:    agent-dispatch list | agent-dispatch log {}",
+            args.branch
+        );
+        Ok(0)
+    } else {
+        let state = crate::run::run_foreground(args, layout, &launcher, &mut io::stdout().lock())?;
+        Ok(if state == crate::status::State::Done {
+            0
+        } else {
+            1
+        })
+    }
+}
+
+#[cfg(unix)]
+fn detach(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    command.process_group(0);
+}
+
+pub fn list(layout: &Layout) -> String {
+    let mut result = String::new();
+    if let Ok(output) = git(&layout.main_root, &["worktree", "list", "--porcelain"]) {
+        for path in String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter_map(|line| line.strip_prefix("worktree "))
+        {
+            let path = Path::new(path);
+            if let Ok(status) = fs::read_to_string(path.join(".agent-status"))
+                && let Ok(branch) = git(path, &["branch", "--show-current"])
+            {
+                result.push_str(&format!(
+                    "{:<36} {}\n",
+                    String::from_utf8_lossy(&branch.stdout).trim_end_matches('\n'),
+                    status.trim_end_matches('\n')
+                ));
+            }
+        }
+    }
+    if let Ok(entries) = fs::read_dir(&layout.wt_root) {
+        let mut paths: Vec<_> = entries
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .collect();
+        paths.sort();
+        for path in paths {
+            if let Some(slug) = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .and_then(|name| name.strip_suffix(".dispatch.log"))
+                && !layout.wt_root.join(slug).is_dir()
+            {
+                result.push_str(&format!(
+                    "{slug:<36} state=starting-or-failed (see {})\n",
+                    path.display()
+                ));
+            }
+        }
+    }
+    if result.is_empty() {
+        result.push_str("no agent worktrees\n");
+    }
+    result
+}
+
+fn log(layout: &Layout, args: &[String]) -> Result<(), DispatchError> {
+    let worker = layout.wt_path(&args[0]).join(".agent.log");
+    let dispatch = layout.dispatch_log(&args[0]);
+    let path = if worker.is_file() {
+        worker
+    } else if dispatch.is_file() {
+        dispatch
+    } else {
+        return Err(refused(format!("no log for '{}'", args[0])));
+    };
+    // Keep coreutils tail's byte handling and count syntax on Unix.
+    #[cfg(unix)]
+    {
+        let status = Command::new("tail")
+            .arg("-n")
+            .arg(
+                args.get(1)
+                    .map(String::as_str)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("60"),
+            )
+            .arg(path)
+            .status()?;
+        if !status.success() {
+            return Err(refused("could not tail log"));
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let count = args
+            .get(1)
+            .map(String::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("60")
+            .parse::<usize>()
+            .map_err(|_| refused("invalid line count"))?;
+        let bytes = fs::read(path)?;
+        let lines: Vec<_> = bytes.split_inclusive(|b| *b == b'\n').collect();
+        let mut out = io::stdout().lock();
+        for line in &lines[lines.len().saturating_sub(count)..] {
+            out.write_all(line)?;
+        }
+    }
+    Ok(())
+}
+
+fn clean(layout: &Layout, args: &[String]) -> Result<(), DispatchError> {
+    let branch = &args[0];
+    let force = args.get(1).is_some_and(|arg| arg == "--force");
+    let worktree = layout.wt_path(branch);
+    if worktree.exists() {
+        let mut command = Command::new("git");
+        command
+            .current_dir(&layout.main_root)
+            .args(["worktree", "remove"]);
+        if force {
+            command.arg("--force");
+        }
+        let output = command.arg(worktree).output()?;
+        io::stdout().write_all(&output.stdout)?;
+        io::stderr().write_all(&output.stderr)?;
+        if !output.status.success() {
+            return Err(refused(if force {
+                "could not remove worktree"
+            } else {
+                "worktree has uncommitted changes; use --force"
+            }));
+        }
+    }
+    if git(
+        &layout.main_root,
+        &[
+            "show-ref",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{branch}"),
+        ],
+    )?
+    .status
+    .success()
+    {
+        let output = git(
+            &layout.main_root,
+            &["branch", if force { "-D" } else { "-d" }, branch],
+        )?;
+        io::stdout().write_all(&output.stdout)?;
+        io::stderr().write_all(&output.stderr)?;
+        if !output.status.success() {
+            return Err(refused(format!(
+                "'{branch}' is not merged; use --force to delete anyway"
+            )));
+        }
+    }
+    match fs::remove_file(layout.dispatch_log(branch)) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    println!("cleaned {branch}");
+    Ok(())
+}
