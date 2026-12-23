@@ -51,6 +51,7 @@ export function createFleetField(canvas, options = {}) {
   let rotation = 0;
   let mode = "idle";
   let particles = [];
+  let fadeTick = 0;
   let packets = [];
   let frameId = null;
   let previousTime = 0;
@@ -176,11 +177,16 @@ export function createFleetField(canvas, options = {}) {
 
   function drawFlow(time, step) {
     trailContext.save();
-    trailContext.globalCompositeOperation = "destination-out";
-    trailContext.globalAlpha = mode === "error" ? 0.025 : 0.055;
-    trailContext.fillStyle = colors.surface;
-    trailContext.fillRect(0, 0, width, height);
-    trailContext.globalCompositeOperation = "source-over";
+    // Fade in larger, less frequent steps: with a small per-frame alpha, 8-bit
+    // rounding never reaches zero and old trails pile up as dark scribbles.
+    fadeTick = (fadeTick + 1) % 6;
+    if (fadeTick === 0) {
+      trailContext.globalCompositeOperation = "destination-out";
+      trailContext.globalAlpha = mode === "error" ? 0.12 : 0.23;
+      trailContext.fillStyle = colors.surface;
+      trailContext.fillRect(0, 0, width, height);
+      trailContext.globalCompositeOperation = "source-over";
+    }
 
     const pace = mode === "error" ? 0.18 : mode === "idle" ? 0.7 : 1.05;
     for (const particle of particles) {
@@ -209,14 +215,14 @@ export function createFleetField(canvas, options = {}) {
         particle.x = Math.random() * width;
         particle.y = Math.random() * height;
       }
-      trailContext.globalAlpha = mode === "error" && distance < radius ? 0.32 : 0.18;
+      trailContext.globalAlpha = mode === "error" && distance < radius ? 0.65 : 0.45;
       trailContext.fillStyle =
         mode === "error" && distance < radius
           ? colors.error
           : particle.alternate
             ? colors.selection
             : colors.orchestrator;
-      trailContext.fillRect(particle.x, particle.y, 1.2, 1.2);
+      trailContext.fillRect(particle.x, particle.y, 2, 2);
     }
     trailContext.restore();
     context.drawImage(trail, 0, 0, width, height);
