@@ -130,10 +130,11 @@ fn wt_root_default_and_override() {
             "initial",
         ],
     );
-    // Resolve Unix temp-directory symlinks; avoid Windows' verbatim path prefix,
-    // which Git omits in its absolute path output.
-    #[cfg(not(windows))]
+    // Git reports the resolved path: follow Unix temp-directory symlinks and
+    // Windows 8.3 short names, without the verbatim prefix Git never prints.
     let main = main.canonicalize().unwrap();
+    #[cfg(windows)]
+    let main = std::path::PathBuf::from(main.to_str().unwrap().trim_start_matches(r"\\?\"));
     let default = main.parent().unwrap().join(".worktrees/proj");
     for env in [env(&[]), env(&[("AGENT_WT_ROOT", "")])] {
         let layout = Layout::discover(&main, &env).unwrap();
