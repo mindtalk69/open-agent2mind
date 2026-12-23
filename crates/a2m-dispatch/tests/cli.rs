@@ -563,3 +563,33 @@ fn clean_dot_and_empty_are_refused() {
     error(repo.cli(&["log", "."]), "invalid branch '.'");
     assert!(wt.exists());
 }
+
+#[test]
+fn clean_and_log_refuse_backslash_and_dotdot_traversal() {
+    let repo = Repo::new();
+    assert!(repo.run("agent/keep", &[]).status.success());
+    let wt = repo.wt("agent/keep");
+    assert!(wt.exists());
+    let wt_root = repo.path().join(".worktrees/repo");
+    assert!(wt_root.exists());
+    for branch in ["..\\.", "C:\\x", "a/../b"] {
+        let expected = format!("invalid branch '{branch}'");
+        error(repo.cli(&["clean", branch]), &expected);
+        error(repo.cli(&["clean", branch, "--force"]), &expected);
+        error(repo.cli(&["log", branch]), &expected);
+        // Nothing was removed: the valid worktree, its branch and the
+        // worktree root all survive the refused clean/log.
+        assert!(wt.exists(), "worktree removed by clean '{branch}'");
+        assert!(
+            wt_root.exists(),
+            "worktree root removed by clean '{branch}'"
+        );
+        assert!(
+            !repo
+                .git(&["branch", "--list", "agent/keep"])
+                .stdout
+                .is_empty(),
+            "branch removed by clean '{branch}'"
+        );
+    }
+}
