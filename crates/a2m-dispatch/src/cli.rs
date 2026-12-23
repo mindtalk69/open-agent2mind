@@ -80,6 +80,15 @@ fn wt_path_abs(layout: &Layout, branch: &str) -> PathBuf {
     wt_root_abs(layout).join(Layout::slug(branch))
 }
 
+// Intentional difference from the reference shell script, which has the same hole: refuse dot slugs before any filesystem or Git action.
+fn reject_dot_slug(branch: &str) -> Result<(), DispatchError> {
+    let slug = Layout::slug(branch);
+    if slug.is_empty() || slug == "." || slug == ".." {
+        return Err(refused(format!("invalid branch '{branch}'")));
+    }
+    Ok(())
+}
+
 fn dispatch_log_abs(layout: &Layout, branch: &str) -> PathBuf {
     wt_root_abs(layout).join(format!("{}.dispatch.log", Layout::slug(branch)))
 }
@@ -381,6 +390,7 @@ pub fn list(layout: &Layout) -> String {
 }
 
 fn log(layout: &Layout, args: &[String]) -> Result<i32, DispatchError> {
+    reject_dot_slug(&args[0])?;
     let worker = wt_path_abs(layout, &args[0]).join(".agent.log");
     let dispatch = dispatch_log_abs(layout, &args[0]);
     let path = if worker.is_file() {
@@ -426,6 +436,7 @@ fn log(layout: &Layout, args: &[String]) -> Result<i32, DispatchError> {
 
 fn clean(layout: &Layout, args: &[String]) -> Result<(), DispatchError> {
     let branch = &args[0];
+    reject_dot_slug(branch)?;
     let force = args.get(1).is_some_and(|arg| arg == "--force");
     let worktree = wt_path_abs(layout, branch);
     if worktree.exists() {

@@ -513,3 +513,53 @@ fn env_sh_overrides() {
     assert!(repo.cli(&["clean", "override", "--force"]).status.success());
     assert!(!custom.join("override").exists());
 }
+
+#[test]
+fn clean_dotdot_force_keeps_linked_worktree() {
+    let repo = Repo::new();
+    let linked = repo.path().join("linked");
+    assert!(
+        repo.command("git")
+            .args(["worktree", "add", "--detach", linked.to_str().unwrap()])
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::write(linked.join("keep"), "keep").unwrap();
+    let workers = linked.join("workers");
+    fs::create_dir_all(&workers).unwrap();
+    repo.env_sh(&format!("export AGENT_WT_ROOT='{}'", workers.display()));
+    let out = repo.cli(&["clean", "..", "--force"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "agent-dispatch: invalid branch '..'\n"
+    );
+    assert!(linked.exists(), "linked worktree was removed");
+    assert_eq!(fs::read_to_string(linked.join("keep")).unwrap(), "keep");
+    assert!(
+        String::from_utf8(repo.git(&["worktree", "list", "--porcelain"]).stdout)
+            .unwrap()
+            .contains(linked.to_str().unwrap())
+    );
+    error(repo.cli(&["log", ".."]), "invalid branch '..'");
+    assert!(linked.exists(), "linked worktree was removed");
+}
+
+#[test]
+fn clean_dot_and_empty_are_refused() {
+    let repo = Repo::new();
+    assert!(repo.run("agent/keep", &[]).status.success());
+    let wt = repo.wt("agent/keep");
+    assert!(wt.exists());
+    error(repo.cli(&["clean", "."]), "invalid branch '.'");
+    assert!(wt.exists());
+    assert!(repo.path().join(".worktrees/repo").exists());
+    error(
+        repo.cli(&["clean", ""]),
+        "usage: agent-dispatch clean <branch> [--force]",
+    );
+    assert!(wt.exists());
+    error(repo.cli(&["log", "."]), "invalid branch '.'");
+    assert!(wt.exists());
+}
