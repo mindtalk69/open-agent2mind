@@ -169,6 +169,15 @@ fn log_tail() {
     );
     fs::write(repo.wt("logs").join(".agent.log"), "worker\n").unwrap();
     assert_eq!(stdout(&repo.cli(&["log", "logs"])), "worker\n");
+    let expected = repo
+        .command("tail")
+        .args(["-n", "bad"])
+        .arg(repo.wt("logs").join(".agent.log"))
+        .output()
+        .unwrap();
+    let actual = repo.cli(&["log", "logs", "bad"]);
+    assert_eq!(actual.status.code(), expected.status.code());
+    assert_eq!(actual.stderr, expected.stderr);
 }
 
 #[test]
@@ -317,11 +326,65 @@ fn run_exit_code() {
     repo.env_sh("export FAKE_EXIT=3");
     assert_eq!(repo.run("failure", &[]).status.code(), Some(1));
     repo.env_sh("export FAKE_SLEEP=2");
-    // coreutils reports timeout even if the agent exits during the grace period.
+    // The fake ignores TERM but exits during the timeout's grace period.
     assert_eq!(
-        repo.run("timeout", &["--timeout", "0s"]).status.code(),
-        Some(0)
+        repo.run("timeout", &["--timeout", "1s"]).status.code(),
+        Some(1)
     );
+    assert!(
+        fs::read_to_string(repo.wt("timeout").join(".agent-status"))
+            .unwrap()
+            .starts_with("state=timeout exit=124")
+    );
+    fs::write(
+        repo.path().join("repo/.agent-setup.sh"),
+        "#!/bin/sh\nexit 1\n",
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(
+        repo.path().join("repo/.agent-setup.sh"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    repo.git(&["add", ".agent-setup.sh"]);
+    repo.git(&["commit", "-qm", "setup"]);
+    let task = repo.path().join("task.md");
+    assert_eq!(
+        repo.cli(&["run", "fake", "setup-failure", task.to_str().unwrap()])
+            .status
+            .code(),
+        Some(1)
+    );
+}
+
+#[test]
+fn bg_validates_before_spawning() {
+    let repo = Repo::new();
+    error(
+        repo.cli(&["run", "nosuch", "x", "missing", "--bg"]),
+        "unknown agent 'nosuch'",
+    );
+    error(
+        repo.cli(&["run", "fake", "x", "missing", "--bg"]),
+        "task file not found: missing",
+    );
+    assert!(!repo.path().join(".worktrees").exists());
+    repo.git(&["branch", "existing"]);
+    error(
+        repo.run("existing", &["--bg"]),
+        "branch 'existing' already exists",
+    );
+    assert!(!repo.path().join(".worktrees").exists());
+    fs::create_dir_all(repo.wt("x")).unwrap();
+    error(
+        repo.run("x", &["--bg"]),
+        &format!(
+            "worktree already exists: {} (agent-dispatch clean x)",
+            repo.wt("x").display()
+        ),
+    );
+    assert!(!repo.path().join(".worktrees/repo/x.dispatch.log").exists());
 }
 
 #[test]
@@ -336,4 +399,8 @@ fn env_sh_overrides() {
     assert!(out.stderr.is_empty());
     assert!(!stdout(&out).contains("discarded"));
     assert!(!stdout(&out).contains("must-not-appear"));
+    assert!(stdout(&repo.cli(&["list"])).starts_with("override "));
+    assert!(stdout(&repo.cli(&["log", "override"])).contains("fake-agent:"));
+    assert!(repo.cli(&["clean", "override", "--force"]).status.success());
+    assert!(!custom.join("override").exists());
 }

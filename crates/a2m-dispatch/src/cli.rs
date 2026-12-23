@@ -1,11 +1,14 @@
 //! Command-line interface matching the reference dispatcher.
 
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, OpenOptions},
     io::{self, Write},
     path::Path,
-    process::{Command, Output, Stdio},
+    process::{Command, Output},
 };
+
+#[cfg(unix)]
+use std::process::Stdio;
 
 use crate::{
     duration::parse_duration, env::Env, error::DispatchError, layout::Layout, run::RunArgs,
@@ -19,7 +22,9 @@ fn refused(message: impl Into<String>) -> DispatchError {
 
 /// Only these dispatcher settings may cross back from the credential shell.
 fn environment() -> Result<Env, DispatchError> {
-    let mut env = Env::from_process();
+    let env = Env::from_process();
+    #[cfg(unix)]
+    let mut env = env;
     #[cfg(unix)]
     {
         let output = Command::new("bash")
@@ -122,7 +127,7 @@ fn execute(argv: &[String]) -> Result<i32, DispatchError> {
     match command {
         "init" => init(&cwd, &env)?,
         "list" => print!("{}", list(&layout)),
-        "log" => log(&layout, args)?,
+        "log" => return log(&layout, args),
         "clean" => clean(&layout, args)?,
         _ => unreachable!(),
     }
@@ -229,7 +234,7 @@ fn run_platform(
     if bg {
         let (task, base) = crate::run::validate(args, layout, &launcher)?;
         fs::create_dir_all(&layout.wt_root)?;
-        let log = File::create(layout.dispatch_log(&args.branch))?;
+        let log = fs::File::create(layout.dispatch_log(&args.branch))?;
         let mut command = Command::new(std::env::current_exe()?);
         command
             .arg("run")
@@ -320,7 +325,7 @@ pub fn list(layout: &Layout) -> String {
     result
 }
 
-fn log(layout: &Layout, args: &[String]) -> Result<(), DispatchError> {
+fn log(layout: &Layout, args: &[String]) -> Result<i32, DispatchError> {
     let worker = layout.wt_path(&args[0]).join(".agent.log");
     let dispatch = layout.dispatch_log(&args[0]);
     let path = if worker.is_file() {
@@ -343,9 +348,7 @@ fn log(layout: &Layout, args: &[String]) -> Result<(), DispatchError> {
             )
             .arg(path)
             .status()?;
-        if !status.success() {
-            return Err(refused("could not tail log"));
-        }
+        Ok(status.code().unwrap_or(1))
     }
     #[cfg(not(unix))]
     {
@@ -362,8 +365,8 @@ fn log(layout: &Layout, args: &[String]) -> Result<(), DispatchError> {
         for line in &lines[lines.len().saturating_sub(count)..] {
             out.write_all(line)?;
         }
+        Ok(0)
     }
-    Ok(())
 }
 
 fn clean(layout: &Layout, args: &[String]) -> Result<(), DispatchError> {
