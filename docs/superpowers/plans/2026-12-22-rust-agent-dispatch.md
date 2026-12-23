@@ -196,12 +196,18 @@ Each of T0–T5 has a review task (`review-<id>`, review lane, separate session)
 
 - [ ] **Step 1: Write the failing tests:**
   - `drive_paths`, `spaces_stay_one_arg`, `lowercases_drive_letter`, `wsl_unc_path`, `other_unc_rejected`.
-  - `argv_shape`: `["wsl.exe", ("-d", distro)?, "--cd", <wsl wt>, "--", "env", "GIT_DIR=<wsl git dir>", "GIT_WORK_TREE=<wsl wt>", "timeout", "-k", "30s", "<n>s", "bash", "-c", <script>, "_", args..]`.
+  - `argv_shape`: `["wsl.exe", ("-d", distro)?, "--cd", <wsl wt>, "--exec", "env", "GIT_DIR=<wsl git dir>", "GIT_WORK_TREE=<wsl wt>", "timeout", "-k", "30s", "<n>s", "bash", "-c", <script>, "_", args..]`.
   - `no_secrets_in_argv`: an `Env` holding `OPENAI_API_KEY` produces no argv element containing its value (keys come from the WSL-side `env.sh` only).
 - [ ] **Step 2:** tests fail.
-- [ ] **Step 3:** Implement. `git_dir` = `<common>/worktrees/<wt dir name>` (the worktree's own gitdir). Outer watchdog as in `LocalBash`; on expiry also run `wsl.exe -d <distro> -- pkill -f <wt wsl path>` before returning 137.
+- [ ] **Step 3:** Implement. `git_dir` = `<common>/worktrees/<wt dir name>` (the worktree's own gitdir). Outer watchdog as in `LocalBash`; on expiry also stop every WSL process carrying this run's `A2M_RUN_ID` (TERM, then KILL, then verify) before returning 137.
 - [ ] **Step 4:** `cargo test -p a2m-dispatch` passes on the Linux and Windows CI jobs.
 - [ ] **Step 5:** Commit `a2m-dispatch: WSL launcher`.
+
+**Coordinator decisions on the second T5 review (2026-12-24):**
+- Cleanup must prove its process scan works (positive control): accepted, `tasks/agent-a2m-t5-fix2.md`.
+- Failing on every unreadable `/proc/<pid>/environ`: declined. ssh-agent and gpg-agent are normally unreadable, so every cleanup would fail. A worker that makes itself non-dumpable is an accepted limit; the Linux launcher does not look for escaped processes at all.
+- Bounded waits for setup, probe and `env.sh` load: declined for T5. The Linux version has no limit there either, and setup (dependency installs) has no safe fixed limit. Revisit if T7 shows a hang.
+- PID reuse between scan and signal: accepted as a residual race of milliseconds.
 
 ### Task 6: Linux parity and rollout on mlk-server (orchestrator + operator)
 
@@ -218,6 +224,6 @@ Each of T0–T5 has a review task (`review-<id>`, review lane, separate session)
 
 - [ ] **Step 1:** Clean Windows machine, no Orca: install Git for Windows, WSL (default Ubuntu) with git, node and at least one worker CLI and its key in the WSL `~/.config/agent2mind/env.sh`; VS Code with the Claude Code extension; agent2mind (npm) and the two Windows binaries on `PATH`.
 - [ ] **Step 2:** Open a project; the session lists the agent2mind MCP tools.
-- [ ] **Step 3:** Dispatch one bounded task; in WSL, `git -C <wt> status` is clean before the agent starts (Review Focus 5); the run ends `done` with a commit.
+- [ ] **Step 3:** Dispatch one bounded task; in WSL, `git -C <wt> status` is clean before the agent starts (Review Focus 5); the run ends `done` with a commit. Repeat with a repo that has an executable `.agent-setup.sh` and `core.autocrlf=true`: a CRLF shebang fails in WSL, so such scripts need `eol=lf` in `.gitattributes`. Also let one task run past its timeout and check that no worker process is left in WSL.
 - [ ] **Step 4:** `gate-push` on that branch returns a verdict; review and merge from VS Code.
 - [ ] **Step 5:** Record what worked, what failed and every manual step in ticket 33's follow-up; open fixes as new tasks.
