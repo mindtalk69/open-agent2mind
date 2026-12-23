@@ -4,7 +4,7 @@ use a2m_dispatch::{
     error::DispatchError,
     launch::{Launcher, LocalBash},
     layout::Layout,
-    run::{PROMPT_HEAD, RunArgs, run_foreground},
+    run::{PROMPT_HEAD, RunArgs, run_foreground, setup_script},
     status::{State, Status},
 };
 use std::{
@@ -15,20 +15,37 @@ use std::{
     time::Duration,
 };
 
-fn isolated(name: &str) -> bool {
+fn isolated_env(name: &str, envs: &[(&str, String)]) -> bool {
     if std::env::var("A2M_RUN_TEST_CHILD").as_deref() == Ok(name) {
         return false;
     }
-    let status = Command::new(std::env::current_exe().unwrap())
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
         .args(["--exact", name, "--nocapture"])
         .env("A2M_RUN_TEST_CHILD", name)
         .env_remove("BASH_ENV")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .status()
-        .unwrap();
+        .env("GIT_CONFIG_NOSYSTEM", "1");
+    for (key, value) in envs {
+        command.env(key, value);
+    }
+    let status = command.status().unwrap();
     assert!(status.success(), "isolated test {name} failed");
     true
+}
+
+fn isolated(name: &str) -> bool {
+    isolated_env(name, &[])
+}
+
+fn git_binary() -> PathBuf {
+    for dir in std::env::split_paths(&std::env::var_os("PATH").unwrap()) {
+        let candidate = dir.join("git");
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    panic!("git not found in PATH");
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -287,6 +304,53 @@ fn setup_failed() {
             .unwrap()
             .contains("setup broke")
     );
+}
+
+#[test]
+fn setup_failure_runs_in_conditional_context() {
+    if isolated("setup_failure_runs_in_conditional_context") {
+        return;
+    }
+    let r = Repo::new();
+    let hook = r.layout.main_root.join(".agent-setup.sh");
+    fs::write(&hook, "#!/bin/bash\necho setup broke >&2\nexit 7\n").unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    let log = r.layout.main_root.join("setup.log");
+    let rc = r
+        .launcher
+        .run(&r.layout.main_root, setup_script(), &[], None, &log)
+        .unwrap();
+    // The reference calls setup_deps as an `if !` condition, which disables
+    // set -e inside it and maps any failure to exit 1.
+    assert_eq!(rc, 1);
+    assert!(fs::read_to_string(&log).unwrap().contains("setup broke"));
+}
+
+#[test]
+fn any_nonzero_cached_diff_status_means_changes() {
+    let name = "any_nonzero_cached_diff_status_means_changes";
+    let wrapper = tempfile::tempdir().unwrap();
+    let script = format!(
+        "#!/bin/sh\nif [ \"$#\" -eq 3 ] && [ \"$1\" = diff ] && [ \"$2\" = --cached ] && [ \"$3\" = --quiet ]; then exit 2; fi\nexec {} \"$@\"\n",
+        quote(&git_binary())
+    );
+    fs::write(wrapper.path().join("git"), script).unwrap();
+    fs::set_permissions(
+        wrapper.path().join("git"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    let original = std::env::var("PATH").unwrap_or_default();
+    let path = format!("{}:{original}", wrapper.path().display());
+    if isolated_env(name, &[("PATH", path)]) {
+        return;
+    }
+    let r = Repo::new();
+    r.agent("printf 'changed\\n' > result.txt\n");
+    let (state, _out) = r.run();
+    assert_eq!(state, State::Done);
+    assert_eq!(r.status().commits, Some(1));
+    assert_eq!(git(&r.wt(), &["show", "HEAD:result.txt"]), "changed");
 }
 
 #[test]

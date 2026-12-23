@@ -317,11 +317,7 @@ pub fn main(argv: Vec<String>) -> i32 {
     let full_diff = git_text(repo_path, &["diff", "-U3", &base, &head]).unwrap_or_default();
     let (failed, extra) = scope::offline_failures(&changed, &claimed, &deleted, &full_diff);
     if !failed.is_empty() {
-        let extra_text = if extra.is_empty() {
-            String::new()
-        } else {
-            extra.join(" ") + " "
-        };
+        let extra_text = extra.join(" ");
         println!(
             "{}",
             obj(&[

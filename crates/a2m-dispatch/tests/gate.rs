@@ -300,7 +300,28 @@ fn scope_escalates() {
     assert_eq!(outcome.code, 1);
     assert_eq!(
         outcome.stdout,
-        "{\"verdict\":\"escalate\",\"failed\":\"scope\",\"extra\":\"b.rs \"}\n"
+        "{\"verdict\":\"escalate\",\"failed\":\"scope\",\"extra\":\"b.rs\"}\n"
+    );
+}
+
+#[test]
+fn scope_several_extra_files_match_bash() {
+    let (_dir, repo) = fresh_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    write(&repo, "a.rs", "fn a() {}\n");
+    commit(&repo, "base");
+    let base = rev(&repo, "HEAD");
+    write(&repo, "a.rs", "fn a() { 1 }\n");
+    write(&repo, "b.rs", "fn b() {}\n");
+    write(&repo, "d.rs", "fn d() {}\n");
+    commit(&repo, "head");
+    let head = rev(&repo, "HEAD");
+    let brief = brief_file(scratch.path(), "Files: a.rs\n");
+    let outcome = run_gate(&repo, &brief, &base, &head, &[], &[]);
+    assert_eq!(outcome.code, 1);
+    assert_eq!(
+        outcome.stdout,
+        "{\"verdict\":\"escalate\",\"failed\":\"scope\",\"extra\":\"b.rs d.rs\"}\n"
     );
 }
 
@@ -367,7 +388,7 @@ fn all_three_failures_combine_in_order() {
     assert_eq!(outcome.code, 1);
     assert_eq!(
         outcome.stdout,
-        "{\"verdict\":\"escalate\",\"failed\":\"scope,test_deleted,test_skipped\",\"extra\":\"b.rs \"}\n"
+        "{\"verdict\":\"escalate\",\"failed\":\"scope,test_deleted,test_skipped\",\"extra\":\"b.rs\"}\n"
     );
 }
 

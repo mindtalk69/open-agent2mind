@@ -44,7 +44,7 @@ setup_deps() {{
   else echo "no known dependency manifest; skipping setup"
   fi
 }}
-setup_deps
+if ! setup_deps; then exit 1; fi
 "#
         )
     })
@@ -283,7 +283,7 @@ pub fn run_foreground(
     };
     git(&worktree, &["add", "-A"])?;
     let staged = git_output(&worktree, &["diff", "--cached", "--quiet"])?;
-    if staged.status.code() == Some(1) {
+    if !staged.status.success() {
         let email = git_output(&worktree, &["config", "user.email"])?;
         let mut commit = Command::new("git");
         commit.current_dir(&worktree);
@@ -307,8 +307,6 @@ pub fn run_foreground(
                 ])
                 .output()?,
         )?;
-    } else {
-        checked(staged)?;
     }
     let count = git(
         &worktree,
