@@ -1,0 +1,41 @@
+{
+  "verdict": "reject",
+  "blocking": [
+    {
+      "id": "R1",
+      "severity": "P2",
+      "file": "crates/a2m-dispatch/tests/parity.sh",
+      "lines": "188-259",
+      "finding": "Named run cases have no independent assertions that their intended state was reached. compare() only checks equality, so equal wrong outcomes or equal absent artifacts count as passing coverage. The background guard checks for a non-running status and summary, not specifically done.",
+      "evidence": "Executed an in-memory copy of the harness from git show HEAD:crates/a2m-dispatch/tests/parity.sh, changing FAKE_MODE to done for failed and timeout and setting FAKE_EXIT to 0. Both named cases therefore completed successfully without exercising failed or timeout. The full probe nevertheless exited 0 with 'Compared 399 fields; 22 expected differences excluded.' and 'parity: 0 differences'. No tracked implementation or harness file was modified. The unmodified harness also passes; this finding concerns its ability to prove non-vacuous coverage, not an observed mismatch between the current implementations.",
+      "requested_change": "Before comparing sides, assert each fixture's expected CLI exit, required status/artifact presence, terminal state, agent exit and commit count where applicable. In particular require failed/exit=3 and timeout/exit=124 for those cases, setup-failed without agent execution, no-change with zero commits, and done for background completion. Verify fake invocation for applicable cases and that the cached-diff error injection actually fired. A fixture that misses its intended path must fail as a harness error rather than pass because both sides agree. Re-run the altered failed/timeout probe and require nonzero."
+    }
+  ],
+  "nonblocking": [
+    {
+      "id": "N1",
+      "file": "crates/a2m-dispatch/tests/parity.sh",
+      "lines": "116-119,171-185",
+      "finding": "The fake records NUL-delimited argv and stdin/environment observations in fake-argv and fake-argv.env, but artifacts() does not compare them. The launcher log compares rendered prompt output, not argv boundaries or stdin closure. Include these records in a future launcher-parity extension."
+    }
+  ],
+  "checks": [
+    "Reviewed git diff 5a30eec...f2c0e5df6870748ee99a0462684fcf3f7d66e755 and both originating briefs. No implementation or reference files edited.",
+    "cargo test -p a2m-dispatch && bash crates/a2m-dispatch/tests/parity.sh: exit 0. All 75 integration tests passed; isolated child tests executed. Parity compared 399 fields, excluded 22 expected differences, and reported 0 unexpected differences.",
+    "cargo clippy -p a2m-dispatch --all-targets -- -D warnings && cargo fmt -p a2m-dispatch --check: exit 0.",
+    "Distinct implementations confirmed: parity.sh:388-405 obtains Rust executable paths from cargo compiler-artifact records and separately copies the versioned bash reference scripts into the bash fixture root. Neither side invokes the other dispatcher implementation; sharing the fake agent and bash worker recipes is intentional.",
+    "Expected labels checked at parity.sh:66-73,368-377: info/exclude must differ by exactly one appended .agent-prompt line; stdout must differ by exactly the fixed two-line bash help preamble; substring-xit exemptions require exact exit and JSON byte pairs and apply only through that case's expected map. Other bytes, stderr and fields still count. No broad output stripping or real mismatch hidden by the current labels was found.",
+    "R3 checked against reference/agent-dispatch.sh:50-59,172-175: setup_script() now calls setup_deps in an if ! condition and maps a returned failure to exit 1, preserving the reference's conditional errexit context. The direct regression test checks exit 1; parity setup-errexit uses an EXIT trap to make the former exit 7 observable in .agent.log.",
+    "R5 checked against reference/agent-dispatch.sh:195-200: !staged.status.success() attempts a commit for any nonzero cached-diff status rather than only status 1. The new test and parity fixture inject status 2 with a git wrapper while staging a real change.",
+    "Gate extra.join(\" \") matches reference/gate-push.sh:47,58, which joins extra filenames without a trailing space. Regression tests cover one and several extras; the parity case covers one extra.",
+    "Anti-vacuity probe: in-memory harness changed failed/timeout fixtures into done/exit=0; full comparison still exited 0 with 399 fields, 22 expected differences and 0 differences. This reproduces R1 without changing tracked files."
+  ],
+  "unverified": [
+    "Transient running status is not sampled during foreground execution. Background comparison covers only successful completion; background failed, timeout, setup-failed and pre-worktree failure paths are not compared end to end. The orphan-log fixture simulates starting-or-failed listing rather than causing that background state.",
+    "Errors after worktree creation from git add, git commit, commit hooks, launcher I/O or filesystem writes, which can leave state=running, are not compared. Cached-diff status 2 is covered, but signal termination and other cached-diff failure forms are not injected.",
+    "Only the template fake agent is exercised in the black-box parity script. Built-in agent recipes, per-agent flags, a2m_agent_env, environment overrides and stdin/argv boundaries are not compared there; Rust launch tests provide separate coverage, not a bash/Rust differential proof.",
+    "Automatic package-manager dependency setup, successful setup hooks, missing setup executables, fractional/default/invalid timeout forms, simultaneous dispatches, linked-worktree/subdirectory invocation, relative/default worktree roots and detached checkout defaults are not exercised by parity.sh.",
+    "The script exercises all top-level dispatcher commands, but not every argument/environment form: init missing/custom template preservation, malformed log line counts, branch/path safety refusals and cleanup permutations beyond merged/unmerged/dirty plus force are not fully compared.",
+    "Gate comparison is --dry only. --payload, --all, --no-tests, live/model responses, credentials, thresholds and gate log persistence are not compared. Multiple extra files and combined scope/deleted/skipped failures have Rust regression tests but no black-box parity cases. No network or real agents were used."
+  ]
+}
