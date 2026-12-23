@@ -203,6 +203,12 @@ Each of T0–T5 has a review task (`review-<id>`, review lane, separate session)
 - [ ] **Step 4:** `cargo test -p a2m-dispatch` passes on the Linux and Windows CI jobs.
 - [ ] **Step 5:** Commit `a2m-dispatch: WSL launcher`.
 
+**Coordinator decisions on the second T5 review (2026-12-24):**
+- Cleanup must prove its process scan works (positive control): accepted, `tasks/agent-a2m-t5-fix2.md`.
+- Failing on every unreadable `/proc/<pid>/environ`: declined. ssh-agent and gpg-agent are normally unreadable, so every cleanup would fail. A worker that makes itself non-dumpable is an accepted limit; the Linux launcher does not look for escaped processes at all.
+- Bounded waits for setup, probe and `env.sh` load: declined for T5. The Linux version has no limit there either, and setup (dependency installs) has no safe fixed limit. Revisit if T7 shows a hang.
+- PID reuse between scan and signal: accepted as a residual race of milliseconds.
+
 ### Task 6: Linux parity and rollout on mlk-server (orchestrator + operator)
 
 **Files:**
