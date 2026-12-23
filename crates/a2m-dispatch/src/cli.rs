@@ -7,7 +7,7 @@ use std::{
     process::{Command, Output},
 };
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use std::process::Stdio;
 
 #[cfg(unix)]
@@ -18,6 +18,19 @@ use crate::{
 
 const RUN_USAGE: &str = "usage: agent-dispatch run <agent> <branch> <task-file> [--base ref] [--timeout dur] [--no-setup] [--bg]";
 
+#[cfg(any(windows, test))]
+const WSL_ENV_SCRIPT: &str = r#"
+if [[ -f ${AGENT2MIND_STATE:-$HOME/.config/agent2mind}/env.sh ]]; then
+  source "${AGENT2MIND_STATE:-$HOME/.config/agent2mind}/env.sh" >/dev/null 2>&1
+fi
+windows_path() {
+  if [[ $1 == /* ]]; then wslpath -w "$1" || exit; else printf '%s' "$1"; fi
+}
+root=$(windows_path "${AGENT_WT_ROOT:-}") || exit
+template=$(windows_path "${AGENT_TEMPLATE:-}") || exit
+printf '%s\0%s\0%s\0' "$root" "${AGENT_TIMEOUT:-}" "$template"
+"#;
+
 fn refused(message: impl Into<String>) -> DispatchError {
     DispatchError::Refused(message.into())
 }
@@ -25,7 +38,7 @@ fn refused(message: impl Into<String>) -> DispatchError {
 /// Only these dispatcher settings may cross back from the credential shell.
 fn environment() -> Result<Env, DispatchError> {
     let env = Env::from_process();
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     let mut env = env;
     #[cfg(unix)]
     {
@@ -57,6 +70,37 @@ printf '%s\0%s\0%s\0' "${AGENT_WT_ROOT:-}" "${AGENT_TIMEOUT:-}" "${AGENT_TEMPLAT
                 (*name).to_owned(),
                 String::from_utf8(value.to_vec()).map_err(|_| refused("could not load env.sh"))?,
             );
+        }
+    }
+    #[cfg(windows)]
+    {
+        // Only dispatcher settings return from WSL; credentials stay in its
+        // env.sh. Convert absolute Linux setting paths for Windows consumers.
+        let output = crate::wsl::Wsl::from_env(&env)
+            .command()
+            .args(["--", "bash", "-c", WSL_ENV_SCRIPT])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()?;
+        if !output.status.success() {
+            return Err(refused("could not load WSL env.sh"));
+        }
+        let values: Vec<_> = output.stdout.split(|b| *b == 0).collect();
+        if values.len() != 4 || !values[3].is_empty() {
+            return Err(refused("could not load WSL env.sh"));
+        }
+        for (name, value) in ["AGENT_WT_ROOT", "AGENT_TIMEOUT", "AGENT_TEMPLATE"]
+            .iter()
+            .zip(values)
+        {
+            // Unset WSL settings preserve explicit Windows process overrides.
+            if !value.is_empty() {
+                env.0.insert(
+                    (*name).into(),
+                    String::from_utf8(value.to_vec())
+                        .map_err(|_| refused("could not load WSL env.sh"))?,
+                );
+            }
         }
     }
     Ok(env)
@@ -117,7 +161,27 @@ fn prevalidate(agent: &str, task: &Path) -> Result<(), DispatchError> {
                 return Err(refused(format!("unknown agent '{agent}'")));
             }
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
+        {
+            let status = crate::wsl::Wsl::from_env(&Env::from_process())
+                .command()
+                .args([
+                    "--",
+                    "bash",
+                    "-c",
+                    &crate::recipes::probe_script(agent),
+                    "_",
+                    agent,
+                ])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()?;
+            if !status.success() {
+                return Err(refused(format!("unknown agent '{agent}'")));
+            }
+        }
+        #[cfg(not(any(unix, windows)))]
         {
             return Err(refused(format!("unknown agent '{agent}'")));
         }
@@ -281,21 +345,24 @@ fn run(args: &[String], env: &Env) -> Result<i32, DispatchError> {
     run_platform(&run, &layout, &timeout, bg)
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn run_platform(_: &RunArgs, _: &Layout, _: &str, _: bool) -> Result<i32, DispatchError> {
     Err(refused(
         "run requires the Unix bash launcher; WSL support is not available yet",
     ))
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn run_platform(
     args: &RunArgs,
     layout: &Layout,
     timeout: &str,
     bg: bool,
 ) -> Result<i32, DispatchError> {
+    #[cfg(unix)]
     let launcher = crate::launch::LocalBash;
+    #[cfg(windows)]
+    let launcher = crate::wsl::Wsl::from_env(&Env::from_process());
     if bg {
         let (task, base) = crate::run::validate(args, layout, &launcher)?;
         fs::create_dir_all(wt_root_abs(layout))?;
@@ -343,6 +410,14 @@ fn run_platform(
 fn detach(command: &mut Command) {
     use std::os::unix::process::CommandExt;
     command.process_group(0);
+}
+
+#[cfg(windows)]
+fn detach(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    command.creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS);
 }
 
 pub fn list(layout: &Layout) -> String {
@@ -493,4 +568,39 @@ fn clean(layout: &Layout, args: &[String]) -> Result<(), DispatchError> {
     }
     println!("cleaned {branch}");
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wsl_env_settings_come_from_linux_home() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = tmp.path().join(".config/agent2mind");
+        fs::create_dir_all(&state).unwrap();
+        fs::write(
+            state.join("env.sh"),
+            r#"
+echo 'sourcing noise and secret-marker'
+export OPENAI_API_KEY=secret-marker
+export AGENT_WT_ROOT='worktrees with spaces'
+export AGENT_TIMEOUT=45m
+export AGENT_TEMPLATE='tasks/Ünicode template.md'
+"#,
+        )
+        .unwrap();
+        let output = Command::new("bash")
+            .args(["-c", WSL_ENV_SCRIPT])
+            .env("HOME", tmp.path())
+            .env_remove("AGENT2MIND_STATE")
+            .env_remove("BASH_ENV")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            output.stdout,
+            "worktrees with spaces\x0045m\0tasks/Ünicode template.md\0".as_bytes()
+        );
+    }
 }
