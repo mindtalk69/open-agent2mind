@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -23,6 +24,8 @@ DIFFERENCES = 0
 CHECKS = 0
 EXPECTED = 0
 CHILDREN = []
+HELP_PREAMBLE = (b'agent2mind: shared CLI dir (kimi lives in .agents/bin)\n'
+                 b'export PATH="/home/mlk/projects/agent2mind/.agents/bin:$PATH"\n')
 
 
 def execute(argv, cwd, env, seconds=20):
@@ -60,6 +63,16 @@ def normalized(value):
     return re.sub(rb'\bpid [0-9]+\b', b'pid <PID>', value)
 
 
+def expected_reason(case, field, a, b, expected):
+    if expected and expected.get(field) == (a, b):
+        return 'Rust matches xit( only at a word start'
+    if field == 'info/exclude' and b == a + b'.agent-prompt\n':
+        return 'Rust port also ignores .agent-prompt'
+    if field == 'stdout' and a == HELP_PREAMBLE + b:
+        return 'bash help prints the two PATH preamble lines'
+    return None
+
+
 def compare(case, left, right, expected=None):
     global DIFFERENCES, CHECKS, EXPECTED
     for field in sorted(left.keys() | right.keys()):
@@ -67,9 +80,10 @@ def compare(case, left, right, expected=None):
         a, b = normalized(left.get(field)), normalized(right.get(field))
         if a == b:
             continue
-        if expected and expected.get(field) == (a, b):
+        reason = expected_reason(case, field, a, b, expected)
+        if reason is not None:
             EXPECTED += 1
-            label = 'EXPECTED (Rust matches xit( only at a word start)'
+            label = f'EXPECTED ({reason})'
         else:
             DIFFERENCES += 1
             label = f'DIFFERENCE {DIFFERENCES}'
@@ -159,6 +173,7 @@ exec "${A2M_RUN_FAKE%/*}/fake-agent" "$@"
         result = {}
         for name, path in [('.agent-status', wt / '.agent-status'),
                            ('.agent-task.md', wt / '.agent-task.md'),
+                           ('.agent.log', wt / '.agent.log'),
                            ('info/exclude', self.repo / '.git/info/exclude')]:
             result[name] = path.read_bytes() if path.exists() else None
         rc, _, _ = execute(['git', 'show-ref', '--verify', '--quiet',
@@ -171,11 +186,11 @@ exec "${A2M_RUN_FAKE%/*}/fake-agent" "$@"
 
 
 def run_cases(sides):
-    for name in ('done', 'failed', 'timeout', 'setup-failed', 'no-change',
-                 'no-setup', 'base', 'bg'):
+    for name in ('done', 'failed', 'timeout', 'setup-failed', 'setup-errexit',
+                 'diff-cached-error', 'no-change', 'no-setup', 'base', 'bg'):
         results = []
         for side in sides:
-            side.fixture(name, setup=name in ('setup-failed', 'no-setup'))
+            side.fixture(name, setup=name in ('setup-failed', 'no-setup', 'setup-errexit'))
             side.env['FAKE_MODE'] = name if name in ('failed', 'timeout', 'no-change') else 'done'
             side.env['FAKE_EXIT'] = '3' if name == 'failed' else '0'
             args = ['run', 'fake', side.branch, str(side.task)]
@@ -191,7 +206,34 @@ def run_cases(sides):
                 args += ['--base', 'base']
             if name == 'bg':
                 args += ['--bg']
-            result = side.invoke('agent-dispatch', *args)
+            env_sh = Path(side.env['AGENT2MIND_STATE'], 'env.sh')
+            original_env = env_sh.read_text()
+            original_path = side.env['PATH']
+            try:
+                if name == 'setup-errexit':
+                    # A failing hook distinguishes set -e (exit 7 before the
+                    # conditional returns) from the reference's exit 1.
+                    env_sh.write_text(
+                        'export A2M_RUN_FAKE\n'
+                        "trap 'printf \"exit:%s\\n\" \"$?\" >> .agent.log' EXIT\n"
+                    )
+                if name == 'diff-cached-error':
+                    wrapper = side.root / 'git-wrapper'
+                    wrapper.mkdir()
+                    git_bin = wrapper / 'git'
+                    real_git = shutil.which('git')
+                    git_bin.write_text(
+                        '#!/bin/sh\n'
+                        'if [ "$#" -eq 3 ] && [ "$1" = diff ] && [ "$2" = --cached ] '
+                        '&& [ "$3" = --quiet ]; then exit 2; fi\n'
+                        f'exec {shlex.quote(real_git)} "$@"\n'
+                    )
+                    git_bin.chmod(0o755)
+                    side.env['PATH'] = f'{wrapper}:{original_path}'
+                result = side.invoke('agent-dispatch', *args)
+            finally:
+                env_sh.write_text(original_env)
+                side.env['PATH'] = original_path
             if name == 'bg':
                 wt = Path(side.env['AGENT_WT_ROOT']) / side.branch.replace('/', '-')
                 deadline = time.monotonic() + 15
