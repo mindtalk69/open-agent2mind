@@ -11,8 +11,8 @@ error (exit 2) instead.
 2. A failed deleted-files `git diff` returns `git_failed: list deleted files`.
 3. A failed `git diff -U3` returns `git_failed: read diff`.
 4. A brief with no usable file list returns `no_files_list: <brief>`; a `- Files:` bullet counts as a list when
-   there is no `Files:` line. This reverses deliberate reference behaviour. The project coordinator chose it; the
-   operator has not confirmed it, so it is a separate commit.
+   there is no `Files:` line. This reverses deliberate reference behaviour. The operator
+   confirmed it on 2026-12-24.
 5. A moved file is checked at its old and new path, and a test moved to a non-test path counts as deleted. A test
    moved to another test path does not.
 Each has a regression test that fails on the old code. These are deliberate deviations from
