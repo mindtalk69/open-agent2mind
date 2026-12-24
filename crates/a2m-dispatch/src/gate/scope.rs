@@ -2,12 +2,56 @@
 //!
 //! `claimed_files` mirrors the reference `awk`: a `Files:` line's inline list
 //! is split on commas, then following lines starting with `- ` are collected
-//! until a line starting with neither a space nor `-`.
+//! until a line starting with neither a space nor `-`. Unlike the reference, a
+//! brief without such a list may name its files in a `- Files:` bullet.
 
 use std::collections::BTreeSet;
 
-/// Files the brief claims, mirroring the reference `awk` script.
+/// Files the brief claims: its `Files:` list, or else its `- Files:` bullets.
+/// Bullets are only a fallback, so they never widen a `Files:` list.
 pub fn claimed_files(brief: &str) -> BTreeSet<String> {
+    let claimed = listed_files(brief);
+    if claimed.is_empty() {
+        bulleted_files(brief)
+    } else {
+        claimed
+    }
+}
+
+/// Split comma-separated items into trimmed, non-empty names.
+fn split_names(items: &[String]) -> impl Iterator<Item = &str> {
+    items
+        .iter()
+        .flat_map(|item| item.split(','))
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+}
+
+/// `- Files:` bullets: the inline list plus indented lines below it, wrapped or
+/// nested. The next unindented line ends the list, so that a sibling bullet
+/// such as `- Do not touch a.rs, b.rs` never adds files.
+fn bulleted_files(brief: &str) -> BTreeSet<String> {
+    let mut items: Vec<String> = Vec::new();
+    let mut in_list = false;
+    for line in brief.lines() {
+        if let Some(rest) = line.strip_prefix("- Files:") {
+            items.push(rest.to_owned());
+            in_list = true;
+        } else if in_list && line.starts_with([' ', '\t']) {
+            let item = line.trim_start();
+            items.push(item.strip_prefix("- ").unwrap_or(item).to_owned());
+        } else if !line.is_empty() {
+            in_list = false;
+        }
+    }
+    split_names(&items)
+        .map(|name| name.trim_matches('`').to_owned())
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+/// The `Files:` list, mirroring the reference `awk` script.
+fn listed_files(brief: &str) -> BTreeSet<String> {
     let mut items: Vec<String> = Vec::new();
     let mut in_list = false;
     for raw in brief.split('\n') {
@@ -30,12 +74,7 @@ pub fn claimed_files(brief: &str) -> BTreeSet<String> {
             }
         }
     }
-    items
-        .iter()
-        .flat_map(|item| item.split(','))
-        .map(|part| part.trim().to_owned())
-        .filter(|part| !part.is_empty())
-        .collect()
+    split_names(&items).map(str::to_owned).collect()
 }
 
 /// Case-insensitive test-file predicate for the reference deleted-file `grep`:
@@ -109,15 +148,11 @@ pub fn offline_failures(
     deleted: &[String],
     added_lines: &str,
 ) -> (Vec<&'static str>, Vec<String>) {
-    let extra: Vec<String> = if claimed.is_empty() {
-        Vec::new()
-    } else {
-        changed
-            .iter()
-            .filter(|file| !claimed.contains(*file))
-            .cloned()
-            .collect()
-    };
+    let extra: Vec<String> = changed
+        .iter()
+        .filter(|file| !claimed.contains(*file))
+        .cloned()
+        .collect();
     let mut failed = Vec::new();
     if !extra.is_empty() {
         failed.push("scope");

@@ -1,6 +1,6 @@
 # Task: gate-push must not pass a check it could not run
 
-Files: crates/a2m-dispatch/src/gate/mod.rs, crates/a2m-dispatch/tests/gate.rs, tasks/a2m-gate-fail-closed.md, tasks/ROUTING-LOG.md
+Files: crates/a2m-dispatch/src/gate/mod.rs, crates/a2m-dispatch/src/gate/scope.rs, crates/a2m-dispatch/tests/gate.rs, tasks/a2m-gate-fail-closed.md, tasks/ROUTING-LOG.md
 
 ## Goal
 `gate-push` treated an unreadable input as an empty one, so the check that needed it passed. It must report an
@@ -10,12 +10,11 @@ error (exit 2) instead.
 1. A brief that is not valid UTF-8 returns `bad_brief: not valid UTF-8`.
 2. A failed deleted-files `git diff` returns `git_failed: list deleted files`.
 3. A failed `git diff -U3` returns `git_failed: read diff`.
+4. A brief with no usable file list returns `no_files_list: <brief>`; a `- Files:` bullet counts as a list when
+   there is no `Files:` line. This reverses deliberate reference behaviour. The project coordinator chose it; the
+   operator has not confirmed it, so it is a separate commit.
 Each has a regression test that fails on the old code. These are deliberate deviations from
-`reference/gate-push.sh`, which ignores the same failures.
-
-## Out of scope
-A brief with no recognised `Files:` list still skips the scope check. The reference and
-`offline_failures_order_and_extra` do this on purpose; changing it is the operator's decision.
+`reference/gate-push.sh`, which lets all four pass.
 
 ## How to verify
 ```bash

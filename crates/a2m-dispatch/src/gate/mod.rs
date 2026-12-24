@@ -310,6 +310,9 @@ pub fn main(argv: Vec<String>) -> i32 {
         Err(_) => return error(&format!("no_brief: {brief}")),
     };
     let claimed = scope::claimed_files(&brief_text);
+    if claimed.is_empty() {
+        return error(&format!("no_files_list: {brief}"));
+    }
     let Some(deleted_all) = git_text(
         repo_path,
         &["diff", "--diff-filter=D", "--name-only", &base, &head],

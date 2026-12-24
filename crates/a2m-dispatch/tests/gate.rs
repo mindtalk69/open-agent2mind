@@ -48,14 +48,34 @@ fn claimed_files_forms() {
 }
 
 #[test]
+fn claimed_files_reads_a_bulleted_list() {
+    assert_eq!(
+        claimed_files(
+            "## Constraints\n- Files: a.rs, `b.rs`,\n  c.rs\n- Do not touch x.rs, y.rs\n"
+        ),
+        set(&["a.rs", "b.rs", "c.rs"])
+    );
+    assert_eq!(
+        claimed_files("- Files:\r\n  - `a.rs`\r\n  - b.rs\r\n- x.rs\r\n"),
+        set(&["a.rs", "b.rs"])
+    );
+    // A bullet never widens a `Files:` list.
+    assert_eq!(
+        claimed_files("Files: a.rs\n\n## Context\n- Files: b.rs\n"),
+        set(&["a.rs"])
+    );
+}
+
+#[test]
 fn offline_failures_order_and_extra() {
     let changed = vec!["a.rs".to_owned(), "b.rs".to_owned()];
     let (failed, extra) = offline_failures(&changed, &set(&["a.rs"]), &[], "");
     assert_eq!(failed, vec!["scope"]);
     assert_eq!(extra, vec!["b.rs".to_owned()]);
-    // Empty claims mean no scope failure, like the reference.
+    // Empty claims allow nothing; the reference skips the scope check instead.
     let (failed, extra) = offline_failures(&changed, &set(&[]), &[], "");
-    assert!(failed.is_empty() && extra.is_empty());
+    assert_eq!(failed, vec!["scope"]);
+    assert_eq!(extra, changed);
     let (failed, _) = offline_failures(
         &["a.rs".to_owned()],
         &set(&["a.rs"]),
@@ -1140,4 +1160,32 @@ fn failed_deleted_files_listing_exits_2() {
         outcome.stdout,
         "{\"verdict\":\"error\",\"reason\":\"git_failed: list deleted files\"}\n"
     );
+}
+
+#[test]
+fn brief_without_a_files_list_exits_2() {
+    let (_dir, repo) = fresh_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    write(&repo, "a.rs", "fn a() {}\n");
+    commit(&repo, "base");
+    let base = rev(&repo, "HEAD");
+    write(&repo, "b.rs", "fn b() {}\n");
+    commit(&repo, "head");
+    let head = rev(&repo, "HEAD");
+    for text in ["# Task\n\nDo the thing.\n", "Files:\n\n## Goal\n"] {
+        let brief = brief_file(scratch.path(), text);
+        let outcome = run_gate(&repo, &brief, &base, &head, &[], &[]);
+        assert_eq!(outcome.code, 2, "stdout: {}", outcome.stdout);
+        let line: serde_json::Value = serde_json::from_str(outcome.stdout.trim()).unwrap();
+        assert_eq!(line["verdict"], "error");
+        assert_eq!(
+            line["reason"],
+            format!("no_files_list: {}", brief.display())
+        );
+    }
+    // The bulleted form is checked like any other list.
+    let brief = brief_file(scratch.path(), "- Files: a.rs\n- Keep b.rs, c.rs as is\n");
+    let outcome = run_gate(&repo, &brief, &base, &head, &[], &[]);
+    assert_eq!(outcome.code, 1, "stdout: {}", outcome.stdout);
+    assert!(outcome.stdout.contains("\"extra\":\"b.rs\""));
 }
