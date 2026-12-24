@@ -80,6 +80,7 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 - [Brief drafting at approval](30-brief-drafting-at-approval.md): the project's orchestrator (any vendor) drafts in a sealed tool-less call; Core checks paths, protected files, permission fields and verify commands; never auto-approved; drafts reach `tasks/` only at approval; vague requests become confirmed questions.
 
 - [Agent-to-UI protocols](32-agent-ui-protocols.md): no A2UI or AG-UI work in Phase 1; if agent-drawn UI is wanted later, a fixed catalog we own, actions only return data (never operate or settings), renderer in the web dashboard with the Core forwarding (community `a2ui-rs` if it builds messages); no AG-UI adapter, the SSE live feed stays.
+- [agent2mind in VS Code on Windows, without Orca](33-agent2mind-in-vscode-without-orca.md): Rust drop-in `agent-dispatch` + gate (same CLI and state files) runs natively on Windows and launches workers in WSL for now; per-user state folder; current user as account; generated instruction files; pass bar is a clean Windows machine with no Orca.
 - [A2A spec conformance](31-a2a-spec-conformance.md): both gateways follow A2A v1 (missing `A2A-Version` rejected with -32009, `ErrorInfo` in error data); Node fixed first so shadow mode has no known diffs; 14-day logged grace period for callers without the header; contract and tests updated.
 - [Rust A2A SDK fit check](29-rust-a2a-sdk-check.md): the official Rust SDK fits with workarounds (own handler and store, own card route, axum guard layers); two contract differences to settle: absent `A2A-Version` header, extra error `data`.
 
@@ -116,7 +117,6 @@ the architecture, the ADRs and a phased build plan that the fleet can execute.
 - **Observation parity:** whether OpenShell's supervisor hooks can replace the activity, session and
   claude-hooks observation agent2mind does today.
 - **Orca plugin:** what happens to the plugin that reads the 7417 instance.
-- **Orchestrator sandbox reach:** whether Codex or Copilot sandboxes let an orchestrator run `agent-dispatch` (worktrees, `/srv/orca/briefs`) without full access; sharpen once a non-Claude orchestrator is chosen.
 - **VS Code panel:** the read-only webview extension over the Core (views, packaging, Marketplace or private VSIX, how it finds the Core); after desktop Phase 1 and the Orca repoint.
 
 ## Out of scope

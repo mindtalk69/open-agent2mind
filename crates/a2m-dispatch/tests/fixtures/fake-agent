@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Test double for agent CLIs. Records how it was invoked:
+# - every argv element, NUL-terminated, goes to $FAKE_OUT
+# - "stdin=closed" or "stdin=open" plus the value of the variable named by
+#   $FAKE_ENV_PROBE goes to $FAKE_OUT.env
+# - the argv line is also echoed to stdout so it lands in the launcher log
+# Exits ${FAKE_EXIT:-0}; when FAKE_SLEEP is set, sleeps that long ignoring
+# SIGTERM first (to exercise the timeout -k kill path).
+out="${FAKE_OUT:?FAKE_OUT must be set}"
+: > "$out"
+: > "$out.env"
+for arg in "$@"; do
+  printf '%s\0' "$arg" >> "$out"
+done
+stdin_state="stdin=open"
+if [[ /dev/null -ef /proc/self/fd/0 || /dev/null -ef /dev/fd/0 ]]; then
+  stdin_state="stdin=closed"
+fi
+{
+  printf '%s\n' "$stdin_state"
+  if [ -n "${FAKE_ENV_PROBE:-}" ]; then
+    printf '%s\n' "${!FAKE_ENV_PROBE:-}"
+  else
+    printf '\n'
+  fi
+} >> "$out.env"
+printf 'fake-agent: %s\n' "$*"
+printf 'fake-agent stderr: %s\n' "$*" >&2
+if [ -n "${FAKE_SLEEP:-}" ]; then
+  trap '' TERM
+  sleep "$FAKE_SLEEP"
+fi
+exit "${FAKE_EXIT:-0}"

@@ -1,0 +1,52 @@
+{
+  "verdict": "reject",
+  "blocking": [
+    {
+      "id": "T5-R1",
+      "priority": "P1",
+      "file": "crates/a2m-dispatch/src/wsl.rs",
+      "lines": "186-227",
+      "finding": "Watchdog cleanup can terminate unrelated processes and leave the worker alive. Escaping regex metacharacters does not make pkill -f a run-specific selector: /mnt/c/wt/agent-x also matches /mnt/c/wt/agent-x-other, and any unrelated command mentioning that path. Conversely, cwd and GIT_WORK_TREE are not part of a worker's command line, so a worker running as node /usr/bin/worker, including one that escaped timeout's process group, need not match at all. Killing the Windows wsl.exe handle first does not establish that Linux descendants stopped. pkill also sends only SIGTERM and its status is ignored, so a matching stubborn process can survive while run_foreground proceeds to commit and record timeout.",
+      "required": "Track a run-specific Linux process/session identity, terminate only that run's process tree/group with bounded TERM-to-KILL escalation, and verify termination before finalization. Add cleanup tests with a similarly named concurrent worktree and a descendant whose argv omits the worktree path."
+    },
+    {
+      "id": "T5-R2",
+      "priority": "P1",
+      "file": "crates/a2m-dispatch/src/wsl.rs",
+      "lines": "24-33, 54-64, 88-99",
+      "finding": "WSL UNC conversion discards the distribution without checking it against the launcher distribution. A Windows worktree at \\wsl.localhost\\Ubuntu\\home\\ana\\repo is translated to /home/ana/repo, but an unset A2M_WSL_DISTRO launches the default distribution, which may be Debian; an explicit Debian selector has the same problem. GIT_DIR is translated identically. If Debian has matching paths, the worker edits a different repository from the Windows-owned worktree and the dispatcher finalizes the wrong tree; otherwise launching fails despite accepting the supported UNC path.",
+      "required": "Preserve and validate UNC distribution identity for both worktree and gitdir. Select that distribution when no selector is set, or explicitly refuse a mismatch with the configured/default distribution before launching. Test unset, matching and mismatching selectors and inconsistent worktree/gitdir UNC distributions."
+    }
+  ],
+  "nonblocking": [
+    {
+      "id": "T5-N1",
+      "priority": "P2",
+      "file": "crates/a2m-dispatch/src/wsl.rs",
+      "lines": "117-125, 163-169",
+      "finding": "The Git configuration prelude aligns git status with a CRLF checkout but does not make checked-out executable shell scripts Linux-compatible. With Windows core.autocrlf=true and no eol=lf attributes, the existing setup_script executes .agent-setup.sh directly and a CRLF shebang can fail; the current clean-worktree test covers only text.txt. This is a portability constraint rather than a request to edit the out-of-scope run.rs implementation.",
+      "recommendation": "Document or enforce LF checkout attributes for WSL-executed shell scripts and include a real Windows setup-script case in the T7 pass bar; report any required out-of-scope correction to the coordinator."
+    }
+  ],
+  "checks": [
+    "Reviewed git diff faf2394...HEAD at HEAD 6232e2350a0f0377bf0bc948960d6eb889e437cb against tasks/agent-a2m-t5.md and Task 5 / Review Focus 4-5 in docs/superpowers/plans/2026-12-22-rust-agent-dispatch.md, including surrounding cli.rs, run.rs, launch.rs and recipes.rs.",
+    "Reviewed git diff 5a30eec...faf2394 -- crates/a2m-dispatch/tests/gate.rs crates/a2m-dispatch/tests/types.rs crates/a2m-dispatch/src/cli.rs. No blocking finding in the accepted-socket blocking-mode fix, JSON backslash expectation, canonicalized Windows path expectation, or Unix-only Launcher import. The shared run_platform function passes launchers as trait objects and does not require the Launcher import on Windows.",
+    "Inspected cfg(windows) branches, imports, types and detach flags. No compile defect found by inspection; CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS and explicit null stdin/log handles match the brief.",
+    "Checked argv construction: optional -d precedes --cd, which precedes --exec env; script and each argument are separate Rust Command arguments, with no extra shell interpolation layer. WSLENV is explicitly empty and AGENT2MIND_STATE is removed; Windows credentials/state are not embedded in the generated WSL argv.",
+    "Checked Windows environment loading, preliminary unknown-agent probe, setup/probe/worker launches through Wsl and watchdog cleanup: each uses Wsl::command and its optional A2M_WSL_DISTRO prefix. Empty selectors are omitted. WSL-side env.sh sourcing returns only dispatcher settings, with source stdout/stderr suppressed in the environment reader.",
+    "Checked translated GIT_DIR/GIT_WORK_TREE, actual Windows Git gitdir discovery and validated per-command autocrlf/eol settings. The Linux test demonstrates a CRLF checkout becomes clean under the matching Git overrides without modifying shared config.",
+    "Checked timeout -k 30s placement and 124/137 propagation into State::Timeout; examined the timeout-plus-60-second watchdog and bounded cleanup helper. Cleanup defects are recorded as T5-R1.",
+    "Checked native filesystem/Git list, log and clean paths and background re-exec wiring; Unix production behavior is unchanged in the reviewed T5 diff.",
+    "Checked .github/workflows/ci.yml Windows release artifact: actions/upload-artifact@v7, both requested executables, a2m-dispatch-windows, retention-days 14 and if-no-files-found error.",
+    "cargo test -p a2m-dispatch && cargo clippy -p a2m-dispatch --all-targets -- -D warnings: passed on Linux.",
+    "cargo fmt -p a2m-dispatch --check: passed.",
+    "bash crates/a2m-dispatch/tests/parity.sh: passed, parity: 0 differences; 419 fields compared and 22 explicitly expected pre-existing differences excluded.",
+    "git diff --check faf2394...HEAD: passed. Implementation files were not edited."
+  ],
+  "unverified": [
+    "Only x86_64-unknown-linux-gnu is installed. No Windows target build or Windows Clippy run was performed; cfg(windows) compilation is inspection-only.",
+    "No real wsl.exe execution: Windows command-line decoding of multiline scripts containing quotes, dollar signs, Unicode and spaces, WSLENV isolation, distribution selection, UNC accessibility, detached background lifetime and Windows log/list/clean runtime behavior require Windows CI or T7 machine evidence. The Linux fake-wsl test bypasses Windows command-line serialization.",
+    "No live WSL watchdog-expiry/process-tree cleanup test or real Windows executable setup-script test was performed. The passing fake launcher test exercises successful short runs and exit code 3, not these failure paths.",
+    "Artifact upload and the Windows CI job were reviewed as configuration only, not executed."
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "reviewer": "GitHub Copilot CLI",
+  "branch": "agent/copilot/review-a2m-dispatch-t1",
+  "base": "7b6f9549aeb9f080246f5a05191a038759759239",
+  "head": "d0a4c468966bd4c3affc762f1af7ac844e9acc08",
+  "verdict": "accept-with-should-fix",
+  "findings": [
+    {
+      "id": "T1-R1",
+      "severity": "should-fix",
+      "file": "crates/a2m-dispatch/tests/launch.rs",
+      "line": 73,
+      "claim": "The launch tests are not fully isolated from the host environment: bash inherits BASH_ENV and sources it before the worker script, but the test env.sh only clears *_FLAGS, A2M_RUN_*, and FAKE_* variables.",
+      "evidence": "LocalBash spawns bash without clearing or overriding its environment (src/launch.rs:58-67); write_env only unsets the listed variable families (tests/launch.rs:76-82). A host BASH_ENV can execute shell code before that cleanup and change test behavior."
+    }
+  ],
+  "checks_run": [
+    {
+      "command": "cargo test -p a2m-dispatch --test launch",
+      "result": "passed: 11 passed, 0 failed"
+    },
+    {
+      "command": "cargo clippy --workspace --all-targets -- -D warnings",
+      "result": "passed; emitted existing unused-dependency warnings for fd-lock and reqwest"
+    },
+    {
+      "command": "cargo fmt --check",
+      "result": "passed"
+    }
+  ],
+  "unverified": [
+    "The checks ran at checkout HEAD 484a7bdb9c6603aeb67e74fdfd7f309eb6ef454b; its only difference from pinned head d0a4c468966bd4c3affc762f1af7ac844e9acc08 is the added review brief, not implementation or test files.",
+    "The agy argv case is conditionally skipped when the host lacks the script utility."
+  ]
+}

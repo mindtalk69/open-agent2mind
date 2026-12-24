@@ -1,0 +1,40 @@
+{
+  "reviewer": "opencode/azure-foundry/gpt-5.6-sol",
+  "branch": "agent/muse/a2m-dispatch-t4-r22ae85afeceb6f2e-run-2",
+  "base": "7b6f9549aeb9f080246f5a05191a038759759239",
+  "head": "f23abca309f2d024b061184b20ebaf826d4598ce",
+  "verdict": "reject",
+  "findings": [
+    {
+      "id": "T4-R1",
+      "severity": "blocking",
+      "file": "crates/a2m-dispatch/src/gate/mod.rs",
+      "line": 372,
+      "claim": "Question-result JSON is not byte-compatible with the Bash gate because parsing answers and usage through serde_json reorders nested object keys, and rebuilding noul values from f64 changes integer JSON numbers such as 1 to 1.0.",
+      "evidence": "A local mock response `{\"answers\":{\"tests\":{\"noul\":1},\"access\":{\"noul\":0.5}},\"usage\":{\"z\":1,\"a\":2}}` produced `\"criteria\":{\"access\":0.5,\"tests\":1.0}` and `\"usage\":{\"a\":2,\"z\":1}`. The reference jq expression preserves the response object's tests/access and z/a order and copies the original noul number values. Exact JSON output and key order are explicit compatibility requirements. Lines 372-394 iterate serde_json's sorted map and round-trip noul through f64; line 409 serializes the sorted usage map. Preserve the response representation/order while still using numeric values for threshold comparison."
+    },
+    {
+      "id": "T4-R2",
+      "severity": "should-fix",
+      "file": "crates/a2m-dispatch/tests/gate.rs",
+      "line": 542,
+      "claim": "The model-result tests check nested criteria and usage semantically rather than asserting the required exact line, allowing the ordering and number-format regression in T4-R1 to pass.",
+      "evidence": "`auth_change_asks_access` parses stdout back into serde_json at lines 555-559 and asserts only the top-level prefix at lines 560-562. Add an exact-output test with two answers in reverse lexical order, an integer noul, and multi-key usage. The robustness suite also has no refused-connection transport-error case, no assertion that a supplied key is absent from stdout/stderr/log on HTTP failure, and the 60000-byte cap test uses ASCII only rather than placing multibyte UTF-8 across the boundary."
+    }
+  ],
+  "checks_run": [
+    "git diff --name-status 7b6f9549aeb9f080246f5a05191a038759759239 f23abca309f2d024b061184b20ebaf826d4598ce -> exactly the six allowed files; no test removed or skipped.",
+    "git diff --check 7b6f9549aeb9f080246f5a05191a038759759239 f23abca309f2d024b061184b20ebaf826d4598ce -> passed.",
+    "git grep -n -E 'TODO|FIXME|todo!|unimplemented!|#\\[ignore\\]|#\\[.*should_panic' f23abca309f2d024b061184b20ebaf826d4598ce -- crates/a2m-dispatch/src/gate crates/a2m-dispatch/src/bin/gate-push.rs crates/a2m-dispatch/tests/gate.rs -> no matches.",
+    "PATH=/home/orca/.cargo/bin:$PATH TMPDIR=$PWD/.tmp-build cargo test -p a2m-dispatch --test gate -> passed, 26 tests.",
+    "PATH=/home/orca/.cargo/bin:$PATH TMPDIR=$PWD/.tmp-build cargo clippy --workspace --all-targets -- -D warnings -> passed with 0 errors; Cargo reported one non-fatal pre-existing unused-dependency warning for fd-lock in crates/a2m-dispatch/Cargo.toml, outside this diff.",
+    "PATH=/home/orca/.cargo/bin:$PATH cargo fmt --check -> passed.",
+    "Python stdlib mock-JEV parity probe against target/debug/gate-push using reverse-ordered answers/usage and integer noul -> reproduced T4-R1; exit 1 with criteria sorted and 1 rendered as 1.0.",
+    "Manual stage-by-stage comparison with crates/a2m-dispatch/reference/gate-push.sh and tasks/agent-codex-a2m-dispatch-t4.md -> Files parsing, offline criteria order, intentional word-start skip rule, routing overrides, dry/payload top-level shapes, threshold >= behavior, key CRLF handling, log failure behavior, constant HTTP error reasons, and top-level JSON key order otherwise match."
+  ],
+  "unverified": [
+    "Windows compilation and execution were not run; runtime verification was on Linux.",
+    "No real JEV request was sent; HTTP behavior was exercised only with the local mock server.",
+    "Secret non-disclosure on transport failures was verified by code inspection, not by a dedicated runtime test, because the submitted suite does not include one."
+  ]
+}
