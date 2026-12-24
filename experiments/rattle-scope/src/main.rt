@@ -1,0 +1,200 @@
+//! Reads a brief, a zero byte and the names of the changed files, and exits with 0 only if the brief lists them all.
+//!
+//! An experiment: it decides nothing. `specs/Lib.antt` says what each exit status means.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+use std::io::{self, Errno};
+
+const INPUT: u32 = 0;
+
+const ACCEPT: u8 = 0;
+const REJECT: u8 = 1;
+const ERROR: u8 = 2;
+
+#[total]
+fn position(text: &[u8], mark: u8) -> usize
+    ensures { result ≡ specs.Steps.position mark text.now }
+{
+    let mut i = 0;
+    while i < text.len() {
+        if text[i] == mark {
+            return i;
+        }
+        i += 1;
+    }
+    i
+}
+
+#[total]
+fn is_space(byte: u8) -> bool
+    ensures { result ≡ specs.is_space byte }
+{
+    byte == 32 || (9 <= byte && byte <= 13)
+}
+
+#[total]
+fn trim(text: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.trim text.now }
+{
+    let mut rest = text;
+    while rest.len() > 0 && is_space(rest[0]) {
+        rest = rest.split_at(1).1;
+    }
+    let mut kept = rest;
+    while kept.len() > 0 && is_space(kept[kept.len() - 1]) {
+        kept = kept.split_at(kept.len() - 1).0;
+    }
+    kept
+}
+
+#[total]
+fn without_cr(text: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.without_cr text.now }
+{
+    let count = text.len();
+    if count > 0 && text[count - 1] == 13 {
+        text.split_at(count - 1).0
+    } else {
+        text
+    }
+}
+
+#[total]
+fn is_same(one: &[u8], other: &[u8]) -> bool
+    ensures { specs.Steps.Decides result (one.now ≡ other.now) }
+{
+    if one.len() != other.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < one.len() {
+        if one[i] != other[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// What follows the prefix, if the text starts with it.
+#[total]
+fn after<'a>(prefix: &[u8], text: &'a [u8]) -> Option<&'a [u8]>
+    ensures { elim result [ Some rest ↦ specs.after prefix.now text.now ≡ Some rest.now | None ↦ specs.after prefix.now text.now ≡ None ] }
+{
+    if text.len() < prefix.len() {
+        return None;
+    }
+    let (start, rest) = text.split_at(prefix.len());
+    if is_same(start, prefix) { Some(rest) } else { None }
+}
+
+/// Whether one of the item's names, which commas part, is this one.
+#[total]
+fn is_in_item(item: &[u8], name: &[u8]) -> bool
+    ensures { specs.Steps.Decides result (specs.In name.now (specs.Steps.names_of item.now)) }
+{
+    let mut rest = item;
+    loop {
+        let (part, more) = rest.split_at(position(rest, 44));
+        if is_same(name, trim(part)) {
+            return true;
+        }
+        if more.len() == 0 {
+            return false;
+        }
+        rest = more.split_at(1).1;
+    }
+}
+
+#[total]
+fn is_listed(brief: &[u8], name: &[u8]) -> bool
+    ensures { specs.Steps.Decides result (specs.In name.now (specs.listed brief.now)) }
+{
+    let files_mark = [70, 105, 108, 101, 115, 58];
+    let item_mark = [45, 32];
+    let mut is_open = false;
+    let mut rest = brief;
+    loop {
+        let (raw, more) = rest.split_at(position(rest, 10));
+        let line = without_cr(raw);
+        if let Some(item) = after(&files_mark, line) {
+            if is_in_item(item, name) {
+                return true;
+            }
+            is_open = true;
+        } else if let Some(item) = after(&item_mark, line) {
+            if is_open && is_in_item(item, name) {
+                return true;
+            }
+        } else if line.len() > 0 && line[0] != 32 && line[0] != 45 {
+            is_open = false;
+        }
+        if more.len() == 0 {
+            return false;
+        }
+        rest = more.split_at(1).1;
+    }
+}
+
+/// Judges the diff's names one by one. With none, there is nothing to accept.
+#[total]
+fn judge_names(brief: &[u8], diff: &[u8]) -> u8
+    ensures { specs.Steps.JudgesNames result brief.now diff.now }
+{
+    let mut has_name = false;
+    let mut rest = diff;
+    loop {
+        let (raw, more) = rest.split_at(position(rest, 10));
+        let name = without_cr(raw);
+        if name.len() > 0 {
+            if !is_listed(brief, name) {
+                return REJECT;
+            }
+            has_name = true;
+        }
+        if more.len() == 0 {
+            return if has_name { ACCEPT } else { ERROR };
+        }
+        rest = more.split_at(1).1;
+    }
+}
+
+#[total]
+fn judge(input: &[u8]) -> u8
+    ensures { specs.Judges result input.now }
+{
+    let (brief, more) = input.split_at(position(input, 0));
+    if more.len() == 0 {
+        return ERROR;
+    }
+    judge_names(brief, more.split_at(1).1)
+}
+
+fn read_all() -> Result<Vec<u8>, Errno>
+    requires io { io.old ≡ [] }
+    always io { specs.Own specs.OnlyReads io.log }
+    ensures io { specs.OnlyReads io.new }
+    ensures io { elim result [ Ok input ↦ specs.SawEnd io.new × (specs.bytes_in 0 io.new ≡ input) | Err _ ↦ ⊤ ] }
+{
+    let mut input = Vec::new();
+    let mut buffer = [0; 4096];
+    loop {
+        let count = io::read(INPUT, &mut buffer)?;
+        if count == 0 {
+            return Ok(input);
+        }
+        input.extend_from_bytes(buffer.split_at(count).0);
+    }
+}
+
+fn main() -> u8
+    always io { specs.Own specs.OnlyReads io.log }
+    ensures io { specs.Exits result (specs.all_calls io.log) }
+{
+    match read_all() {
+        Ok(input) => judge(&input),
+        Err(_) => ERROR,
+    }
+}

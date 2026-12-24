@@ -1,0 +1,30 @@
+-- Words for the contracts of the helper functions. Nothing in `specs/Lib.antt` rests on these.
+
+from Prim.Native.Nat use suc, ℕ
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], map, ◌∷◌
+from std.Path use ◌≡◌
+from Rattle.scope_check.specs use AllListed, In, IsChanged, SomeChanged, Text, items, lines, listed, names_in, split, trim
+
+-- Where the first mark is, or the text's length if it has none.
+abbrev pub position : (mark : ℕ) → Text → ℕ
+position _ [] = 0
+position mark (byte ∷ rest) = cond (eqb byte mark) 0 (suc (position mark rest))
+
+abbrev pub names_of : (item : Text) → List Text
+names_of item = map trim (split 44 item)
+
+-- The names that a brief lists from here on, given whether a list is open.
+abbrev pub listed_from : (in_list : Bool) → (brief : Text) → List Text
+listed_from in_list brief = names_in (items in_list (lines brief))
+
+-- The answer says whether it holds.
+abbrev pub Decides : Bool → Type 0 → Type 0
+Decides answer Holds = (answer ≡ true → Holds) × (answer ≡ false → ¬ Holds)
+
+-- The rule for the diff's names alone.
+abbrev pub JudgesNames : (status : ℕ) → (brief diff : Text) → Type 0
+JudgesNames status brief diff =
+    (status ≡ 0 → AllListed brief diff × SomeChanged diff)
+    × (status ≡ 1 → (name : Text) × IsChanged name diff × ¬ In name (listed brief))

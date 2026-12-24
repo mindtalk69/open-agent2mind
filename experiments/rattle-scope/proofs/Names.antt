@@ -1,0 +1,367 @@
+-- Lemmas about texts, for the goals of `src/main.rt`. They need no Rattle, only AnTT.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.scope_check.specs use
+    AllListed, HasNoZero, In, IsChanged, IsInput, SomeChanged, Text, after, files_mark, if_not_last,
+    is_space, item_mark, items, lines, listed, names_in, onto_first, split, stays_open, trim,
+    trim_end, trim_start, without_cr
+from Rattle.scope_check.specs.Steps use Decides, listed_from, names_of, position
+from native.Bool use eqb, leb
+from native.List use drop, get_elem?, length, take
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Splitting
+
+-- What `split` gives, from the first mark's place.
+pub split_last : (mark : ℕ) (text : Text)
+    → length (drop (position mark text) text) ≡ 0
+    → split mark text ≡ [ take (position mark text) text ]
+split_last _ [] _ = refl
+split_last mark (byte ∷ rest) none_left = go (split_last mark rest) (eqb byte mark) none_left
+  where
+    go : (length (drop (position mark rest) rest) ≡ 0
+          → split mark rest ≡ [ take (position mark rest) rest ])
+        → (is_mark : Bool)
+        → length (drop (cond is_mark 0 (suc (position mark rest))) (byte ∷ rest)) ≡ 0
+        → cond is_mark ([] ∷ split mark rest) (onto_first byte (split mark rest))
+          ≡ [ take (cond is_mark 0 (suc (position mark rest))) (byte ∷ rest) ]
+    go _ true empty = absurd omega
+    go later false empty = ap (onto_first byte) (later empty)
+
+pub split_more : (mark : ℕ) (text : Text)
+    → 0 < length (drop (position mark text) text)
+    → split mark text
+      ≡ take (position mark text) text ∷ split mark (drop 1 (drop (position mark text) text))
+split_more _ [] some_left = absurd omega
+split_more mark (byte ∷ rest) some_left = go (split_more mark rest) (eqb byte mark) some_left
+  where
+    go : (0 < length (drop (position mark rest) rest)
+          → split mark rest
+            ≡ take (position mark rest) rest ∷ split mark (drop 1 (drop (position mark rest) rest)))
+        → (is_mark : Bool)
+        → 0 < length (drop (cond is_mark 0 (suc (position mark rest))) (byte ∷ rest))
+        → cond is_mark ([] ∷ split mark rest) (onto_first byte (split mark rest))
+          ≡ take (cond is_mark 0 (suc (position mark rest))) (byte ∷ rest)
+            ∷ split mark (drop 1 (drop (cond is_mark 0 (suc (position mark rest))) (byte ∷ rest)))
+    go _ true _ = refl
+    go later false some_more = ap (onto_first byte) (later some_more)
+
+-- ---- Trimming
+
+pub start_goes : (text : Text) (byte : ℕ)
+    → get_elem? text 0 ≡ some byte
+    → is_space byte ≡ true
+    → trim_start text ≡ trim_start (drop 1 text)
+start_goes [] _ is _ = absurd (cc is)
+start_goes (first ∷ rest) byte is space =
+    let same : first ≡ byte = cc is in
+    ap (λ b. cond b (trim_start rest) (first ∷ rest)) (ap is_space same ∙ space)
+
+pub start_stays : (text : Text) (byte : ℕ)
+    → get_elem? text 0 ≡ some byte
+    → is_space byte ≡ false
+    → trim_start text ≡ text
+start_stays [] _ _ _ = refl
+start_stays (first ∷ rest) byte is space =
+    let same : first ≡ byte = cc is in
+    ap (λ b. cond b (trim_start rest) (first ∷ rest)) (ap is_space same ∙ space)
+
+pub end_goes : (text : Text) (last byte : ℕ)
+    → length text ≡ suc last
+    → get_elem? text last ≡ some byte
+    → is_space byte ≡ true
+    → trim_end text ≡ trim_end (take last text)
+end_goes [] _ _ size _ _ = absurd omega
+end_goes [ first ] zero byte _ is space =
+    let same : first ≡ byte = cc is in
+    ap (λ b. cond b [] [ first ]) (ap is_space same ∙ space)
+end_goes (_ ∷ _ ∷ _) zero _ size _ _ = absurd omega
+end_goes (first ∷ rest) (suc last) byte size is space =
+    ap (if_not_last first (is_space first)) (end_goes rest last byte (omega only size) is space)
+
+pub end_stays : (text : Text) (last byte : ℕ)
+    → length text ≡ suc last
+    → get_elem? text last ≡ some byte
+    → is_space byte ≡ false
+    → trim_end text ≡ text
+end_stays [] _ _ size _ _ = absurd omega
+end_stays [ first ] zero byte _ is space =
+    let same : first ≡ byte = cc is in
+    ap (λ b. cond b [] [ first ]) (ap is_space same ∙ space)
+end_stays [ _ ] (suc _) _ size _ _ = absurd omega
+end_stays (_ ∷ _ ∷ _) zero _ size _ _ = absurd omega
+end_stays (first ∷ next ∷ rest) (suc last) byte size is space =
+    ap (if_not_last first (is_space first)) (end_stays (next ∷ rest) last byte (omega only size) is space)
+
+pub cr_goes : (text : Text) (last : ℕ)
+    → length text ≡ suc last
+    → get_elem? text last ≡ some 13
+    → without_cr text ≡ take last text
+cr_goes [] _ size _ = absurd omega
+cr_goes [ first ] zero _ is =
+    let same : first ≡ 13 = cc is in
+    ap (λ it. cond (eqb it 13) [] [ first ]) same
+cr_goes [ _ ] (suc _) size _ = absurd omega
+cr_goes (_ ∷ _ ∷ _) zero size _ = absurd omega
+cr_goes (first ∷ next ∷ rest) (suc last) size is =
+    ap (first ∷◌) (cr_goes (next ∷ rest) last (omega only size) is)
+
+pub cr_stays : (text : Text) (last byte : ℕ)
+    → length text ≡ suc last
+    → get_elem? text last ≡ some byte
+    → ¬ (byte ≡ 13)
+    → without_cr text ≡ text
+cr_stays [] _ _ size _ _ = absurd omega
+cr_stays [ first ] zero byte _ is other =
+    let same : first ≡ byte = cc is in
+    let differs : eqb first 13 ≡ false = grind in
+    ap (λ b. cond b [] [ first ]) differs
+cr_stays [ _ ] (suc _) _ size _ _ = absurd omega
+cr_stays (_ ∷ _ ∷ _) zero _ size _ _ = absurd omega
+cr_stays (first ∷ next ∷ rest) (suc last) byte size is other =
+    ap (first ∷◌) (cr_stays (next ∷ rest) last byte (omega only size) is other)
+
+pub cr_none : (text : Text) → length text ≡ 0 → without_cr text ≡ text
+cr_none [] _ = refl
+cr_none (_ ∷ _) size = absurd omega
+
+-- ---- Prefixes
+
+pub after_yes : (prefix text : Text)
+    → take (length prefix) text ≡ prefix
+    → after prefix text ≡ some (drop (length prefix) text)
+after_yes [] _ _ = refl
+after_yes (_ ∷ _) [] is = absurd (cc is)
+after_yes (wanted ∷ prefix) (byte ∷ text) is =
+    let first : byte ≡ wanted = cc is in
+    let same : eqb byte wanted ≡ true = grind only first in
+    let others : take (length prefix) text ≡ prefix = cc is in
+    ap (λ b. cond b (after prefix text) none) same ∙ after_yes prefix text others
+
+pub after_no : (prefix text : Text)
+    → ¬ (take (length prefix) text ≡ prefix)
+    → after prefix text ≡ none
+after_no [] _ differs = absurd (differs refl)
+after_no (_ ∷ _) [] _ = refl
+after_no (wanted ∷ prefix) (byte ∷ text) differs = go (after_no prefix text) (eqb byte wanted) refl
+  where
+    go : (¬ (take (length prefix) text ≡ prefix) → after prefix text ≡ none)
+        → (b : Bool) → eqb byte wanted ≡ b → cond b (after prefix text) none ≡ none
+    go later true same =
+        let first : byte ≡ wanted = grind only same in
+        later λ others. differs λ i. first i ∷ others i
+    go _ false _ = refl
+
+pub after_short : (prefix text : Text) → length text < length prefix → after prefix text ≡ none
+after_short prefix text short = after_no prefix text λ is. absurd (omega only (short, shorter prefix text, ap length is))
+  where
+    shorter : (prefix text : Text) → length (take (length prefix) text) ≤ length text
+    shorter [] _ = omega
+    shorter (_ ∷ _) [] = omega
+    shorter (_ ∷ prefix) (_ ∷ text) = omega (shorter prefix text)
+
+-- ---- Membership
+
+pub in_front : (name : Text) (front back : List Text) → In name front → In name (front ++ back)
+in_front _ [] _ never = absurd never
+in_front _ (_ ∷ _) _ (inl is) = inl is
+in_front name (_ ∷ front) back (inr later) = inr (in_front name front back later)
+
+pub in_back : (name : Text) (front back : List Text) → In name back → In name (front ++ back)
+in_back _ [] _ it = it
+in_back name (_ ∷ front) back it = inr (in_back name front back it)
+
+pub in_either : (name : Text) (front back : List Text)
+    → In name (front ++ back)
+    → In name front ⊎ In name back
+in_either _ [] _ it = inr it
+in_either _ (_ ∷ _) _ (inl is) = inl (inl is)
+in_either name (_ ∷ front) back (inr later) =
+    elim (in_either name front back later) [ inl it ↦ inl (inr it) | inr it ↦ inr it ]
+
+pub text_is_or_not : (one other : Text) → (one ≡ other) ⊎ ¬ (one ≡ other)
+text_is_or_not [] [] = inl refl
+text_is_or_not [] (_ ∷ _) = inr λ is. absurd (cc is)
+text_is_or_not (_ ∷ _) [] = inr λ is. absurd (cc is)
+text_is_or_not (x ∷ one) (y ∷ other) = go (eqb x y) refl (text_is_or_not one other)
+  where
+    go : (b : Bool) → eqb x y ≡ b → (one ≡ other) ⊎ ¬ (one ≡ other) → (x ∷ one ≡ y ∷ other) ⊎ ¬ (x ∷ one ≡ y ∷ other)
+    go true same (inl is) = let first : x ≡ y = grind only same in inl λ i. first i ∷ is i
+    go true _ (inr differs) = inr λ is. differs (cc is)
+    go false apart _ = inr λ is. let first : x ≡ y = cc is in absurd (grind only (apart, first))
+
+-- ---- The brief's lines
+
+pub names_last : (item part more : Text)
+    → part ≡ take (position 44 item) item
+    → more ≡ drop (position 44 item) item
+    → length more ≡ 0
+    → names_of item ≡ [ trim part ]
+names_last item part more is_part is_more empty =
+    ap (map trim) (split_last 44 item (ap length (sym is_more) ∙ empty) ∙ ap (λ it. [ it ]) (sym is_part))
+
+pub names_more : (item part more rest : Text)
+    → part ≡ take (position 44 item) item
+    → more ≡ drop (position 44 item) item
+    → 0 < length more
+    → rest ≡ drop 1 more
+    → names_of item ≡ trim part ∷ names_of rest
+names_more item part more rest is_part is_more left is_rest =
+    ap (map trim) (split_more 44 item (subst (λ it. 0 < length it) is_more left)
+      ∙ λ i. sym is_part i ∷ split 44 (sym (is_rest ∙ ap (drop 1) is_more) i))
+
+pub lines_last : (text raw more : Text)
+    → raw ≡ take (position 10 text) text
+    → more ≡ drop (position 10 text) text
+    → length more ≡ 0
+    → lines text ≡ [ without_cr raw ]
+lines_last text raw more is_raw is_more empty =
+    ap (map without_cr) (split_last 10 text (ap length (sym is_more) ∙ empty) ∙ ap (λ it. [ it ]) (sym is_raw))
+
+pub lines_more : (text raw more rest : Text)
+    → raw ≡ take (position 10 text) text
+    → more ≡ drop (position 10 text) text
+    → 0 < length more
+    → rest ≡ drop 1 more
+    → lines text ≡ without_cr raw ∷ lines rest
+lines_more text raw more rest is_raw is_more left is_rest =
+    ap (map without_cr) (split_more 10 text (subst (λ it. 0 < length it) is_more left)
+      ∙ λ i. sym is_raw i ∷ split 10 (sym (is_rest ∙ ap (drop 1) is_more) i))
+
+mod _ (in_list : Bool) (line : Text) (rest : List Text) where
+  pub opens : (item : Text)
+      → after files_mark line ≡ some item
+      → names_in (items in_list (line ∷ rest)) ≡ names_of item ++ names_in (items true rest)
+  opens item is = rw is refl
+
+  pub has_item : (item : Text)
+      → after files_mark line ≡ none
+      → after item_mark line ≡ some item
+      → in_list ≡ true
+      → names_in (items in_list (line ∷ rest)) ≡ names_of item ++ names_in (items true rest)
+  has_item item no_mark is opened = rw (no_mark, is, opened) refl
+
+  pub outside : (item : Text)
+      → after files_mark line ≡ none
+      → after item_mark line ≡ some item
+      → in_list ≡ false
+      → items in_list (line ∷ rest) ≡ items false rest
+  outside item no_mark is closed = rw (no_mark, is, closed) refl
+
+  pub no_item :
+      after files_mark line ≡ none
+      → after item_mark line ≡ none
+      → items in_list (line ∷ rest) ≡ items (in_list && stays_open line) rest
+  no_item no_mark no_dash = rw (no_mark, no_dash) refl
+
+-- ---- The input
+
+pub cut_input : (input : Text)
+    → 0 < length (drop (position 0 input) input)
+    → IsInput (take (position 0 input) input) (drop 1 (drop (position 0 input) input)) input
+cut_input [] left = absurd omega
+cut_input (byte ∷ rest) left = go (cut_input rest) (eqb byte 0) refl left
+  where
+    go : (0 < length (drop (position 0 rest) rest)
+          → IsInput (take (position 0 rest) rest) (drop 1 (drop (position 0 rest) rest)) rest)
+        → (is_zero : Bool)
+        → eqb byte 0 ≡ is_zero
+        → 0 < length (drop (cond is_zero 0 (suc (position 0 rest))) (byte ∷ rest))
+        → IsInput (take (cond is_zero 0 (suc (position 0 rest))) (byte ∷ rest))
+          (drop 1 (drop (cond is_zero 0 (suc (position 0 rest))) (byte ∷ rest)))
+          (byte ∷ rest)
+    go _ true is _ = let zero_first : 0 ≡ byte = grind only is in (ap (◌∷ rest) zero_first, tt)
+    go later false is some_more =
+        let (joins, lacks) = later some_more in
+        let other : ¬ (byte ≡ 0) = λ same. absurd (grind only (is, same)) in
+        (ap (byte ∷◌) joins, (other, lacks))
+
+-- ---- The loops
+
+-- Each loop keeps what the rest of its text says the same as what the whole text says.
+abbrev pub SameFor : Text → (one other : List Text) → Type 0
+SameFor name one other = (In name one → In name other) × (In name other → In name one)
+
+pub same_self : (name : Text) (names : List Text) → SameFor name names names
+same_self _ _ = (λ it. it, λ it. it)
+
+-- The front lacks the name, so only what follows it counts.
+pub same_after : (name : Text) (front rest whole now : List Text)
+    → now ≡ front ++ rest
+    → ¬ In name front
+    → SameFor name now whole
+    → SameFor name rest whole
+same_after name front rest whole now is lacks (to, from) = (
+    λ it. to (subst (In name) (sym is) (in_back name front rest it)),
+    λ it. elim (in_either name front rest (subst (In name) is (from it))) [
+      | inl early ↦ absurd (lacks early)
+      | inr later ↦ later
+    ])
+
+pub same_step : (name : Text) (rest whole now : List Text)
+    → now ≡ rest
+    → SameFor name now whole
+    → SameFor name rest whole
+same_step name rest whole now is = subst (λ it. SameFor name it whole) is
+
+pub found : (name : Text) (front rest whole now : List Text)
+    → now ≡ front ++ rest
+    → In name front
+    → SameFor name now whole
+    → In name whole
+found name front rest _ now is it (to, _) = to (subst (In name) (sym is) (in_front name front rest it))
+
+pub lacks_all : (name : Text) (whole now : List Text)
+    → now ≡ []
+    → SameFor name now whole
+    → ¬ In name whole
+lacks_all name _ _ is (_, from) it = subst (In name) is (from it)
+
+-- What is known of the diff's names so far: those that are left decide for all, and `has_name` tells of one.
+abbrev pub Judged : (brief diff : Text) → (left : List Text) → (has_name : Bool) → Type 0
+Judged brief diff left has_name =
+    ((name : Text) → In name left → In name (lines diff))
+    × ((name : Text) → IsChanged name diff → ¬ In name left → In name (listed brief))
+    × (has_name ≡ true → SomeChanged diff)
+
+pub judged_start : (brief diff : Text) → Judged brief diff (lines diff) false
+judged_start _ _ = (λ _ it. it, λ _ is lacks. absurd (lacks is.0), λ it. absurd (cc it))
+
+-- The next name is empty, or it is listed.
+pub judged_next : (brief diff : Text) (left rest : List Text) (name : Text) (before now : Bool)
+    → left ≡ name ∷ rest
+    → ((name ≡ []) × (now ≡ before)) ⊎ (¬ (name ≡ []) × In name (listed brief))
+    → Judged brief diff left before
+    → Judged brief diff rest now
+judged_next brief diff left rest name before now is way (whole, done, some_name) = (
+    λ other it. whole other (subst (In other) (sym is) (inr it)),
+    λ other changed lacks.
+      by_way other changed λ differs. done other changed λ it.
+        elim (subst (In other) is it) [ inl same ↦ differs same | inr later ↦ lacks later ],
+    λ seen. elim way [
+      | inl (_, same) ↦ some_name (sym same ∙ seen)
+      | inr (full, _) ↦ (name, (whole name (subst (In name) (sym is) (inl refl)), full))
+    ])
+  where
+    by_way : (other : Text)
+        → IsChanged other diff
+        → (¬ (other ≡ name) → In other (listed brief))
+        → In other (listed brief)
+    by_way other changed otherwise = go way (text_is_or_not other name)
+      where
+        go : ((name ≡ []) × (now ≡ before)) ⊎ (¬ (name ≡ []) × In name (listed brief))
+            → (other ≡ name) ⊎ ¬ (other ≡ name)
+            → In other (listed brief)
+        go _ (inr differs) = otherwise differs
+        go (inl (empty, _)) (inl same) = absurd (changed.1 (same ∙ empty))
+        go (inr (_, it)) (inl same) = subst (λ it. In it (listed brief)) (sym same) it
+
+pub judged_all : (brief diff : Text) (left : List Text) (has_name : Bool)
+    → left ≡ []
+    → Judged brief diff left has_name
+    → AllListed brief diff
+judged_all _ _ _ _ is (_, done, _) name changed = done name changed λ it. subst (In name) is it

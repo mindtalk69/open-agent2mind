@@ -1,0 +1,158 @@
+-- The scope rule: which files a brief lists, and when a change may be accepted.
+--
+-- This is the statement that the proof is about, so it is the part to read.
+-- A text is the list of its bytes. It follows `claimed_files` in
+-- crates/a2m-dispatch/src/gate/scope.rs; README.md lists where it differs.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
+pub from Rattle.std.specs.System.Io use Own, all_calls, bytes_in
+from Rattle.std.specs.System.Io use Exchange, is_transfer
+from RattleIntegers.Integer use pos
+from RattleLanguage.Options use all
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+pub mod Steps
+
+-- ---- Texts
+
+abbrev pub Text : Type 0
+Text = List ℕ
+
+-- A tab, a line break, a vertical tab, a form feed, a carriage return or a space.
+abbrev pub is_space : ℕ → Bool
+is_space byte = eqb byte 32 || (leb 9 byte && leb byte 13)
+
+abbrev pub onto_first : ℕ → List Text → List Text
+onto_first byte [] = [ [ byte ] ]
+onto_first byte (first ∷ rest) = (byte ∷ first) ∷ rest
+
+-- The parts between the marks. There is always at least one, which may be empty.
+abbrev pub split : (mark : ℕ) → Text → List Text
+split _ [] = [ [] ]
+split mark (byte ∷ rest) =
+    cond (eqb byte mark) ([] ∷ split mark rest) (onto_first byte (split mark rest))
+
+abbrev pub trim_start : Text → Text
+trim_start [] = []
+trim_start (byte ∷ rest) = cond (is_space byte) (trim_start rest) (byte ∷ rest)
+
+abbrev pub if_not_last : ℕ → (droppable : Bool) → Text → Text
+if_not_last byte droppable [] = cond droppable [] [ byte ]
+if_not_last byte _ (next ∷ rest) = byte ∷ next ∷ rest
+
+abbrev pub trim_end : Text → Text
+trim_end [] = []
+trim_end (byte ∷ rest) = if_not_last byte (is_space byte) (trim_end rest)
+
+abbrev pub trim : Text → Text
+trim text = trim_end (trim_start text)
+
+-- One carriage return at the end goes, as in a file with Windows line ends.
+abbrev pub without_cr : Text → Text
+without_cr [] = []
+without_cr [ byte ] = cond (eqb byte 13) [] [ byte ]
+without_cr (byte ∷ next ∷ rest) = byte ∷ without_cr (next ∷ rest)
+
+-- What follows a prefix, if the text starts with it.
+abbrev pub after : (prefix : Text) → Text → Option Text
+after [] text = some text
+after (_ ∷ _) [] = none
+after (wanted ∷ prefix) (byte ∷ text) = cond (eqb byte wanted) (after prefix text) none
+
+abbrev pub lines : Text → List Text
+lines text = map without_cr (split 10 text)
+
+-- ---- What a brief lists
+
+-- `Files:`
+abbrev pub files_mark : Text
+files_mark = [ 70, 105, 108, 101, 115, 58 ]
+
+-- `- `
+abbrev pub item_mark : Text
+item_mark = [ 45, 32 ]
+
+-- A line in a list that is no item leaves the list open if it is empty or starts with a space or a `-`.
+abbrev pub stays_open : Text → Bool
+stays_open [] = true
+stays_open (byte ∷ _) = eqb byte 32 || eqb byte 45
+
+-- The text after each `Files:`, and each item of a list that such a line opens.
+abbrev pub items : (in_list : Bool) → List Text → List Text
+items _ [] = []
+items in_list (line ∷ rest) = elim (after files_mark line) [
+  | some item ↦ item ∷ items true rest
+  | none ↦ elim (after item_mark line) [
+      | some item ↦ cond in_list (item ∷ items true rest) (items false rest)
+      | none ↦ items (in_list && stays_open line) rest
+    ]
+]
+
+abbrev pub names_in : List Text → List Text
+names_in [] = []
+names_in (item ∷ rest) = map trim (split 44 item) ++ names_in rest
+
+-- The trimmed parts between the commas of those. Some may be empty, which names no file.
+abbrev pub listed : (brief : Text) → List Text
+listed brief = names_in (items false (lines brief))
+
+-- ---- The rule
+
+abbrev pub In : Text → List Text → Type 0
+In _ [] = ⊥
+In name (first ∷ rest) = (name ≡ first) ⊎ In name rest
+
+-- A name is a line of `git diff --name-only`, which isn't empty.
+abbrev pub IsChanged : Text → (diff : Text) → Type 0
+IsChanged name diff = In name (lines diff) × ¬ (name ≡ [])
+
+abbrev pub AllListed : (brief diff : Text) → Type 0
+AllListed brief diff = (name : Text) → IsChanged name diff → In name (listed brief)
+
+abbrev pub SomeChanged : (diff : Text) → Type 0
+SomeChanged diff = (name : Text) × IsChanged name diff
+
+-- ---- The program
+
+abbrev pub HasNoZero : Text → Type 0
+HasNoZero [] = Unit {0}
+HasNoZero (byte ∷ rest) = ¬ (byte ≡ 0) × HasNoZero rest
+
+-- Its input is the brief, a zero byte and the diff's names.
+abbrev pub IsInput : (brief diff input : Text) → Type 0
+IsInput brief diff input = (brief ++ 0 ∷ diff ≡ input) × HasNoZero brief
+
+-- What each exit status says: 0 accepts, 1 rejects, and anything else is an error.
+abbrev pub Accepts : (input : Text) → Type 0
+Accepts input =
+    (brief : Text) × (diff : Text) × IsInput brief diff input
+    × AllListed brief diff
+    × SomeChanged diff
+
+abbrev pub Rejects : (input : Text) → Type 0
+Rejects input =
+    (brief : Text) × (diff : Text) × IsInput brief diff input
+    × ((name : Text) × IsChanged name diff × ¬ In name (listed brief))
+
+abbrev pub Judges : (status : ℕ) → (input : Text) → Type 0
+Judges status input = (status ≡ 0 → Accepts input) × (status ≡ 1 → Rejects input)
+
+-- It only reads its input.
+abbrev pub OnlyReads : List Exchange → Type 0
+OnlyReads calls = all (is_transfer "read" 0) calls ≡ true
+
+-- The last call read nothing although it had room, so the input has ended.
+abbrev pub SawEnd : List Exchange → Type 0
+SawEnd calls =
+    (earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls)
+    × (is_transfer "read" 0 last ≡ true)
+    × (last.result ≡ pos 0)
+
+-- With status 0 or 1, it has read its whole input, and judged all of it.
+abbrev pub Exits : (status : ℕ) → List Exchange → Type 0
+Exits status calls = OnlyReads calls × (status < 2 → SawEnd calls × Judges status (bytes_in 0 calls))
