@@ -3,3 +3,6 @@ dev/antt-project.json
 compare/target/
 compare/Cargo.lock
 compare/gate/
+bazel-*
+user.bazelrc
+MODULE.bazel.lock

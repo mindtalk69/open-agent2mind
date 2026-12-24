@@ -1,0 +1,52 @@
+-- What one more read does to the calls so far.
+
+from Rattle.scope_check.specs use OnlyReads, SawEnd
+from Rattle.std.specs.System.Io use
+    Exchange, Reads, StartsWith, bytes_in, bytes_read, decode, is_transfer
+from Rattle.std.specs.Lemmas.Io use
+    all_and_one_more, append_nothing, count_is, is_a_read, read_adds_input
+from Rattle.std.types use io-Errno
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLanguage.Options use all
+from Prim.Native.Nat use ℕ
+from native.List use take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub as_error : ℕ → Result ℕ io-Errno
+as_error error = Err (record { field-0 = error })
+
+mod _ (io after : List Exchange) where
+  pub still_reads : {size : ℕ} → OnlyReads io → Reads 0 size io after → OnlyReads after
+  still_reads before it =
+      ap (all (is_transfer "read" 0)) (sym it.is_next)
+      ∙ all_and_one_more (is_transfer "read" 0) io it.call (is_a_read it)
+      ∙ before
+
+  mod _ (result : Result ℕ io-Errno) (buffer : List ℕ) where
+    abbrev pub Outcome : Type 0
+    Outcome =
+        ((count : ℕ) × (result ≡ Ok count)
+          × (bytes_in 0 after ≡ bytes_in 0 io ++ take count buffer)
+          × (count ≡ 0 → SawEnd after))
+        ⊎ ((error : io-Errno) × (result ≡ Err error))
+
+    pub was_read : (size : ℕ)
+        → (it : Reads 0 size io after) × StartsWith buffer it.call
+          × (result ≡ decode Ok as_error it.call.result)
+        → Outcome
+    was_read _ (it, starts, is) = go it.call.result refl is
+      where
+        go : (answer : ℤ) → it.call.result ≡ answer → result ≡ decode Ok as_error answer → Outcome
+        go (pos count) answered ok = inl (count, ok,
+            read_adds_input it
+              ∙ ap (bytes_in 0 io ++◌) (sym starts ∙ ap (λ n. take n buffer) (count_is it.call count answered)),
+            λ is_zero. (io, it.call, it.is_next, is_a_read it, answered ∙ ap pos is_zero))
+        go (negsuc error) _ failed = inr (_, failed)
+
+pub nothing_more : (bytes : List ℕ) (count : ℕ) (buffer : List ℕ)
+    → count ≡ 0
+    → bytes ++ take count buffer ≡ bytes
+nothing_more bytes _ buffer is = ap (λ n. bytes ++ take n buffer) is ∙ append_nothing bytes

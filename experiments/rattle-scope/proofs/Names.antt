@@ -5,10 +5,10 @@ from Rattle.scope_check.specs use
     AllListed, In, IsChanged, IsInput, SomeChanged, Text, after, files_mark, if_not_last,
     is_space, item_mark, items, lines, listed, names_in, onto_first, split, stays_open, trim,
     trim_end, trim_start, without_cr
-from Rattle.scope_check.specs.Steps use Judged, SameFor, listed_from, names_of, position
+from Rattle.scope_check.specs.Steps use Decides, Judged, SameFor, listed_from, names_of, position
 from native.Bool use eqb
 from native.List use drop, get_elem?, length, take
-from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use none, some
@@ -128,6 +128,10 @@ cr_stays (first ∷ next ∷ rest) (suc last) byte size is other =
 pub cr_none : (text : Text) → length text ≡ 0 → without_cr text ≡ text
 cr_none [] _ = refl
 cr_none (_ ∷ _) size = absurd omega
+
+pub end_none : (text : Text) → length text ≡ 0 → trim_end text ≡ text
+end_none [] _ = refl
+end_none (_ ∷ _) size = absurd omega
 
 -- ---- Prefixes
 
@@ -487,3 +491,92 @@ mod _ (name line : Text) (whole : List Text) (in_list : Bool) (text : Text)
   past_other now no_mark no_item_mark is_now =
       same_step name (names_in (items now rest)) whole _
         (by_line ∙ ap names_in (no_item in_list line rest no_mark no_item_mark ∙ ap (λ b. items b rest) (sym is_now))) so_far
+
+-- ---- Answers
+
+pub yes : {Holds : Type 0} → Holds → Decides true Holds
+yes it = (λ _. it, λ never. absurd (cc never))
+
+pub no : {Holds : Type 0} → ¬ Holds → Decides false Holds
+no lacks = (λ never. absurd (cc never), λ _. lacks)
+
+pub only_name : (name part : Text) → ¬ (name ≡ part) → ¬ In name [ part ]
+only_name _ _ differs (inl is) = differs is
+only_name _ _ _ (inr never) = never
+
+-- A name that isn't on the last line isn't in the brief.
+pub on_no_line : (name : Text) (in_list : Bool) (whole : List Text)
+    → SameFor name (names_in (items in_list [])) whole
+    → ¬ In name whole
+on_no_line _ _ _ (_, from) it = from it
+
+zero_or_more : (n : ℕ) → (n ≡ 0) ⊎ (0 < n)
+zero_or_more zero = inl refl
+zero_or_more (suc _) = inr omega
+
+pub names_first : (item part more : Text)
+    → part ≡ take (position 44 item) item
+    → more ≡ drop (position 44 item) item
+    → (later : List Text) × (names_of item ≡ trim part ∷ later)
+names_first item part more is_part is_more = elim (zero_or_more (length more)) [
+  | inl empty ↦ ([], names_last item part more is_part is_more empty)
+  | inr left ↦ (names_of (drop 1 more), names_more item part more (drop 1 more) is_part is_more left refl)
+]
+
+pub lines_first : (text raw more : Text)
+    → raw ≡ take (position 10 text) text
+    → more ≡ drop (position 10 text) text
+    → (later : List Text) × (lines text ≡ without_cr raw ∷ later)
+lines_first text raw more is_raw is_more = elim (zero_or_more (length more)) [
+  | inl empty ↦ ([], lines_last text raw more is_raw is_more empty)
+  | inr left ↦ (lines (drop 1 more), lines_more text raw more (drop 1 more) is_raw is_more left refl)
+]
+
+-- Whether a line that is no item leaves the list open, as the program tests it.
+pub stays_empty : (line : Text) → length line ≡ 0 → stays_open line ≡ true
+stays_empty [] _ = refl
+stays_empty (_ ∷ _) size = absurd omega
+
+pub stays_by : (line : Text) (byte : ℕ) (answer : Bool)
+    → get_elem? line 0 ≡ some byte
+    → (eqb byte 32 || eqb byte 45) ≡ answer
+    → stays_open line ≡ answer
+stays_by [] _ _ is _ = absurd (cc is)
+stays_by (first ∷ _) byte _ is says =
+    let same : first ≡ byte = cc is in ap (λ b. eqb b 32 || eqb b 45) same ∙ says
+
+pub and_true : (b : Bool) → (b && true) ≡ b
+and_true true = refl
+and_true false = refl
+
+pub and_false : (b : Bool) → (b && false) ≡ false
+and_false true = refl
+and_false false = refl
+
+-- What the program's tests of a line's first byte say.
+pub stays_open_by : (line : Text) (byte : ℕ)
+    → get_elem? line 0 ≡ some byte
+    → (byte ≡ 32) ⊎ (byte ≡ 45)
+    → stays_open line ≡ true
+stays_open_by line byte is (inl space) = stays_by line byte true is (ap (λ b. eqb b 32 || eqb b 45) space)
+stays_open_by line byte is (inr dash) = stays_by line byte true is (ap (λ b. eqb b 32 || eqb b 45) dash)
+
+pub closes : (line : Text) (byte : ℕ)
+    → get_elem? line 0 ≡ some byte
+    → ¬ (byte ≡ 32)
+    → ¬ (byte ≡ 45)
+    → stays_open line ≡ false
+closes line byte is no_space no_dash =
+    stays_by line byte false is (go (eqb byte 32) (eqb byte 45) refl refl)
+  where
+    go : (a b : Bool) → eqb byte 32 ≡ a → eqb byte 45 ≡ b → (a || b) ≡ false
+    go false false _ _ = refl
+    go true _ same _ = absurd (no_space (grind only same))
+    go false true _ same = absurd (no_dash (grind only same))
+
+pub full : (name : Text) → 0 < length name → ¬ (name ≡ [])
+full _ some_left is = absurd (omega only (some_left, ap length is))
+
+pub is_empty : (name : Text) → length name ≤ 0 → name ≡ []
+is_empty [] _ = refl
+is_empty (_ ∷ _) none_left = absurd omega

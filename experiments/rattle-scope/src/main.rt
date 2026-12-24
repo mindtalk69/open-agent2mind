@@ -7,6 +7,8 @@
 
 use std::io::{self, Errno};
 
+ghost { from Rattle.scope_check.specs.Steps use Decides, Judged, JudgesNames, SameFor, names_of, position as position_of };
+
 const INPUT: u32 = 0;
 
 const ACCEPT: u8 = 0;
@@ -15,7 +17,8 @@ const ERROR: u8 = 2;
 
 #[total]
 fn position(text: &[u8], mark: u8) -> usize
-    ensures { result ≡ specs.Steps.position mark text.now }
+    ensures { result ≡ position_of mark text.now }
+    ensures fits { result ≤ length text.now }
 {
     let mut i = 0;
     while i < text.len() {
@@ -63,7 +66,7 @@ fn without_cr(text: &[u8]) -> &[u8]
 
 #[total]
 fn is_same(one: &[u8], other: &[u8]) -> bool
-    ensures { specs.Steps.Decides result (one.now ≡ other.now) }
+    ensures { Decides result (one.now ≡ other.now) }
 {
     if one.len() != other.len() {
         return false;
@@ -93,7 +96,7 @@ fn after<'a>(prefix: &[u8], text: &'a [u8]) -> Option<&'a [u8]>
 /// Whether one of the item's names, which commas part, is this one.
 #[total]
 fn is_in_item(item: &[u8], name: &[u8]) -> bool
-    ensures { specs.Steps.Decides result (specs.In name.now (specs.Steps.names_of item.now)) }
+    ensures { Decides result (specs.In name.now (names_of item.now)) }
 {
     let mut rest = item;
     'parts: loop {
@@ -110,7 +113,7 @@ fn is_in_item(item: &[u8], name: &[u8]) -> bool
 
 #[total]
 fn is_listed(brief: &[u8], name: &[u8]) -> bool
-    ensures { specs.Steps.Decides result (specs.In name.now (specs.listed brief.now)) }
+    ensures { Decides result (specs.In name.now (specs.listed brief.now)) }
 {
     let files_mark = [70, 105, 108, 101, 115, 58];
     let item_mark = [45, 32];
@@ -131,7 +134,7 @@ fn is_listed(brief: &[u8], name: &[u8]) -> bool
         } else if line.len() > 0 && line[0] != 32 && line[0] != 45 {
             is_open = false;
         }
-        prove! { (after : List specs.Text) → specs.lines rest.now ≡ line.now ∷ after → specs.Steps.SameFor name.now (specs.names_in (specs.items is_open after)) (specs.listed brief.now) };
+        prove! { (after : List specs.Text) → specs.lines rest.now ≡ line.now ∷ after → SameFor name.now (specs.names_in (specs.items is_open after)) (specs.listed brief.now) };
         if more.len() == 0 {
             return false;
         }
@@ -142,7 +145,7 @@ fn is_listed(brief: &[u8], name: &[u8]) -> bool
 /// Judges the diff's names one by one. With none, there is nothing to accept.
 #[total]
 fn judge_names(brief: &[u8], diff: &[u8]) -> u8
-    ensures { specs.Steps.JudgesNames result brief.now diff.now }
+    ensures { JudgesNames result brief.now diff.now }
 {
     let mut has_name = false;
     let mut rest = diff;
@@ -155,7 +158,7 @@ fn judge_names(brief: &[u8], diff: &[u8]) -> u8
             }
             has_name = true;
         }
-        prove! { (after : List specs.Text) → specs.lines rest.now ≡ name.now ∷ after → specs.Steps.Judged brief.now diff.now after has_name };
+        prove! { (after : List specs.Text) → specs.lines rest.now ≡ name.now ∷ after → Judged brief.now diff.now after has_name };
         if more.len() == 0 {
             return if has_name { ACCEPT } else { ERROR };
         }
@@ -177,8 +180,7 @@ fn judge(input: &[u8]) -> u8
 fn read_all() -> Result<Vec<u8>, Errno>
     requires io { io.old ≡ [] }
     always io { specs.Own specs.OnlyReads io.log }
-    ensures io { specs.OnlyReads io.new }
-    ensures io { elim result [ Ok input ↦ specs.SawEnd io.new × (specs.bytes_in 0 io.new ≡ input) | Err _ ↦ ⊤ ] }
+    ensures io { specs.OnlyReads io.new × elim result [ Ok input ↦ specs.SawEnd io.new × (specs.bytes_in 0 io.new ≡ input) | Err _ ↦ ⊤ ] }
 {
     let mut input = Vec::new();
     let mut buffer = [0; 4096];

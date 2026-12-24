@@ -1,7 +1,411 @@
+-- Rattle lists what has to be proved of `src/main.rt`. Its own tactic proves most of that, and these are the rest.
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+mod Events
 pub mod Names
 mod Meaning
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.scope_check.crate.needs use
+    after-returns-goal, after-returns-then-len-len-goal, is_in_item-parts-preserved-goal,
+    is_listed-lines-preserved-goal, is_listed-prove-goal, is_listed-returns-then-is_in_item-2-goal,
+    is_listed-returns-then-is_in_item-goal, is_listed-returns-then-len-eq0-goal,
+    judge-returns-goal, judge_names-names-preserved-goal, judge_names-prove-goal,
+    judge_names-returns-then-len-eq0-goal, judge_names-returns-then-not-is_listed-goal,
+    main-returns-goal, read_all-read-count-always-goal, read_all-reads-preserved-goal,
+    read_all-returns-in_err-count-goal, read_all-returns-then-count-eq0-goal,
+    is_in_item-returns-then-is_same-goal, is_in_item-returns-then-len-eq0-goal,
+    is_same-loop-i-preserved-goal, is_same-returns-goal, position-loop-i-preserved-goal,
+    position-returns-then-text-mark-goal, trim-loop-kept-preserved-goal, trim-returns-goal,
+    without_cr-returns-goal
+from Rattle.std.specs.Lemmas.Claims use only_own
+from RattleStatements.Proofs.OwnCalls use own_steps
+from Rattle.scope_check.crate.proofs.Events use nothing_more, still_reads, was_read
+from Rattle.scope_check.crate.proofs.Names use
+    and_false, and_true, closes, cut_input, found_after_mark, found_in_item, full, is_empty, judged_all,
+    judged_next, lines_first, lines_last, lines_more, on_no_line, past_item, past_mark, past_other,
+    stays_empty, stays_open_by, after_no, after_short, after_yes, cr_goes, cr_none, cr_stays, end_goes, end_none, end_stays, found,
+    in_front, lacks_all, names_first, names_last, names_more, no, only_name, position_here, position_next, same_after, same_all,
+    same_next, yes
+from Rattle.scope_check.specs use In, IsInput, Judges, after, items, lines, listed, names_in, stays_open, is_space, trim as trimmed, trim_end, without_cr as cut_cr
+from Rattle.scope_check.specs.Steps use SameFor, names_of, position as position_of
+from Rattle.std.specs.System.Io use bytes_in
+from native.List use drop, length, take
+from std.Bool use false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- position
+
+pub position-returns-then-text-mark {𝓁} : position-returns-then-text-mark-goal {𝓁}
+position-returns-then-text-mark known =
+    position_here known.args.mark known.args.text.now known.loop-i.i known.loop-i.invariant.1 _ known.element-text.is
+      known.if-text-mark.is
+
+pub position-loop-i-preserved {𝓁} : position-loop-i-preserved-goal {𝓁}
+position-loop-i-preserved known =
+    let text = known.args.text.now in
+    subst (λ i. (i ≤ length text) × (position_of known.args.mark text ≡ i + position_of known.args.mark (drop i text)))
+      (sym known.i.is)
+      (omega only (known.loop-i-test.is, known.len.ensures.value),
+        position_next known.args.mark text known.loop-i.i known.loop-i.invariant.1 _ known.element-text.is
+          known.if-text-mark.is)
+
+-- ---- trim
+
+pub trim-loop-kept-preserved {𝓁} : trim-loop-kept-preserved-goal {𝓁}
+trim-loop-kept-preserved known =
+    let kept = known.loop-kept.kept.now in
+    let size : length kept ≡ suc (known.len-then-len-gt0.result - 1) =
+      omega only (known.len-then-len-gt0.ensures.value, known.len-2.ensures.value, known.if-len-gt0-2.is) in
+    let last : known.len-then-is_space.result - 1 ≡ known.len-then-len-gt0.result - 1 =
+      omega only (known.len-then-len-gt0.ensures.value, known.len-then-is_space.ensures.value) in
+    ap trim_end (known.split_at-kept.ensures.front ∙ ap (λ n. take n kept) last)
+    ∙ sym (end_goes kept _ _ size known.element-kept.is
+        (sym known.is_space-then-len-gt0.ensures.value ∙ known.if-is_space-then-len-gt0.is))
+    ∙ known.loop-kept.invariant
+
+pub trim-returns {𝓁} : trim-returns-goal {𝓁}
+trim-returns known =
+    let kept = known.loop-kept.kept.now in
+    elim known.not-then-len-gt0-2.branch [
+      | inl way ↦
+          sym (end_none kept (omega only (known.len-2.ensures.value, way.if-len-gt0-2.is)))
+          ∙ known.loop-kept.invariant
+      | inr way ↦
+          sym (end_stays kept _ _
+            (omega only (way.len-then-len-gt0.ensures.value, known.len-2.ensures.value, way.if-len-gt0-2.is))
+            way.element-kept.is
+            (sym way.is_space-then-len-gt0.ensures.value ∙ way.if-is_space-then-len-gt0.is))
+          ∙ known.loop-kept.invariant
+    ]
+
+-- ---- without_cr
+
+pub without_cr-returns {𝓁} : without_cr-returns-goal {𝓁}
+without_cr-returns known =
+    let text = known.args.text.now in
+    elim known.after-if-count-gt0.branch [
+      | inl way ↦
+          let size : length text ≡ suc (known.len-count.result - 1) =
+            omega only (known.len-count.ensures.value, way.if-count-gt0.is) in
+          ap (λ it. it.now) way.value-is
+          ∙ way.split_at.ensures.front
+          ∙ sym (cr_goes text _ size (way.element-text.is ∙ ap some way.if-text-eq13.is))
+      | inr way ↦ ap (λ it. it.now) way.value-is ∙ elim way.not-then-count-gt0.branch [
+          | inl empty ↦ sym (cr_none text (omega only (known.len-count.ensures.value, empty.if-count-gt0.is)))
+          | inr full ↦
+              sym (cr_stays text _ _ (omega only (known.len-count.ensures.value, full.if-count-gt0.is))
+                full.element-text.is full.if-text-eq13.is)
+        ]
+    ]
+
+-- ---- is_same
+
+pub is_same-loop-i-preserved {𝓁} : is_same-loop-i-preserved-goal {𝓁}
+is_same-loop-i-preserved known =
+    let one = known.args.one.now in
+    let other = known.args.other.now in
+    subst (λ i. (i ≤ length one) × (take i one ≡ take i other)) (sym known.i.is)
+      (omega only (known.loop-i-test.is, known.len-3.ensures.value),
+        same_next one other known.loop-i.i _ _ known.loop-i.invariant.1 known.element-one.is
+          known.element-other.is known.if-one-other.is)
+
+pub is_same-returns {𝓁} : is_same-returns-goal {𝓁}
+is_same-returns known =
+    yes (same_all known.args.one.now known.args.other.now known.loop-i.i known.loop-i.invariant.1
+      (omega only (known.len-3.ensures.value, known.loop-i-test.is))
+      (sym known.len.ensures.value ∙ known.if-len-len.is ∙ known.len-2.ensures.value))
+
+-- ---- after
+
+pub after-returns-then-len-len {𝓁} : after-returns-then-len-len-goal {𝓁}
+after-returns-then-len-len known =
+    after_short known.args.prefix.now known.args.text.now
+      (omega only (known.len.ensures.value, known.len-2.ensures.value, known.if-len-len.is))
+
+pub after-returns {𝓁} : after-returns-goal {𝓁}
+after-returns known =
+    let prefix = known.args.prefix.now in
+    let text = known.args.text.now in
+    let start : known.split_at-start.result.0.now ≡ take (length prefix) text =
+      known.split_at-start.ensures.front ∙ ap (λ n. take n text) known.len-3.ensures.value in
+    let rest : known.split_at-start.result.1.now ≡ drop (length prefix) text =
+      known.split_at-start.ensures.rest ∙ ap (λ n. drop n text) known.len-3.ensures.value in
+    elim known.if-is_same.branch [
+      | inl way ↦
+          rw way.value-is (after_yes prefix text (sym start ∙ known.is_same.ensures.value.0 way.if-is_same.is)
+            ∙ ap some (sym rest))
+      | inr way ↦
+          rw way.value-is (after_no prefix text λ it. known.is_same.ensures.value.1 way.if-is_same.is (start ∙ it))
+    ]
+
+-- ---- is_in_item
+
+pub is_in_item-returns-then-is_same {𝓁} : is_in_item-returns-then-is_same-goal {𝓁}
+is_in_item-returns-then-is_same known =
+    let name = known.args.name.now in
+    let part = known.split_at-part.result.0.now in
+    let is : name ≡ trimmed part =
+      known.is_same.ensures.value.0 known.if-is_same.is ∙ known.trim.ensures.value in
+    let (later, cut) =
+      names_first known.parts.rest.now part known.split_at-part.result.1.now
+        (known.split_at-part.ensures.front ∙ ap (λ n. take n known.parts.rest.now) known.position.ensures.value)
+        (known.split_at-part.ensures.rest ∙ ap (λ n. drop n known.parts.rest.now) known.position.ensures.value) in
+    yes (found name [ trimmed part ] later _ _ cut (inl is) known.parts.invariant)
+
+pub is_in_item-returns-then-len-eq0 {𝓁} : is_in_item-returns-then-len-eq0-goal {𝓁}
+is_in_item-returns-then-len-eq0 known =
+    let name = known.args.name.now in
+    let part = known.split_at-part.result.0.now in
+    let cut =
+      names_last known.parts.rest.now part known.split_at-part.result.1.now
+        (known.split_at-part.ensures.front ∙ ap (λ n. take n known.parts.rest.now) known.position.ensures.value)
+        (known.split_at-part.ensures.rest ∙ ap (λ n. drop n known.parts.rest.now) known.position.ensures.value)
+        (sym known.len.ensures.value ∙ known.if-len-eq0.is) in
+    let differs : ¬ (name ≡ trimmed part) =
+      λ is. known.is_same.ensures.value.1 known.if-is_same.is (is ∙ sym known.trim.ensures.value) in
+    no (lacks_all name _ []  refl
+      (same_after name [ trimmed part ] [] _ _ cut (only_name name (trimmed part) differs) known.parts.invariant))
+
+pub is_in_item-parts-preserved {𝓁} : is_in_item-parts-preserved-goal {𝓁}
+is_in_item-parts-preserved known =
+    let name = known.args.name.now in
+    let part = known.split_at-part.result.0.now in
+    let left : 0 < length known.split_at-part.result.1.now = omega only (known.len.ensures.value, known.if-len-eq0.is) in
+    let cut =
+      names_more known.parts.rest.now part known.split_at-part.result.1.now known.split_at-rest.result.1.now
+        (known.split_at-part.ensures.front ∙ ap (λ n. take n known.parts.rest.now) known.position.ensures.value)
+        (known.split_at-part.ensures.rest ∙ ap (λ n. drop n known.parts.rest.now) known.position.ensures.value)
+        left known.split_at-rest.ensures.rest in
+    let differs : ¬ (name ≡ trimmed part) =
+      λ is. known.is_same.ensures.value.1 known.if-is_same.is (is ∙ sym known.trim.ensures.value) in
+    same_after name [ trimmed part ] (names_of known.split_at-rest.result.1.now) _ _ cut
+      (only_name name (trimmed part) differs) known.parts.invariant
+
+-- ---- is_listed
+
+pub is_listed-returns-then-is_in_item {𝓁} : is_listed-returns-then-is_in_item-goal {𝓁}
+is_listed-returns-then-is_in_item known =
+    let text = known.lines.rest.now in
+    let (later, first) =
+      lines_first text known.split_at-raw.result.0.now known.split_at-raw.result.1.now
+        (known.split_at-raw.ensures.front ∙ ap (λ n. take n text) known.position.ensures.value)
+        (known.split_at-raw.ensures.rest ∙ ap (λ n. drop n text) known.position.ensures.value) in
+    let line = known.without_cr-line.result.now in
+    let mark = rw known.in-Some.is at known.after.ensures.value in
+    yes (found_after_mark known.args.name.now line (listed known.args.brief.now) known.lines.is_open text
+      known.lines.invariant later (first ∙ ap (◌∷ later) (sym known.without_cr-line.ensures.value))
+      known.in-Some.field-0.now mark
+      (known.is_in_item.ensures.value.0 known.if-is_in_item.is))
+
+pub is_listed-returns-then-is_in_item-2 {𝓁} : is_listed-returns-then-is_in_item-2-goal {𝓁}
+is_listed-returns-then-is_in_item-2 known =
+    let text = known.lines.rest.now in
+    let (later, first) =
+      lines_first text known.split_at-raw.result.0.now known.split_at-raw.result.1.now
+        (known.split_at-raw.ensures.front ∙ ap (λ n. take n text) known.position.ensures.value)
+        (known.split_at-raw.ensures.rest ∙ ap (λ n. drop n text) known.position.ensures.value) in
+    let line = known.without_cr-line.result.now in
+    let no_mark = rw known.in-None.is at known.after.ensures.value in
+    let mark = rw known.in-Some-after.is at known.after-else-after.ensures.value in
+    yes (found_in_item known.args.name.now line (listed known.args.brief.now) known.lines.is_open text
+      known.lines.invariant later (first ∙ ap (◌∷ later) (sym known.without_cr-line.ensures.value))
+      known.in-Some-after.field-0.now no_mark mark known.if-is_open.is
+      (known.is_in_item-then-is_open.ensures.value.0 known.if-is_in_item-then-is_open.is))
+
+pub is_listed-prove {𝓁} : is_listed-prove-goal {𝓁}
+is_listed-prove known later is_line =
+    let name = known.args.name.now in
+    let line = known.without_cr-line.result.now in
+    let whole = listed known.args.brief.now in
+    let was = known.lines.is_open in
+    let before = known.lines.invariant in
+    let text = known.lines.rest.now in
+    elim known.after-match-after.branch [
+      | inl way ↦
+          subst (λ b. SameFor name (names_in (items b later)) whole) (sym way.is_open-is)
+            (past_mark name line whole was text before later is_line way.in-Some.field-0.now
+              (rw way.in-Some.is at known.after.ensures.value)
+              (way.is_in_item.ensures.value.1 way.if-is_in_item.is))
+      | inr way ↦
+          let no_mark = rw way.in-None.is at known.after.ensures.value in
+          elim way.after-match-after-else-after.branch [
+            | inl item ↦
+                subst (λ b. SameFor name (names_in (items b later)) whole)
+                  (sym (way.is_open-is ∙ item.is_open-is))
+                  (past_item name line whole was text before later is_line item.in-Some-after.field-0.now no_mark
+                    (rw item.in-Some-after.is at way.after-else-after.ensures.value)
+                    λ opened. elim item.not-then-is_open.branch [
+                      | inl closed ↦ absurd (cc only (opened, closed.if-is_open.is))
+                      | inr it ↦ it.is_in_item-then-is_open.ensures.value.1 it.if-is_in_item-then-is_open.is
+                    ])
+            | inr other ↦
+                let now_is = way.is_open-is ∙ other.is_open-is in
+                let size = other.len.ensures.value in
+                past_other name line whole was text before later is_line _ no_mark
+                  (rw other.in-None-after.is at way.after-else-after.ensures.value)
+                  (now_is ∙ elim other.after-if-len-gt0.branch [
+                    | inl it ↦
+                        it.is_open-is ∙ sym (ap (was &&◌) (closes line _ it.element-line.is it.if-line-ne32.is it.if-line-ne45.is)
+                          ∙ and_false was)
+                    | inr it ↦
+                        let stays : stays_open line ≡ true = elim it.not-then-len-gt0.branch [
+                          | inl empty ↦ stays_empty line (omega only (size, empty.if-len-gt0.is))
+                          | inr (inl space) ↦ stays_open_by line _ space.element-line.is (inl space.if-line-ne32.is)
+                          | inr (inr dash) ↦ stays_open_by line _ dash.element-line.is (inr dash.if-line-ne45.is)
+                        ] in
+                        it.is_open-is ∙ sym (ap (was &&◌) stays ∙ and_true was)
+                  ])
+          ]
+    ]
+
+pub is_listed-returns-then-len-eq0 {𝓁} : is_listed-returns-then-len-eq0-goal {𝓁}
+is_listed-returns-then-len-eq0 known =
+    let text = known.lines.rest.now in
+    let last =
+      lines_last text known.split_at-raw.result.0.now known.split_at-raw.result.1.now
+        (known.split_at-raw.ensures.front ∙ ap (λ n. take n text) known.position.ensures.value)
+        (known.split_at-raw.ensures.rest ∙ ap (λ n. drop n text) known.position.ensures.value)
+        (sym known.len-2.ensures.value ∙ known.if-len-eq0.is) in
+    no (on_no_line known.args.name.now known.after-match-after.is_open (listed known.args.brief.now)
+      (known.prove [] (last ∙ ap (λ it. [ it ]) (sym known.without_cr-line.ensures.value))))
+
+pub is_listed-lines-preserved {𝓁} : is_listed-lines-preserved-goal {𝓁}
+is_listed-lines-preserved known =
+    let text = known.lines.rest.now in
+    let next =
+      lines_more text known.split_at-raw.result.0.now known.split_at-raw.result.1.now known.split_at-rest.result.1.now
+        (known.split_at-raw.ensures.front ∙ ap (λ n. take n text) known.position.ensures.value)
+        (known.split_at-raw.ensures.rest ∙ ap (λ n. drop n text) known.position.ensures.value)
+        (omega only (known.len-2.ensures.value, known.if-len-eq0.is)) known.split_at-rest.ensures.rest in
+    known.prove (lines known.split_at-rest.result.1.now) (next ∙ ap (◌∷ lines known.split_at-rest.result.1.now) (sym known.without_cr-line.ensures.value))
+
+-- ---- judge_names
+
+pub judge_names-returns-then-not-is_listed {𝓁} : judge_names-returns-then-not-is_listed-goal {𝓁}
+judge_names-returns-then-not-is_listed known =
+    let text = known.names.rest.now in
+    let name = known.without_cr-name.result.now in
+    let (later, first) =
+      lines_first text known.split_at-raw.result.0.now known.split_at-raw.result.1.now
+        (known.split_at-raw.ensures.front ∙ ap (λ n. take n text) known.position.ensures.value)
+        (known.split_at-raw.ensures.rest ∙ ap (λ n. drop n text) known.position.ensures.value) in
+    let is_here : In name (lines text) =
+      subst (In name) (sym (first ∙ ap (◌∷ later) (sym known.without_cr-name.ensures.value))) (inl refl) in
+    (λ never. absurd (cc never),
+      λ _. (name, (known.names.invariant.0 name is_here, full name (omega only (known.len.ensures.value, known.if-len-gt0.is))),
+        known.is_listed.ensures.value.1 known.if-not-is_listed.is))
+
+pub judge_names-prove {𝓁} : judge_names-prove-goal {𝓁}
+judge_names-prove known later is_line =
+    let name = known.without_cr-name.result.now in
+    judged_next known.args.brief.now known.args.diff.now (lines known.names.rest.now) later name
+      known.names.has_name known.if-len-gt0.has_name is_line
+      (elim known.if-len-gt0.branch [
+        | inl way ↦ inr (full name (omega only (known.len.ensures.value, way.if-len-gt0.is)),
+            way.is_listed.ensures.value.0 way.if-not-is_listed.is)
+        | inr way ↦ inl (is_empty name (omega only (known.len.ensures.value, way.if-len-gt0.is)), way.has_name-is)
+      ])
+      known.names.invariant
+
+pub judge_names-returns-then-len-eq0 {𝓁} : judge_names-returns-then-len-eq0-goal {𝓁}
+judge_names-returns-then-len-eq0 known =
+    let text = known.names.rest.now in
+    let last =
+      lines_last text known.split_at-raw.result.0.now known.split_at-raw.result.1.now
+        (known.split_at-raw.ensures.front ∙ ap (λ n. take n text) known.position.ensures.value)
+        (known.split_at-raw.ensures.rest ∙ ap (λ n. drop n text) known.position.ensures.value)
+        (sym known.len-2.ensures.value ∙ known.if-len-eq0.is) in
+    let judged = known.prove [] (last ∙ ap (λ it. [ it ]) (sym known.without_cr-name.ensures.value)) in
+    elim known.if-has_name.branch [
+      | inl way ↦
+          (λ _. (judged_all known.args.brief.now known.args.diff.now [] _ refl judged, judged.2 way.if-has_name.is),
+            λ is. absurd (omega only (is, way.value-is)))
+      | inr way ↦ (λ is. absurd (omega only (is, way.value-is)), λ is. absurd (omega only (is, way.value-is)))
+    ]
+
+pub judge_names-names-preserved {𝓁} : judge_names-names-preserved-goal {𝓁}
+judge_names-names-preserved known =
+    let text = known.names.rest.now in
+    let next =
+      lines_more text known.split_at-raw.result.0.now known.split_at-raw.result.1.now known.split_at-rest.result.1.now
+        (known.split_at-raw.ensures.front ∙ ap (λ n. take n text) known.position.ensures.value)
+        (known.split_at-raw.ensures.rest ∙ ap (λ n. drop n text) known.position.ensures.value)
+        (omega only (known.len-2.ensures.value, known.if-len-eq0.is)) known.split_at-rest.ensures.rest in
+    known.prove (lines known.split_at-rest.result.1.now) (next ∙ ap (◌∷ lines known.split_at-rest.result.1.now) (sym known.without_cr-name.ensures.value))
+
+-- ---- judge
+
+pub judge-returns {𝓁} : judge-returns-goal {𝓁}
+judge-returns known =
+    let input = known.args.input.now in
+    let brief = known.split_at-brief.result.0.now in
+    let more = known.split_at-brief.result.1.now in
+    let diff = known.split_at.result.1.now in
+    let front = known.split_at-brief.ensures.front ∙ ap (λ n. take n input) known.position.ensures.value in
+    let back = known.split_at-brief.ensures.rest ∙ ap (λ n. drop n input) known.position.ensures.value in
+    let left : 0 < length more = omega only (known.len.ensures.value, known.if-len-eq0.is) in
+    let whole : IsInput brief diff input =
+      subst (λ it. IsInput it diff input) (sym front)
+        (subst (λ it. IsInput (take (position_of 0 input) input) it input)
+          (sym (known.split_at.ensures.rest ∙ ap (drop 1) back))
+          (cut_input input (subst (λ it. 0 < length it) back left))) in
+    let judged = known.judge_names.ensures.value in
+    (λ is. let (all_listed, some_name) = judged.0 is in (brief, diff, whole, all_listed, some_name),
+      λ is. (brief, diff, whole, judged.1 is))
+
+-- ---- read_all
+
+pub read_all-read-count-always {𝓁} : read_all-read-count-always-goal {𝓁}
+read_all-read-count-always known = own_steps λ _. still_reads _ _ known.reads.invariant.0
+
+pub read_all-returns-in_err-count {𝓁} : read_all-returns-in_err-count-goal {𝓁}
+read_all-returns-in_err-count known =
+    record { plain = tt; io = (still_reads _ _ known.reads.invariant.0 known.read-count.ensures.io.0, tt) }
+
+pub read_all-returns-then-count-eq0 {𝓁} : read_all-returns-then-count-eq0-goal {𝓁}
+read_all-returns-then-count-eq0 known =
+    elim (was_read _ _ known.read-count.result known.borrow-read.new _ known.read-count.ensures.io) [
+      | inl (count, is, adds, ends) ↦
+          let none_read : count ≡ 0 = cc in
+          record {
+            plain = tt;
+            io = (still_reads _ _ known.reads.invariant.0 known.read-count.ensures.io.0,
+              (ends none_read, adds ∙ nothing_more _ count _ none_read ∙ known.reads.invariant.1));
+          }
+      | inr (_, is) ↦ absurd cc
+    ]
+
+pub read_all-reads-preserved {𝓁} : read_all-reads-preserved-goal {𝓁}
+read_all-reads-preserved known =
+    elim (was_read _ _ known.read-count.result known.borrow-read.new _ known.read-count.ensures.io) [
+      | inl (count, is, adds, _) ↦
+          let same : take count known.borrow-read.new ≡ known.split_at.result.0.now = cc in
+          (still_reads _ _ known.reads.invariant.0 known.read-count.ensures.io.0,
+            adds ∙ (λ i. known.reads.invariant.1 i ++ same i) ∙ sym known.extend_from_bytes.ensures.value,
+              known.read-count.ensures.plain.same_length ∙ known.reads.invariant.2)
+      | inr (_, is) ↦ absurd cc
+    ]
+
+-- ---- main
+
+pub main-returns {𝓁} : main-returns-goal {𝓁}
+main-returns known _ ends = rw (only_own ends) (elim known.match-read_all.branch [
+    | inl way ↦
+        let (reads, (ended, bytes)) = rw way.in-Ok.is at known.read_all.ensures.io in
+        let judged : Judges known.match-read_all.value (bytes_in 0 known.read_all.io) =
+          subst (λ n. Judges n (bytes_in 0 known.read_all.io)) (sym way.value-is)
+            (subst (Judges way.judge.result) (way.deref.ensures.value ∙ sym bytes) way.judge.ensures.value) in
+        record { plain = tt; io = (reads, λ _. (ended, judged)) }
+    | inr way ↦
+        record {
+          plain = tt;
+          io = (known.read_all.ensures.io.0, λ small. absurd (omega only (small, way.value-is)));
+        }
+  ])
