@@ -28,7 +28,7 @@ for case in HAND:
 for folder in folders:
     for path in sorted(pathlib.Path(folder).rglob("*.md")):
         brief = path.read_bytes()
-        if b"\nFiles:" not in b"\n" + brief or len(brief) > 20000:
+        if b"Files:" not in brief or len(brief) > 20000:
             continue
         words = [w.strip(b" \r`") for w in brief.replace(b",", b"\n").replace(b"- ", b"\n").split(b"\n")]
         paths = [w for w in words if w and b"/" in w and b" " not in w][:40] or [b"README.md"]

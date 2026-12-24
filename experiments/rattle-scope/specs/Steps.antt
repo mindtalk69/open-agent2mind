@@ -28,3 +28,14 @@ abbrev pub JudgesNames : (status : ℕ) → (brief diff : Text) → Type 0
 JudgesNames status brief diff =
     (status ≡ 0 → AllListed brief diff × SomeChanged diff)
     × (status ≡ 1 → (name : Text) × IsChanged name diff × ¬ In name (listed brief))
+
+-- Each loop keeps what the rest of its text says the same as what the whole text says.
+abbrev pub SameFor : Text → (one other : List Text) → Type 0
+SameFor name one other = (In name one → In name other) × (In name other → In name one)
+
+-- What is known of the diff's names so far: those that are left decide for all, and `has_name` tells of one.
+abbrev pub Judged : (brief diff : Text) → (left : List Text) → (has_name : Bool) → Type 0
+Judged brief diff left has_name =
+    ((name : Text) → In name left → In name (lines diff))
+    × ((name : Text) → IsChanged name diff → ¬ In name left → In name (listed brief))
+    × (has_name ≡ true → SomeChanged diff)

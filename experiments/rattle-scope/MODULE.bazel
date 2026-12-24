@@ -1,0 +1,7 @@
+"""The experiment's own Bazel module. RATTLE is a checkout of https://github.com/anthropics/rattle."""
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "/home/user/ext/rattle/rattle",
+)

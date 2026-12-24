@@ -1,9 +1,10 @@
 //! Prints what the Rust gate's scope stage says of each case, one line per case.
+//! 0 accepts, 1 rejects and 2 is an error. With `--fail-closed`, it stops where the patched `gate/mod.rs` does.
 //! A case is a line of two hex strings: the brief and the output of `git diff --name-only`.
 
-// The gate's own file, unchanged.
+// The gate's own file, which compare.sh copies here.
 #[allow(dead_code)]
-#[path = "../../../../crates/a2m-dispatch/src/gate/scope.rs"]
+#[path = "../gate/scope.rs"]
 mod scope;
 
 use scope::{claimed_files, offline_failures};
@@ -18,11 +19,14 @@ fn hex(text: &str) -> String {
 }
 
 fn main() {
+    let fails_closed = std::env::args().any(|word| word == "--fail-closed");
     for line in std::io::stdin().lock().lines() {
         let line = line.unwrap();
         let (brief, diff) = line.split_once(' ').unwrap();
-        // The gate reads the brief with `read_to_string(..).unwrap_or_default()`.
-        let brief = String::from_utf8(bytes(brief)).unwrap_or_default();
+        // On main, the gate reads the brief with `read_to_string(..).unwrap_or_default()`.
+        let brief = String::from_utf8(bytes(brief));
+        let is_text = brief.is_ok();
+        let brief = brief.unwrap_or_default();
         let diff = String::from_utf8_lossy(&bytes(diff)).into_owned();
         // As `gate/mod.rs` does.
         let changed: Vec<String> = diff
@@ -32,7 +36,8 @@ fn main() {
             .collect();
         let claimed = claimed_files(&brief);
         let (failed, _) = offline_failures(&changed, &claimed, &[], "");
-        let verdict = if changed.is_empty() { 2 } else { u8::from(failed.contains(&"scope")) };
+        let stops = fails_closed && (!is_text || claimed.is_empty());
+        let verdict = if changed.is_empty() || stops { 2 } else { u8::from(failed.contains(&"scope")) };
         let names: Vec<String> = claimed.iter().map(|name| hex(name)).collect();
         println!("{verdict} {}", names.join(","));
     }

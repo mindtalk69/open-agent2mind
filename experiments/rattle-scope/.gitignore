@@ -2,3 +2,4 @@ dev/src/
 dev/antt-project.json
 compare/target/
 compare/Cargo.lock
+compare/gate/

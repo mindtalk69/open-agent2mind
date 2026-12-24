@@ -1,12 +1,8 @@
 -- Checks of the statement itself, on examples and by theorems. The program doesn't need them.
 
-from Prim.Native.Nat use ℕ
-from Rattle.scope_check.specs use
-    Accepts, AllListed, In, IsChanged, IsInput, Rejects, Text, lines, listed
-from Rattle.scope_check.crate.proofs.Names use in_front
-from std.List use List, [], ◌++◌, ◌∷◌
-from std.Logic use inl, inr
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.scope_check.specs use AllListed, In, IsChanged, Text, lines, listed
+from std.List use [], ◌∷◌
+from std.Path use refl, ◌≡◌
 
 -- The property that was asked for: an accepted diff has no name that the brief doesn't list.
 pub never_unlisted : (brief diff name : Text)

@@ -1,0 +1,55 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.scope_check.crate.given use
+    is_in_item-given, is_listed-given, is_same-given, judge_names-given, position-given, read_all-given,
+    trim-given
+from Rattle.scope_check.specs use OnlyReads, bytes_in, lines, listed, trim as trimmed, trim_end, trim_start
+from Rattle.scope_check.specs.Steps use Judged, SameFor, listed_from, names_of, position as position_of
+from native.List use drop, length, take
+from std.Path use ◌≡◌
+
+abbrev pub position {𝓁} : position-given {𝓁, _}
+position = record {
+  loop-i = λ now. (now.i ≤ length now.text.now)
+      × (position_of now.mark now.text.now ≡ now.i + position_of now.mark (drop now.i now.text.now));
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub trim {𝓁} : trim-given {𝓁, _}
+trim = record {
+  loop-rest = λ now. trim_start now.rest.now ≡ trim_start now.text.now;
+  loop-rest-measure = λ now. length now.rest;
+  loop-kept = λ now. trim_end now.kept.now ≡ trimmed now.text.now;
+  loop-kept-measure = λ now. length now.kept;
+}
+
+abbrev pub is_same {𝓁} : is_same-given {𝓁, _}
+is_same = record {
+  loop-i = λ now. (now.i ≤ length now.one.now) × (take now.i now.one.now ≡ take now.i now.other.now);
+  loop-i-measure = λ now. length now.one - now.i;
+}
+
+abbrev pub is_in_item {𝓁} : is_in_item-given {𝓁, _}
+is_in_item = record {
+  parts = λ now. SameFor now.name.now (names_of now.rest.now) (names_of now.item.now);
+  parts-measure = λ now. length now.rest;
+}
+
+abbrev pub is_listed {𝓁} : is_listed-given {𝓁, _}
+is_listed = record {
+  lines = λ now. SameFor now.name.now (listed_from now.is_open now.rest.now) (listed now.brief.now);
+  lines-measure = λ now. length now.rest;
+}
+
+abbrev pub judge_names {𝓁} : judge_names-given {𝓁, _}
+judge_names = record {
+  names = λ now. Judged now.brief.now now.diff.now (lines now.rest.now) now.has_name;
+  names-measure = λ now. length now.rest;
+}
+
+abbrev pub read_all {𝓁} : read_all-given {𝓁, _}
+read_all = record {
+  reads = λ now. OnlyReads now.io.now × (bytes_in 0 now.io.now ≡ now.input) × (length now.buffer ≡ 4096);
+}

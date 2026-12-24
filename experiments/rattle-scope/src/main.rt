@@ -96,7 +96,7 @@ fn is_in_item(item: &[u8], name: &[u8]) -> bool
     ensures { specs.Steps.Decides result (specs.In name.now (specs.Steps.names_of item.now)) }
 {
     let mut rest = item;
-    loop {
+    'parts: loop {
         let (part, more) = rest.split_at(position(rest, 44));
         if is_same(name, trim(part)) {
             return true;
@@ -116,7 +116,7 @@ fn is_listed(brief: &[u8], name: &[u8]) -> bool
     let item_mark = [45, 32];
     let mut is_open = false;
     let mut rest = brief;
-    loop {
+    'lines: loop {
         let (raw, more) = rest.split_at(position(rest, 10));
         let line = without_cr(raw);
         if let Some(item) = after(&files_mark, line) {
@@ -131,6 +131,7 @@ fn is_listed(brief: &[u8], name: &[u8]) -> bool
         } else if line.len() > 0 && line[0] != 32 && line[0] != 45 {
             is_open = false;
         }
+        prove! { (after : List specs.Text) → specs.lines rest.now ≡ line.now ∷ after → specs.Steps.SameFor name.now (specs.names_in (specs.items is_open after)) (specs.listed brief.now) };
         if more.len() == 0 {
             return false;
         }
@@ -145,7 +146,7 @@ fn judge_names(brief: &[u8], diff: &[u8]) -> u8
 {
     let mut has_name = false;
     let mut rest = diff;
-    loop {
+    'names: loop {
         let (raw, more) = rest.split_at(position(rest, 10));
         let name = without_cr(raw);
         if name.len() > 0 {
@@ -154,6 +155,7 @@ fn judge_names(brief: &[u8], diff: &[u8]) -> u8
             }
             has_name = true;
         }
+        prove! { (after : List specs.Text) → specs.lines rest.now ≡ name.now ∷ after → specs.Steps.Judged brief.now diff.now after has_name };
         if more.len() == 0 {
             return if has_name { ACCEPT } else { ERROR };
         }
@@ -180,7 +182,7 @@ fn read_all() -> Result<Vec<u8>, Errno>
 {
     let mut input = Vec::new();
     let mut buffer = [0; 4096];
-    loop {
+    'reads: loop {
         let count = io::read(INPUT, &mut buffer)?;
         if count == 0 {
             return Ok(input);

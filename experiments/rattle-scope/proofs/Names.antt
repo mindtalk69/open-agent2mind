@@ -2,16 +2,16 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.scope_check.specs use
-    AllListed, HasNoZero, In, IsChanged, IsInput, SomeChanged, Text, after, files_mark, if_not_last,
+    AllListed, In, IsChanged, IsInput, SomeChanged, Text, after, files_mark, if_not_last,
     is_space, item_mark, items, lines, listed, names_in, onto_first, split, stays_open, trim,
     trim_end, trim_start, without_cr
-from Rattle.scope_check.specs.Steps use Decides, listed_from, names_of, position
-from native.Bool use eqb, leb
+from Rattle.scope_check.specs.Steps use Judged, SameFor, listed_from, names_of, position
+from native.Bool use eqb
 from native.List use drop, get_elem?, length, take
-from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Option use Option, none, some
+from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ---- Splitting
@@ -282,10 +282,6 @@ cut_input (byte ∷ rest) left = go (cut_input rest) (eqb byte 0) refl left
 
 -- ---- The loops
 
--- Each loop keeps what the rest of its text says the same as what the whole text says.
-abbrev pub SameFor : Text → (one other : List Text) → Type 0
-SameFor name one other = (In name one → In name other) × (In name other → In name one)
-
 pub same_self : (name : Text) (names : List Text) → SameFor name names names
 same_self _ _ = (λ it. it, λ it. it)
 
@@ -320,13 +316,6 @@ pub lacks_all : (name : Text) (whole now : List Text)
     → SameFor name now whole
     → ¬ In name whole
 lacks_all name _ _ is (_, from) it = subst (In name) is (from it)
-
--- What is known of the diff's names so far: those that are left decide for all, and `has_name` tells of one.
-abbrev pub Judged : (brief diff : Text) → (left : List Text) → (has_name : Bool) → Type 0
-Judged brief diff left has_name =
-    ((name : Text) → In name left → In name (lines diff))
-    × ((name : Text) → IsChanged name diff → ¬ In name left → In name (listed brief))
-    × (has_name ≡ true → SomeChanged diff)
 
 pub judged_start : (brief diff : Text) → Judged brief diff (lines diff) false
 judged_start _ _ = (λ _ it. it, λ _ is lacks. absurd (lacks is.0), λ it. absurd (cc it))
@@ -365,3 +354,136 @@ pub judged_all : (brief diff : Text) (left : List Text) (has_name : Bool)
     → Judged brief diff left has_name
     → AllListed brief diff
 judged_all _ _ _ _ is (_, done, _) name changed = done name changed λ it. subst (In name) is it
+
+-- ---- Loops over indices
+
+drop_one : (text : Text) (i : ℕ) (byte : ℕ)
+    → get_elem? text i ≡ some byte
+    → drop i text ≡ byte ∷ drop (i + 1) text
+drop_one text i byte is = go text i is ∙ ap (λ n. byte ∷ drop n text) (let next : suc i ≡ i + 1 = omega in next)
+  where
+    go : (text : Text) (i : ℕ) → get_elem? text i ≡ some byte → drop i text ≡ byte ∷ drop (suc i) text
+    go [] _ is = absurd (cc is)
+    go (first ∷ rest) zero is = let same : first ≡ byte = cc is in ap (◌∷ rest) same
+    go (_ ∷ rest) (suc i) is = go rest i is
+
+take_one : (text : Text) (i : ℕ) (byte : ℕ)
+    → get_elem? text i ≡ some byte
+    → take (i + 1) text ≡ take i text ++ [ byte ]
+take_one text i byte is = ap (λ n. take n text) (let next : i + 1 ≡ suc i = omega in next) ∙ go text i is
+  where
+    go : (text : Text) (i : ℕ) → get_elem? text i ≡ some byte → take (suc i) text ≡ take i text ++ [ byte ]
+    go [] _ is = absurd (cc is)
+    go (first ∷ rest) zero is = let same : first ≡ byte = cc is in ap (λ it. [ it ]) same
+    go (first ∷ rest) (suc i) is = ap (first ∷◌) (go rest i is)
+
+pub drop_all : (text : Text) (i : ℕ) → length text ≤ i → drop i text ≡ []
+drop_all [] zero _ = refl
+drop_all [] (suc _) _ = refl
+drop_all (_ ∷ _) zero few = absurd omega
+drop_all (_ ∷ rest) (suc i) few = drop_all rest i (omega only few)
+
+pub take_all : (text : Text) (i : ℕ) → length text ≤ i → take i text ≡ text
+take_all [] zero _ = refl
+take_all [] (suc _) _ = refl
+take_all (_ ∷ _) zero few = absurd omega
+take_all (first ∷ rest) (suc i) few = ap (first ∷◌) (take_all rest i (omega only few))
+
+mod _ (mark : ℕ) (text : Text) (i : ℕ) (so_far : position mark text ≡ i + position mark (drop i text)) where
+  pub position_here : (byte : ℕ) → get_elem? text i ≡ some byte → byte ≡ mark → i ≡ position mark text
+  position_here byte is found =
+      let same : eqb byte mark ≡ true = grind only found in
+      let none_before : position mark (drop i text) ≡ 0 =
+        ap (position mark) (drop_one text i byte is)
+        ∙ ap (λ b. cond b 0 (suc (position mark (drop (i + 1) text)))) same in
+      omega only (so_far, none_before)
+
+  pub position_next : (byte : ℕ)
+      → get_elem? text i ≡ some byte
+      → ¬ (byte ≡ mark)
+      → position mark text ≡ i + 1 + position mark (drop (i + 1) text)
+  position_next byte is other =
+      let differs : eqb byte mark ≡ false = grind only other in
+      let one_more : position mark (drop i text) ≡ suc (position mark (drop (i + 1) text)) =
+        ap (position mark) (drop_one text i byte is)
+        ∙ ap (λ b. cond b 0 (suc (position mark (drop (i + 1) text)))) differs in
+      omega only (so_far, one_more)
+
+  pub position_none : length text ≤ i → i ≡ position mark text
+  position_none end = let none_left = ap (position mark) (drop_all text i end) in omega only (so_far, none_left)
+
+pub position_fits : (mark : ℕ) (text : Text) → position mark text ≤ length text
+position_fits _ [] = omega
+position_fits mark (byte ∷ rest) = go (eqb byte mark) (position_fits mark rest)
+  where
+    go : (b : Bool) → position mark rest ≤ length rest → cond b 0 (suc (position mark rest)) ≤ suc (length rest)
+    go true _ = omega
+    go false fits = omega only fits
+
+pub same_next : (one other : Text) (i x y : ℕ)
+    → take i one ≡ take i other
+    → get_elem? one i ≡ some x
+    → get_elem? other i ≡ some y
+    → x ≡ y
+    → take (i + 1) one ≡ take (i + 1) other
+same_next one other i x y so_far at_one at_other is =
+    take_one one i x at_one ∙ (λ j. so_far j ++ [ is j ]) ∙ sym (take_one other i y at_other)
+
+pub same_all : (one other : Text) (i : ℕ)
+    → take i one ≡ take i other
+    → length one ≤ i
+    → length one ≡ length other
+    → one ≡ other
+same_all one other i so_far end sizes =
+    sym (take_all one i end) ∙ so_far ∙ take_all other i (omega only (end, sizes))
+
+-- ---- One line of the brief
+
+-- What the state is after a line, if the name isn't on it.
+mod _ (name line : Text) (whole : List Text) (in_list : Bool) (text : Text)
+    (so_far : SameFor name (listed_from in_list text) whole) (rest : List Text)
+    (is_line : lines text ≡ line ∷ rest) where
+  by_line : listed_from in_list text ≡ names_in (items in_list (line ∷ rest))
+  by_line = ap (λ it. names_in (items in_list it)) is_line
+
+  pub found_after_mark : (item : Text)
+      → after files_mark line ≡ some item
+      → In name (names_of item)
+      → In name whole
+  found_after_mark item is it =
+      found name (names_of item) (names_in (items true rest)) whole _ (by_line ∙ opens in_list line rest item is) it so_far
+
+  pub past_mark : (item : Text)
+      → after files_mark line ≡ some item
+      → ¬ In name (names_of item)
+      → SameFor name (names_in (items true rest)) whole
+  past_mark item is lacks =
+      same_after name (names_of item) (names_in (items true rest)) whole _ (by_line ∙ opens in_list line rest item is) lacks so_far
+
+  mod _ (item : Text) (no_mark : after files_mark line ≡ none) (is : after item_mark line ≡ some item) where
+    pub found_in_item : in_list ≡ true → In name (names_of item) → In name whole
+    found_in_item opened it =
+        found name (names_of item) (names_in (items true rest)) whole _
+          (by_line ∙ has_item in_list line rest item no_mark is opened) it so_far
+
+    pub past_item : (in_list ≡ true → ¬ In name (names_of item)) → SameFor name (names_in (items in_list rest)) whole
+    past_item lacks = go in_list refl
+      where
+        go : (b : Bool) → in_list ≡ b → SameFor name (names_in (items in_list rest)) whole
+        go true opened =
+            subst (λ b. SameFor name (names_in (items b rest)) whole) (sym opened)
+              (same_after name (names_of item) (names_in (items true rest)) whole _
+                (by_line ∙ has_item in_list line rest item no_mark is opened) (lacks opened) so_far)
+        go false closed =
+            same_step name (names_in (items in_list rest)) whole _
+              (by_line ∙ ap names_in (outside in_list line rest item no_mark is closed
+                ∙ ap (λ b. items b rest) (sym closed))) so_far
+
+  pub past_other : (now : Bool)
+      → after files_mark line ≡ none
+      → after item_mark line ≡ none
+      → now ≡ (in_list && stays_open line)
+      → SameFor name (names_in (items now rest)) whole
+  past_other now no_mark no_item_mark is_now =
+      same_step name (names_in (items now rest)) whole _
+        (by_line ∙ ap names_in (no_item in_list line rest no_mark no_item_mark ∙ ap (λ b. items b rest) (sym is_now))) so_far
