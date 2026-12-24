@@ -48,14 +48,34 @@ fn claimed_files_forms() {
 }
 
 #[test]
+fn claimed_files_reads_a_bulleted_list() {
+    assert_eq!(
+        claimed_files(
+            "## Constraints\n- Files: a.rs, `b.rs`,\n  c.rs\n- Do not touch x.rs, y.rs\n"
+        ),
+        set(&["a.rs", "b.rs", "c.rs"])
+    );
+    assert_eq!(
+        claimed_files("- Files:\r\n  - `a.rs`\r\n  - b.rs\r\n- x.rs\r\n"),
+        set(&["a.rs", "b.rs"])
+    );
+    // A bullet never widens a `Files:` list.
+    assert_eq!(
+        claimed_files("Files: a.rs\n\n## Context\n- Files: b.rs\n"),
+        set(&["a.rs"])
+    );
+}
+
+#[test]
 fn offline_failures_order_and_extra() {
     let changed = vec!["a.rs".to_owned(), "b.rs".to_owned()];
     let (failed, extra) = offline_failures(&changed, &set(&["a.rs"]), &[], "");
     assert_eq!(failed, vec!["scope"]);
     assert_eq!(extra, vec!["b.rs".to_owned()]);
-    // Empty claims mean no scope failure, like the reference.
+    // Empty claims allow nothing; the reference skips the scope check instead.
     let (failed, extra) = offline_failures(&changed, &set(&[]), &[], "");
-    assert!(failed.is_empty() && extra.is_empty());
+    assert_eq!(failed, vec!["scope"]);
+    assert_eq!(extra, changed);
     let (failed, _) = offline_failures(
         &["a.rs".to_owned()],
         &set(&["a.rs"]),
@@ -1052,4 +1072,159 @@ fn payload_diff_cap_cuts_on_utf8_boundary() {
     let diff = line["payload"]["state"]["diff"].as_str().unwrap();
     assert!(!diff.is_empty());
     assert!(diff.len() <= 60_000, "diff is {} bytes", diff.len());
+}
+
+// ---------- checks that cannot run must not pass ----------
+
+#[test]
+fn brief_that_is_not_utf8_exits_2() {
+    let (_dir, repo) = fresh_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    write(&repo, "a.rs", "fn a() {}\n");
+    commit(&repo, "base");
+    let base = rev(&repo, "HEAD");
+    write(&repo, "b.rs", "fn b() {}\n");
+    commit(&repo, "head");
+    let head = rev(&repo, "HEAD");
+    let brief = scratch.path().join("brief.md");
+    // b.rs is outside the list; a Latin-1 byte elsewhere must not hide that.
+    fs::write(&brief, b"Files: a.rs\n\nCaf\xe9\n").unwrap();
+    let outcome = run_gate(&repo, &brief, &base, &head, &[], &[]);
+    assert_eq!(outcome.code, 2, "stdout: {}", outcome.stdout);
+    assert_eq!(
+        outcome.stdout,
+        "{\"verdict\":\"error\",\"reason\":\"bad_brief: not valid UTF-8\"}\n"
+    );
+}
+
+#[test]
+fn unreadable_diff_exits_2() {
+    let (_dir, repo) = fresh_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    write(&repo, "c.js", "var c = 1;\n");
+    commit(&repo, "base");
+    let base = rev(&repo, "HEAD");
+    write(&repo, "c.js", "var c = 1;\nit.skip(\"x\", () => {});\n");
+    commit(&repo, "head");
+    let head = rev(&repo, "HEAD");
+    // Without the blob git still lists c.js as changed but cannot diff it.
+    let blob = rev(&repo, "HEAD:c.js");
+    fs::remove_file(repo.join(".git/objects").join(&blob[..2]).join(&blob[2..])).unwrap();
+    let brief = brief_file(scratch.path(), "Files: c.js\n");
+    let outcome = run_gate(&repo, &brief, &base, &head, &[], &[]);
+    assert_eq!(outcome.code, 2, "stdout: {}", outcome.stdout);
+    assert_eq!(
+        outcome.stdout,
+        "{\"verdict\":\"error\",\"reason\":\"git_failed: read diff\"}\n"
+    );
+}
+
+/// Only the deleted-files call fails, which needs a stand-in `git` on `PATH`.
+#[cfg(unix)]
+#[test]
+fn failed_deleted_files_listing_exits_2() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let (_dir, repo) = fresh_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    write(&repo, "a.rs", "fn a() {}\n");
+    write(&repo, "foo.test.js", "test('x', () => {});\n");
+    commit(&repo, "base");
+    let base = rev(&repo, "HEAD");
+    fs::remove_file(repo.join("foo.test.js")).unwrap();
+    commit(&repo, "head");
+    let head = rev(&repo, "HEAD");
+    let brief = brief_file(scratch.path(), "Files: a.rs, foo.test.js\n");
+
+    let path = std::env::var("PATH").unwrap();
+    let bin = scratch.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    let shim = bin.join("git");
+    fs::write(
+        &shim,
+        "#!/bin/sh\ncase \" $* \" in *' --diff-filter=DR '*) exit 128 ;; esac\nPATH=\"$REAL_PATH\" exec git \"$@\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).unwrap();
+    let shim_path = format!("{}:{path}", bin.display());
+    let outcome = run_gate(
+        &repo,
+        &brief,
+        &base,
+        &head,
+        &["--no-tests"],
+        &[("PATH", &shim_path), ("REAL_PATH", &path)],
+    );
+    assert_eq!(outcome.code, 2, "stdout: {}", outcome.stdout);
+    assert_eq!(
+        outcome.stdout,
+        "{\"verdict\":\"error\",\"reason\":\"git_failed: list deleted files\"}\n"
+    );
+}
+
+#[test]
+fn brief_without_a_files_list_exits_2() {
+    let (_dir, repo) = fresh_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    write(&repo, "a.rs", "fn a() {}\n");
+    commit(&repo, "base");
+    let base = rev(&repo, "HEAD");
+    write(&repo, "b.rs", "fn b() {}\n");
+    commit(&repo, "head");
+    let head = rev(&repo, "HEAD");
+    for text in ["# Task\n\nDo the thing.\n", "Files:\n\n## Goal\n"] {
+        let brief = brief_file(scratch.path(), text);
+        let outcome = run_gate(&repo, &brief, &base, &head, &[], &[]);
+        assert_eq!(outcome.code, 2, "stdout: {}", outcome.stdout);
+        let line: serde_json::Value = serde_json::from_str(outcome.stdout.trim()).unwrap();
+        assert_eq!(line["verdict"], "error");
+        assert_eq!(
+            line["reason"],
+            format!("no_files_list: {}", brief.display())
+        );
+    }
+    // The bulleted form is checked like any other list.
+    let brief = brief_file(scratch.path(), "- Files: a.rs\n- Keep b.rs, c.rs as is\n");
+    let outcome = run_gate(&repo, &brief, &base, &head, &[], &[]);
+    assert_eq!(outcome.code, 1, "stdout: {}", outcome.stdout);
+    assert!(outcome.stdout.contains("\"extra\":\"b.rs\""));
+}
+
+/// Move `from` to `to` in a fresh repo and gate it against `files`.
+fn gate_a_move(from: &str, to: &str, files: &str) -> Outcome {
+    let (_dir, repo) = fresh_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    write(&repo, from, "one\ntwo\nthree\nfour\n");
+    commit(&repo, "base");
+    let base = rev(&repo, "HEAD");
+    fs::create_dir_all(repo.join(to).parent().unwrap()).unwrap();
+    fs::rename(repo.join(from), repo.join(to)).unwrap();
+    commit(&repo, "head");
+    let head = rev(&repo, "HEAD");
+    let brief = brief_file(scratch.path(), &format!("Files: {files}\n"));
+    run_gate(&repo, &brief, &base, &head, &["--no-tests"], &[])
+}
+
+#[test]
+fn moved_files_are_checked_at_both_paths() {
+    let outcome = gate_a_move("out/a.rs", "in/a.rs", "in/a.rs");
+    assert_eq!(outcome.code, 1, "stdout: {}", outcome.stdout);
+    assert_eq!(
+        outcome.stdout,
+        "{\"verdict\":\"escalate\",\"failed\":\"scope\",\"extra\":\"out/a.rs\"}\n"
+    );
+    let outcome = gate_a_move("out/a.rs", "in/a.rs", "out/a.rs, in/a.rs");
+    assert_eq!(outcome.code, 0, "stdout: {}", outcome.stdout);
+}
+
+#[test]
+fn test_moved_to_a_non_test_path_is_deleted() {
+    let outcome = gate_a_move("foo.test.js", "foo.js", "foo.test.js, foo.js");
+    assert_eq!(outcome.code, 1, "stdout: {}", outcome.stdout);
+    assert_eq!(
+        outcome.stdout,
+        "{\"verdict\":\"escalate\",\"failed\":\"test_deleted\",\"extra\":\"\"}\n"
+    );
+    let outcome = gate_a_move("foo.test.js", "bar.test.js", "foo.test.js, bar.test.js");
+    assert_eq!(outcome.code, 0, "stdout: {}", outcome.stdout);
 }

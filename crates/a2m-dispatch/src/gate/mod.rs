@@ -290,7 +290,11 @@ pub fn main(argv: Vec<String>) -> i32 {
         .unwrap_or_default();
 
     // ---------- stage 1: offline checks ----------
-    let Some(actual) = git_text(repo_path, &["diff", "--name-only", &base, &head]) else {
+    // `--no-renames` lists a moved file's old path too, so scope covers both.
+    let Some(actual) = git_text(
+        repo_path,
+        &["diff", "--no-renames", "--name-only", &base, &head],
+    ) else {
         return error(&format!("bad_ref: {base}"));
     };
     let changed: Vec<String> = actual
@@ -301,20 +305,39 @@ pub fn main(argv: Vec<String>) -> i32 {
     if changed.is_empty() {
         return error("empty_diff");
     }
-    let brief_text = fs::read_to_string(&brief).unwrap_or_default();
+    // Every input below must be read in full: a check that saw nothing would pass.
+    let brief_text = match fs::read_to_string(&brief) {
+        Ok(text) => text,
+        Err(cause) if cause.kind() == std::io::ErrorKind::InvalidData => {
+            return error("bad_brief: not valid UTF-8");
+        }
+        Err(_) => return error(&format!("no_brief: {brief}")),
+    };
     let claimed = scope::claimed_files(&brief_text);
-    let deleted_all = git_text(
+    if claimed.is_empty() {
+        return error(&format!("no_files_list: {brief}"));
+    }
+    let Some(deleted_all) = git_text(
         repo_path,
-        &["diff", "--diff-filter=D", "--name-only", &base, &head],
-    )
-    .unwrap_or_default();
+        &[
+            "diff",
+            "-M",
+            "--diff-filter=DR",
+            "--name-status",
+            &base,
+            &head,
+        ],
+    ) else {
+        return error("git_failed: list deleted files");
+    };
     let deleted: Vec<String> = deleted_all
         .split('\n')
-        .map(|line| line.strip_suffix('\r').unwrap_or(line))
-        .filter(|line| !line.is_empty() && scope::is_test_path(line))
+        .filter_map(|line| scope::deleted_test(line.strip_suffix('\r').unwrap_or(line)))
         .map(str::to_owned)
         .collect();
-    let full_diff = git_text(repo_path, &["diff", "-U3", &base, &head]).unwrap_or_default();
+    let Some(full_diff) = git_text(repo_path, &["diff", "-U3", &base, &head]) else {
+        return error("git_failed: read diff");
+    };
     let (failed, extra) = scope::offline_failures(&changed, &claimed, &deleted, &full_diff);
     if !failed.is_empty() {
         let extra_text = extra.join(" ");
