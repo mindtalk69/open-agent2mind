@@ -44,4 +44,4 @@ node --test test/kernel.test.mjs
 - No new dependencies.
 - Do not change open-agent2mind from this task.
 
-<!-- Orchestrator only: plan=rattle-gate-kernel rev=1 (draft) agent=opencode repo=agent2mind depends=K1 -->
+<!-- Orchestrator only: plan=rattle-gate-kernel rev=2 (draft) agent=opencode repo=agent2mind depends=K1 -->

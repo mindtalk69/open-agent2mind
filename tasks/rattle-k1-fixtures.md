@@ -54,4 +54,4 @@ cargo fmt --check
 - Corpus size under 20 MiB total; the 100 000-file case may be generated at test time instead of stored.
 - If something is ambiguous, choose the simplest option and explain it in a short note at the end of your output.
 
-<!-- Orchestrator only: plan=rattle-gate-kernel rev=1 (draft) agent=pi branch=agent/pi/rattle-k1-fixtures base=main -->
+<!-- Orchestrator only: plan=rattle-gate-kernel rev=2 (draft) agent=pi branch=agent/pi/rattle-k1-fixtures base=main -->

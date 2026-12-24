@@ -36,4 +36,4 @@ grep -rnE 'proved *= *False|unproved|axioms' kernel/a2m-kernel && exit 1 || true
 - If `plan.mjs` and the spec disagree, stop and report; do not pick one.
 - Same no-weakening rule as K2.
 
-<!-- Orchestrator only: plan=rattle-gate-kernel rev=1 (draft) agent=UNASSIGNED (needs capability formal) depends=K0,K1,K2 -->
+<!-- Orchestrator only: plan=rattle-gate-kernel rev=2 (draft) agent=K2-trial winner depends=K0,K1,K2 -->

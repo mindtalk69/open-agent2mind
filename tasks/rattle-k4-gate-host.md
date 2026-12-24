@@ -42,4 +42,4 @@ bash crates/a2m-dispatch/tests/parity.sh
 - No new dependencies (`sha2` only if the crate cannot hash otherwise; ask first).
 - The kernel never sees secrets: do not pass the environment through.
 
-<!-- Orchestrator only: plan=rattle-gate-kernel rev=1 (draft) agent=codex branch=agent/codex/rattle-k4-gate-host base=main depends=K1 -->
+<!-- Orchestrator only: plan=rattle-gate-kernel rev=2 (draft) agent=codex branch=agent/codex/rattle-k4-gate-host base=main depends=K1 -->

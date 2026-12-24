@@ -40,4 +40,4 @@ grep -rnE 'proved *= *False|unproved|axioms' kernel/a2m-kernel && exit 1 || true
 - Rattle code only for the decision; no network, files or environment access.
 - Timebox: the first trial step (parser + S1 + S5) is 90 minutes; report progress at that point.
 
-<!-- Orchestrator only: plan=rattle-gate-kernel rev=1 (draft) agent=UNASSIGNED (needs capability formal) branch=agent/<lane>/rattle-k2-scope base=main -->
+<!-- Orchestrator only: plan=rattle-gate-kernel rev=2 (draft) agent=K2-trial winner branch=agent/<lane>/rattle-k2-scope base=main -->
