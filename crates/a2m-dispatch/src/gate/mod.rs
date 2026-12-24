@@ -290,7 +290,11 @@ pub fn main(argv: Vec<String>) -> i32 {
         .unwrap_or_default();
 
     // ---------- stage 1: offline checks ----------
-    let Some(actual) = git_text(repo_path, &["diff", "--name-only", &base, &head]) else {
+    // `--no-renames` lists a moved file's old path too, so scope covers both.
+    let Some(actual) = git_text(
+        repo_path,
+        &["diff", "--no-renames", "--name-only", &base, &head],
+    ) else {
         return error(&format!("bad_ref: {base}"));
     };
     let changed: Vec<String> = actual
@@ -315,14 +319,20 @@ pub fn main(argv: Vec<String>) -> i32 {
     }
     let Some(deleted_all) = git_text(
         repo_path,
-        &["diff", "--diff-filter=D", "--name-only", &base, &head],
+        &[
+            "diff",
+            "-M",
+            "--diff-filter=DR",
+            "--name-status",
+            &base,
+            &head,
+        ],
     ) else {
         return error("git_failed: list deleted files");
     };
     let deleted: Vec<String> = deleted_all
         .split('\n')
-        .map(|line| line.strip_suffix('\r').unwrap_or(line))
-        .filter(|line| !line.is_empty() && scope::is_test_path(line))
+        .filter_map(|line| scope::deleted_test(line.strip_suffix('\r').unwrap_or(line)))
         .map(str::to_owned)
         .collect();
     let Some(full_diff) = git_text(repo_path, &["diff", "-U3", &base, &head]) else {

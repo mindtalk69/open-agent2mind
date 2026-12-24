@@ -90,6 +90,15 @@ pub(crate) fn is_test_path(path: &str) -> bool {
         || lower.ends_with("_test.dart")
 }
 
+/// The test file that a `git diff --name-status` line removes: a deleted test,
+/// or one moved to a path that is no longer a test. Test-to-test moves are fine.
+pub(crate) fn deleted_test(line: &str) -> Option<&str> {
+    let mut fields = line.split('\t').skip(1);
+    let old = fields.next()?;
+    let still_a_test = fields.next().is_some_and(is_test_path);
+    (is_test_path(old) && !still_a_test).then_some(old)
+}
+
 /// True when `needle` (e.g. `xit(`) occurs at a word start: at the beginning
 /// or preceded by a non-word character. The reference bash flagged every
 /// `exit(` call, so this deliberately deviates from it.
@@ -136,7 +145,7 @@ fn is_skip_line(line: &str) -> bool {
 }
 
 /// Offline failures for already-computed inputs: `changed` files from
-/// `git diff --name-only`, `claimed` from [`claimed_files`], `deleted`
+/// `git diff --no-renames --name-only`, `claimed` from [`claimed_files`], `deleted`
 /// test files, and the full diff text scanned for added skip markers.
 ///
 /// Returns the failed criteria in reference order

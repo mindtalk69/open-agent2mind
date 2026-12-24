@@ -1142,7 +1142,7 @@ fn failed_deleted_files_listing_exits_2() {
     let shim = bin.join("git");
     fs::write(
         &shim,
-        "#!/bin/sh\ncase \" $* \" in *' --diff-filter=D '*) exit 128 ;; esac\nPATH=\"$REAL_PATH\" exec git \"$@\"\n",
+        "#!/bin/sh\ncase \" $* \" in *' --diff-filter=DR '*) exit 128 ;; esac\nPATH=\"$REAL_PATH\" exec git \"$@\"\n",
     )
     .unwrap();
     fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).unwrap();
@@ -1188,4 +1188,43 @@ fn brief_without_a_files_list_exits_2() {
     let outcome = run_gate(&repo, &brief, &base, &head, &[], &[]);
     assert_eq!(outcome.code, 1, "stdout: {}", outcome.stdout);
     assert!(outcome.stdout.contains("\"extra\":\"b.rs\""));
+}
+
+/// Move `from` to `to` in a fresh repo and gate it against `files`.
+fn gate_a_move(from: &str, to: &str, files: &str) -> Outcome {
+    let (_dir, repo) = fresh_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    write(&repo, from, "one\ntwo\nthree\nfour\n");
+    commit(&repo, "base");
+    let base = rev(&repo, "HEAD");
+    fs::create_dir_all(repo.join(to).parent().unwrap()).unwrap();
+    fs::rename(repo.join(from), repo.join(to)).unwrap();
+    commit(&repo, "head");
+    let head = rev(&repo, "HEAD");
+    let brief = brief_file(scratch.path(), &format!("Files: {files}\n"));
+    run_gate(&repo, &brief, &base, &head, &["--no-tests"], &[])
+}
+
+#[test]
+fn moved_files_are_checked_at_both_paths() {
+    let outcome = gate_a_move("out/a.rs", "in/a.rs", "in/a.rs");
+    assert_eq!(outcome.code, 1, "stdout: {}", outcome.stdout);
+    assert_eq!(
+        outcome.stdout,
+        "{\"verdict\":\"escalate\",\"failed\":\"scope\",\"extra\":\"out/a.rs\"}\n"
+    );
+    let outcome = gate_a_move("out/a.rs", "in/a.rs", "out/a.rs, in/a.rs");
+    assert_eq!(outcome.code, 0, "stdout: {}", outcome.stdout);
+}
+
+#[test]
+fn test_moved_to_a_non_test_path_is_deleted() {
+    let outcome = gate_a_move("foo.test.js", "foo.js", "foo.test.js, foo.js");
+    assert_eq!(outcome.code, 1, "stdout: {}", outcome.stdout);
+    assert_eq!(
+        outcome.stdout,
+        "{\"verdict\":\"escalate\",\"failed\":\"test_deleted\",\"extra\":\"\"}\n"
+    );
+    let outcome = gate_a_move("foo.test.js", "bar.test.js", "foo.test.js, bar.test.js");
+    assert_eq!(outcome.code, 0, "stdout: {}", outcome.stdout);
 }
