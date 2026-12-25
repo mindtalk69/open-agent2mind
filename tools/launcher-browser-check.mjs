@@ -67,9 +67,12 @@ async function serveDist() {
 // Builds the mock `window.__TAURI__.core.invoke` for one scenario. Every
 // call is recorded on `window.__CALLS__` for the assertions to read back.
 function mockIpc(saved, connect) {
+  // The real Tauri bridge rejects `connect` with the Rust error string
+  // itself, so the mock throws the plain message (not an Error object,
+  // which would stringify with an "Error: " prefix the app never sees).
   const connectBody = connect.mode === 'pending'
     ? 'await new Promise(() => {});'
-    : `await new Promise((r) => setTimeout(r, ${connect.delay})); throw new Error(${JSON.stringify(connect.message)});`;
+    : `await new Promise((r) => setTimeout(r, ${connect.delay})); throw ${JSON.stringify(connect.message)};`;
   return `
 window.__CALLS__ = [];
 window.__TAURI__ = { core: { invoke: async (cmd, args) => {
@@ -110,6 +113,20 @@ async function clickBack(page) {
     if (!btn) throw new Error('Back button not found');
     btn.click();
   });
+}
+
+// Waits until the panel's submit (Continue/Connect/Try again) is enabled,
+// so an evaluate-click after ticking a gating checkbox cannot race React's
+// re-render and land on a still-disabled button.
+async function waitForSubmitEnabled(page, timeout = 10000) {
+  await page.waitForFunction(
+    () => {
+      const btn = document.querySelector('.launcher-panel button[type="submit"]');
+      return !!btn && !btn.disabled;
+    },
+    undefined,
+    { timeout },
+  );
 }
 
 async function savedConnectButton(page) {
@@ -172,8 +189,15 @@ async function scenario1(browser, base) {
     assert.ok(state.group, 'choice is announced as a radio group');
     assert.deepEqual(
       state.radios.map((r) => r.value).sort(),
-      ['local', 'ssh'],
-      'choice offers This computer and Server over SSH',
+      ['local', 'private', 'ssh'],
+      'choice offers This computer, Server over SSH and Server on my private network',
+    );
+    const labels = await page.evaluate(() =>
+      [...document.querySelectorAll('.launcher-choice')].map((el) => el.textContent ?? ''),
+    );
+    assert.ok(
+      labels.some((t) => t.includes('Server on my private network') && t.includes('Tailscale, WireGuard or a company VPN.')),
+      'the private-network choice is last with its VPN description',
     );
     assert.ok(state.radios.every((r) => r.labelled), 'every radio has a label');
     assert.equal(
@@ -208,16 +232,16 @@ async function scenario1(browser, base) {
   }
 }
 
-// 2. This computer, refused: the retry step shows the error with an empty
-// focused token field, and Try again sends the typed token.
+// 2. This computer, token rejected: the retry step shows the error with an
+// empty focused token field, and Try again sends the typed token.
 async function scenario2(browser, base) {
   const page = await browser.newPage();
   try {
-    await page.addInitScript({ content: mockIpc(null, { mode: 'reject', delay: 200, message: 'invalid token' }) });
+    await page.addInitScript({ content: mockIpc(null, { mode: 'reject', delay: 200, message: 'The token was rejected' }) });
     await page.goto(`${base}/index.html`);
     await waitForHeading(page, 'Where do your projects live?');
     await clickContinue(page);
-    await waitForHeading(page, "Couldn't connect to this computer");
+    await waitForHeading(page, 'This computer needs an access token');
     await page.waitForFunction(
       () => {
         const el = document.getElementById('token');
@@ -264,6 +288,7 @@ async function scenario3(browser, base) {
     assert.equal((await connectCalls(page)).length, 0, 'Continue to the SSH form makes no connect call');
     const form = await page.evaluate(() => ({
       server: document.getElementById('host')?.value,
+      serverPlaceholder: document.getElementById('host')?.placeholder,
       user: document.getElementById('user')?.value,
       token: document.getElementById('token')?.value,
       key: document.getElementById('key')?.value,
@@ -273,6 +298,7 @@ async function scenario3(browser, base) {
       advancedName: document.querySelector('details.launcher-advanced > summary')?.textContent?.trim(),
     }));
     assert.equal(form.server, '', 'Server starts empty');
+    assert.equal(form.serverPlaceholder, 'for example mlk-server', 'the Server example cannot look like a value');
     assert.equal(form.token, '', 'token starts empty');
     assert.equal(form.key, '', 'key file starts empty');
     assert.equal(form.rport, '7317', 'server port keeps today\u2019s default');
@@ -389,8 +415,8 @@ async function scenario6(browser, base) {
   }
 }
 
-// 7. Saved plain address: the card warns it is not encrypted, and clicking
-// Connect still connects from that record so nobody loses access.
+// 7. Saved plain address: the card says it is private-network only, and
+// clicking Connect still connects from that record so nobody loses access.
 async function scenario7(browser, base) {
   const page = await browser.newPage();
   try {
@@ -399,7 +425,7 @@ async function scenario7(browser, base) {
     await waitForHeading(page, 'Welcome back');
     const card = await page.evaluate(() => document.querySelector('.launcher-panel')?.textContent ?? '');
     assert.match(card, /http:\/\/mlk-server:7317/, 'card shows the saved server');
-    assert.match(card, /not encrypted, use SSH instead/, 'card warns the address is not encrypted');
+    assert.match(card, /private network only, such as Tailscale/, 'card says the address is private-network only');
     await page.waitForTimeout(1500);
     assert.equal((await connectCalls(page)).length, 0, 'no connect call before the user acts');
     await clickSavedConnect(page);
@@ -475,12 +501,13 @@ async function scenario9(browser, base) {
   }
 }
 
-// 10. Saved connection, refused: the card shows the error with a focused
-// token field, and Try again retries that same record with the typed token.
+// 10. Saved connection, token rejected: the card shows the error with a
+// focused token field, and Try again retries that same record with the
+// typed token.
 async function scenario10(browser, base) {
   const page = await browser.newPage();
   try {
-    await page.addInitScript({ content: mockIpc(SSH_SAVED, { mode: 'reject', delay: 200, message: 'invalid token' }) });
+    await page.addInitScript({ content: mockIpc(SSH_SAVED, { mode: 'reject', delay: 200, message: 'The token was rejected' }) });
     await page.goto(`${base}/index.html`);
     await waitForHeading(page, 'Welcome back');
     await clickSavedConnect(page);
@@ -493,7 +520,7 @@ async function scenario10(browser, base) {
       { timeout: 10000 },
     );
     const card = await page.evaluate(() => document.querySelector('.launcher-panel')?.textContent ?? '');
-    assert.match(card, /invalid token/, 'the error is shown on the card');
+    assert.match(card, /The token was rejected/, 'the error is shown on the card');
     assert.match(card, /Try again/, 'a retry is offered');
     const ipc1 = await connectCalls(page);
     assert.equal(ipc1.length, 1, 'card Connect sends exactly one connect call');
@@ -1008,7 +1035,7 @@ async function scenario15(browser, base) {
 async function scenario16(browser, base) {
   const page = await browser.newPage();
   try {
-    await page.addInitScript({ content: mockIpc(SSH_SAVED, { mode: 'reject', delay: 200, message: 'invalid token' }) });
+    await page.addInitScript({ content: mockIpc(SSH_SAVED, { mode: 'reject', delay: 200, message: 'The token was rejected' }) });
     await page.goto(`${base}/index.html`);
     await waitForHeading(page, 'Welcome back');
     await clickSavedConnect(page);
@@ -1021,7 +1048,7 @@ async function scenario16(browser, base) {
     await clickUseAnother(page);
     await waitForHeading(page, 'Where do your projects live?');
     const panel = await page.evaluate(() => document.querySelector('.launcher-panel')?.textContent ?? '');
-    assert.ok(!panel.includes('invalid token'), 'the old error is cleared from the choice');
+    assert.ok(!panel.includes('The token was rejected'), 'the old error is cleared from the choice');
     await page.check('input[name="place"][value="ssh"]');
     await clickContinue(page);
     await waitForHeading(page, 'Connect to your server');
@@ -1030,7 +1057,7 @@ async function scenario16(browser, base) {
       panel: document.querySelector('.launcher-panel')?.textContent ?? '',
     }));
     assert.equal(state.token, '', 'the typed token is not carried into the SSH form');
-    assert.ok(!state.panel.includes('invalid token'), 'the old error is not shown on the SSH form');
+    assert.ok(!state.panel.includes('The token was rejected'), 'the old error is not shown on the SSH form');
     const ipc = await connectCalls(page);
     assert.equal(ipc.length, 1, 'only the failed saved connection called connect');
   } finally {
@@ -1143,7 +1170,7 @@ async function scenario18(browser, base) {
 async function scenario19(browser, base) {
   const page = await browser.newPage();
   try {
-    await page.addInitScript({ content: mockIpc(SSH_SAVED, { mode: 'reject', delay: 200, message: 'invalid token' }) });
+    await page.addInitScript({ content: mockIpc(SSH_SAVED, { mode: 'reject', delay: 200, message: 'The token was rejected' }) });
     await page.goto(`${base}/index.html`);
     await waitForHeading(page, 'Welcome back');
     await clickUseAnother(page);
@@ -1181,7 +1208,7 @@ async function scenario19(browser, base) {
     const retryToken = await page.evaluate(() => document.getElementById('saved-token')?.value);
     assert.equal(retryToken, '', 'Back clears the typed token');
     const retryPanel = await page.evaluate(() => document.querySelector('.launcher-panel')?.textContent ?? '');
-    assert.equal(retryPanel.split('invalid token').length - 1, 1, 'the card error is shown exactly once');
+    assert.equal(retryPanel.split('The token was rejected').length - 1, 1, 'the card error is shown exactly once');
   } finally {
     await page.close();
   }
@@ -1196,6 +1223,364 @@ async function scenario19(browser, base) {
     assert.ok(!back, 'without a saved connection the choice has no Back button');
   } finally {
     await fresh.close();
+  }
+}
+
+// 20. Private network: choosing it opens the form with zero connect calls;
+// Connect stays disabled until an address is typed and the box is ticked;
+// changing the address unticks the box; Back keeps typed values.
+async function scenario20(browser, base) {
+  const page = await browser.newPage();
+  try {
+    await page.addInitScript({ content: mockIpc(null, { mode: 'pending' }) });
+    await page.goto(`${base}/index.html`);
+    await waitForHeading(page, 'Where do your projects live?');
+    await page.check('input[name="place"][value="private"]');
+    await clickContinue(page);
+    await waitForHeading(page, 'Connect over your private network');
+    assert.equal((await connectCalls(page)).length, 0, 'Continue to the private form makes no connect call');
+    const intro = await page.evaluate(() => document.querySelector('.launcher-panel')?.textContent ?? '');
+    assert.match(intro, /Your private network must be connected on both machines/, 'the form names the VPN requirement');
+    assert.match(intro, /On ordinary Wi-Fi or the internet, use SSH instead/, 'the form points plain Wi-Fi at SSH');
+    const initial = await page.evaluate(() => ({
+      heading: document.querySelector('.launcher-panel h1')?.textContent,
+      placeholder: document.getElementById('private-address')?.placeholder,
+      box: document.getElementById('private-ok')?.getAttribute('aria-checked'),
+      disabled: document.querySelector('.launcher-panel button[type="submit"]')?.disabled,
+    }));
+    assert.equal(initial.placeholder, '100.64.0.10:7317', 'the address field shows a private example');
+    assert.equal(initial.box, 'false', 'the encryption box starts unticked');
+    assert.equal(initial.disabled, true, 'Connect starts disabled');
+    await page.click('#private-ok');
+    const tickedEmpty = await page.evaluate(() => ({
+      box: document.getElementById('private-ok')?.getAttribute('aria-checked'),
+      disabled: document.querySelector('.launcher-panel button[type="submit"]')?.disabled,
+    }));
+    assert.equal(tickedEmpty.box, 'true', 'the box ticks');
+    assert.equal(tickedEmpty.disabled, true, 'Connect stays disabled with no address');
+    await page.fill('#private-address', '100.64.0.10:7317');
+    const afterEdit = await page.evaluate(() => ({
+      box: document.getElementById('private-ok')?.getAttribute('aria-checked'),
+      disabled: document.querySelector('.launcher-panel button[type="submit"]')?.disabled,
+    }));
+    assert.equal(afterEdit.box, 'false', 'changing the address unticks the box');
+    assert.equal(afterEdit.disabled, true, 'Connect stays disabled until the box is ticked again');
+    await page.fill('#token', 'typed-token');
+    await page.click('#private-ok');
+    await waitForSubmitEnabled(page);
+    const ready = await page.evaluate(() => ({
+      box: document.getElementById('private-ok')?.getAttribute('aria-checked'),
+      disabled: document.querySelector('.launcher-panel button[type="submit"]')?.disabled,
+    }));
+    assert.equal(ready.box, 'true', 'the box ticks again');
+    assert.equal(ready.disabled, false, 'Connect enables with an address and a ticked box');
+    await clickBack(page);
+    await waitForHeading(page, 'Where do your projects live?');
+    assert.equal((await connectCalls(page)).length, 0, 'the round trip to the choice makes no connect call');
+    const checked = await page.evaluate(
+      () => document.querySelector('input[name="place"]:checked')?.value,
+    );
+    assert.equal(checked, 'private', 'the private choice is kept');
+    await clickContinue(page);
+    await waitForHeading(page, 'Connect over your private network');
+    const kept = await page.evaluate(() => ({
+      address: document.getElementById('private-address')?.value,
+      token: document.getElementById('token')?.value,
+    }));
+    assert.deepEqual(kept, { address: '100.64.0.10:7317', token: 'typed-token' }, 'typed values are kept');
+    assert.equal((await connectCalls(page)).length, 0, 'still no connect call');
+  } finally {
+    await page.close();
+  }
+}
+
+// 21. Private network connect: an invalid address shows its hint and makes
+// no call; a bare address connects as http with port 7317; a refused
+// connection keeps the raw error, adds the VPN hint, and focuses Try again.
+async function scenario21(browser, base) {
+  const page = await browser.newPage();
+  try {
+    await page.addInitScript({ content: mockIpc(null, { mode: 'reject', delay: 200, message: 'no route to host' }) });
+    await page.goto(`${base}/index.html`);
+    await waitForHeading(page, 'Where do your projects live?');
+    await page.check('input[name="place"][value="private"]');
+    await clickContinue(page);
+    await waitForHeading(page, 'Connect over your private network');
+    await page.fill('#private-address', 'not a host');
+    await page.click('#private-ok');
+    await clickContinue(page);
+    await page.waitForFunction(
+      () => (document.querySelector('.launcher-panel')?.textContent ?? '').includes('Enter an address like 100.64.0.10:7317'),
+      undefined,
+      { timeout: 10000 },
+    );
+    assert.equal((await connectCalls(page)).length, 0, 'an invalid address makes no connect call');
+    const focused = await page.evaluate(() => document.activeElement?.id);
+    assert.equal(focused, 'private-address', 'an invalid address focuses the address field');
+    await page.fill('#private-address', '100.64.0.10');
+    await page.fill('#token', 'typed-token');
+    await page.click('#private-ok');
+    await waitForSubmitEnabled(page);
+    await clickContinue(page);
+    await waitForConnectCount(page, 1);
+    const ipc = await connectCalls(page);
+    assert.equal(ipc.length, 1, 'exactly one connect call after Connect');
+    assert.deepEqual(ipc[0], {
+      server: 'http://100.64.0.10:7317',
+      token: 'typed-token',
+      remember: true,
+      tunnel: null,
+    });
+    await page.waitForFunction(
+      () => (document.querySelector('.launcher-panel')?.textContent ?? '').includes('no route to host'),
+      undefined,
+      { timeout: 10000 },
+    );
+    const panel = await page.evaluate(() => document.querySelector('.launcher-panel')?.textContent ?? '');
+    assert.match(panel, /no route to host/, 'the raw error text stays visible');
+    assert.match(panel, /Check that Tailscale or your VPN is connected on this computer/, 'any other error adds the VPN hint');
+    const focus = await page.evaluate(() => ({
+      active: document.activeElement?.textContent?.trim(),
+      submit: document.activeElement?.getAttribute('type'),
+    }));
+    assert.equal(focus.active, 'Try again', 'a refused connection focuses Try again, not the token field');
+    assert.equal(focus.submit, 'submit', 'the focused Try again submits the form');
+    const submit = await page.evaluate(() => document.querySelector('.launcher-panel button[type="submit"]')?.textContent?.trim());
+    assert.equal(submit, 'Try again', 'the private button becomes Try again after a failure');
+  } finally {
+    await page.close();
+  }
+  const rejected = await browser.newPage();
+  try {
+    await rejected.addInitScript({ content: mockIpc(null, { mode: 'reject', delay: 200, message: 'The token was rejected' }) });
+    await rejected.goto(`${base}/index.html`);
+    await waitForHeading(rejected, 'Where do your projects live?');
+    await rejected.check('input[name="place"][value="private"]');
+    await clickContinue(rejected);
+    await waitForHeading(rejected, 'Connect over your private network');
+    await rejected.fill('#private-address', '100.64.0.10:7317');
+    await rejected.click('#private-ok');
+    await waitForSubmitEnabled(rejected);
+    await clickContinue(rejected);
+    await rejected.waitForFunction(
+      () => document.activeElement?.id === 'token' && (document.querySelector('.launcher-panel')?.textContent ?? '').includes('The token was rejected'),
+      undefined,
+      { timeout: 10000 },
+    );
+    const panel = await rejected.evaluate(() => document.querySelector('.launcher-panel')?.textContent ?? '');
+    assert.ok(!panel.includes('Check that Tailscale'), 'a rejected token adds no VPN hint');
+  } finally {
+    await rejected.close();
+  }
+}
+
+// 22. This computer, anything else: no token field is offered, the raw
+// error stays visible, Try again sends an empty token, and "Choose another
+// place" returns to the choice without connecting.
+async function scenario22(browser, base) {
+  const page = await browser.newPage();
+  try {
+    await page.addInitScript({ content: mockIpc(null, { mode: 'reject', delay: 200, message: 'connection refused' }) });
+    await page.goto(`${base}/index.html`);
+    await waitForHeading(page, 'Where do your projects live?');
+    await clickContinue(page);
+    await waitForHeading(page, "agent2mind isn't running on this computer");
+    const state = await page.evaluate(() => ({
+      panel: document.querySelector('.launcher-panel')?.textContent ?? '',
+      token: !!document.getElementById('token'),
+      buttons: [...document.querySelectorAll('.launcher-panel button')].map((b) => (b.textContent ?? '').trim()),
+    }));
+    assert.match(state.panel, /Start it here, or connect to a server where it already runs/, 'the line names the two ways out');
+    assert.match(state.panel, /connection refused/, 'the raw error text stays visible');
+    assert.equal(state.token, false, 'no token field is offered when the token was not rejected');
+    assert.ok(state.buttons.includes('Try again'), 'Try again is offered');
+    assert.ok(state.buttons.includes('Choose another place'), 'Choose another place is offered');
+    const ipc1 = await connectCalls(page);
+    assert.equal(ipc1.length, 1, 'Continue sends exactly one connect call');
+    const focus = await page.evaluate(() => document.activeElement?.textContent?.trim());
+    assert.equal(focus, 'Try again', 'the failure focuses Try again, not a token field');
+    await page.evaluate(() => {
+      const btn = [...document.querySelectorAll('.launcher-panel button[type="submit"]')].find(
+        (b) => (b.textContent ?? '').trim() === 'Try again',
+      );
+      if (!btn) throw new Error('Try again button not found');
+      btn.click();
+    });
+    await waitForConnectCount(page, 2);
+    const ipc2 = await connectCalls(page);
+    assert.deepEqual(ipc2[1], {
+      server: 'http://127.0.0.1:7317',
+      token: '',
+      remember: true,
+      tunnel: null,
+    });
+    // The retry connects first (the form unmounts while busy), so wait for
+    // the failure to land and the choice button to come back before clicking.
+    await waitForHeading(page, "agent2mind isn't running on this computer");
+    await waitForSubmitEnabled(page);
+    await page.evaluate(() => {
+      const btn = [...document.querySelectorAll('.launcher-panel button')].find(
+        (b) => (b.textContent ?? '').trim() === 'Choose another place',
+      );
+      if (!btn) throw new Error('Choose another place button not found');
+      btn.click();
+    });
+    await waitForHeading(page, 'Where do your projects live?');
+    assert.equal((await connectCalls(page)).length, 2, 'going back makes no further connect call');
+  } finally {
+    await page.close();
+  }
+}
+
+// 23. SSH form validation: an empty Server or Username names its field,
+// focuses it, and makes no call; a filled form connects once.
+async function scenario23(browser, base) {
+  const page = await browser.newPage();
+  try {
+    await page.addInitScript({ content: mockIpc(null, { mode: 'reject', delay: 200, message: 'no route to host' }) });
+    await page.goto(`${base}/index.html`);
+    await waitForHeading(page, 'Where do your projects live?');
+    await page.check('input[name="place"][value="ssh"]');
+    await clickContinue(page);
+    await waitForHeading(page, 'Connect to your server');
+    await clickContinue(page);
+    await page.waitForFunction(
+      () => (document.querySelector('.launcher-panel')?.textContent ?? '').includes('Enter the server name'),
+      undefined,
+      { timeout: 10000 },
+    );
+    const both = await page.evaluate(() => ({
+      panel: document.querySelector('.launcher-panel')?.textContent ?? '',
+      focused: document.activeElement?.id,
+    }));
+    assert.match(both.panel, /Enter the server name/, 'an empty Server names its field');
+    assert.match(both.panel, /Enter your username/, 'an empty Username names its field');
+    assert.equal(both.focused, 'host', 'an empty Server focuses the Server field');
+    assert.equal((await connectCalls(page)).length, 0, 'empty fields make no connect call');
+    await page.fill('#user', 'agent');
+    await clickContinue(page);
+    await page.waitForTimeout(400);
+    const serverOnly = await page.evaluate(() => ({
+      panel: document.querySelector('.launcher-panel')?.textContent ?? '',
+      focused: document.activeElement?.id,
+    }));
+    assert.match(serverOnly.panel, /Enter the server name/, 'a missing Server still blocks with its message');
+    assert.ok(!serverOnly.panel.includes('Enter your username'), 'a filled Username clears its message');
+    assert.equal(serverOnly.focused, 'host', 'a missing Server focuses the Server field');
+    assert.equal((await connectCalls(page)).length, 0, 'still no connect call');
+    await page.fill('#host', 'mlk-server');
+    await page.fill('#token', 'typed-token');
+    await clickContinue(page);
+    await waitForConnectCount(page, 1);
+    const ipc = await connectCalls(page);
+    assert.equal(ipc.length, 1, 'exactly one connect call after filling the fields');
+    assert.deepEqual(ipc[0], {
+      server: '',
+      token: 'typed-token',
+      remember: true,
+      tunnel: {
+        host: 'mlk-server',
+        user: 'agent',
+        key_path: null,
+        remote_port: 7317,
+        ssh_port: 22,
+      },
+    });
+  } finally {
+    await page.close();
+  }
+}
+
+// 24. Saved retry token rule: a refused connection that is not a rejected
+// token shows no token field, and Try again retries with an empty token.
+async function scenario24(browser, base) {
+  const page = await browser.newPage();
+  try {
+    await page.addInitScript({ content: mockIpc(DIRECT_SAVED, { mode: 'reject', delay: 200, message: 'connection refused' }) });
+    await page.goto(`${base}/index.html`);
+    await waitForHeading(page, 'Welcome back');
+    await clickSavedConnect(page);
+    await page.waitForFunction(
+      () => (document.querySelector('.launcher-panel')?.textContent ?? '').includes('connection refused'),
+      undefined,
+      { timeout: 10000 },
+    );
+    const state = await page.evaluate(() => ({
+      panel: document.querySelector('.launcher-panel')?.textContent ?? '',
+      token: !!document.getElementById('saved-token'),
+      focus: document.activeElement?.textContent?.trim(),
+    }));
+    assert.match(state.panel, /connection refused/, 'the raw error stays visible on the card');
+    assert.equal(state.token, false, 'no token field is offered when the token was not rejected');
+    assert.equal(state.focus, 'Try again', 'the failure focuses Try again');
+    const ipc1 = await connectCalls(page);
+    assert.equal(ipc1.length, 1, 'card Connect sends exactly one connect call');
+    await page.evaluate(() => {
+      const btn = [...document.querySelectorAll('.launcher-panel button[type="submit"]')].find(
+        (b) => (b.textContent ?? '').trim() === 'Try again',
+      );
+      if (!btn) throw new Error('Try again button not found');
+      btn.click();
+    });
+    await waitForConnectCount(page, 2);
+    const ipc2 = await connectCalls(page);
+    assert.deepEqual(ipc2[1], {
+      server: DIRECT_SAVED.server,
+      token: '',
+      remember: true,
+      tunnel: null,
+    });
+  } finally {
+    await page.close();
+  }
+}
+
+// 25. Private form layout: at every supported size, dark and light, the
+// page never scrolls sideways and its Connect stays reachable once the
+// address is typed and the box is ticked.
+async function scenarioPrivateLayout(browser, base) {
+  for (const size of LAYOUT_CASES) {
+    for (const theme of [null, 'light']) {
+      const label = `${size.width}x${size.height}${theme ? ` (${theme})` : ''}`;
+      const context = await browser.newContext({
+        viewport: { width: size.width, height: size.height },
+        reducedMotion: 'reduce',
+      });
+      const page = await context.newPage();
+      try {
+        const init = mockIpc(null, { mode: 'pending' })
+          + (theme ? `\nwindow.__THEME__ = ${JSON.stringify(theme)};` : '');
+        await page.addInitScript({ content: init });
+        await page.goto(`${base}/index.html`);
+        await waitForHeading(page, 'Where do your projects live?');
+        if (theme) {
+          await page.evaluate(() => document.documentElement.setAttribute('data-theme', window.__THEME__));
+        }
+        await page.check('input[name="place"][value="private"]');
+        await clickContinue(page);
+        await waitForHeading(page, 'Connect over your private network');
+        await page.waitForTimeout(400);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert.ok(overflow <= 1, `${label}: private form overflows horizontally by ${overflow}px`);
+        await page.fill('#private-address', '100.64.0.10:7317');
+        await page.click('#private-ok');
+        await waitForSubmitEnabled(page);
+        const reachable = await page.evaluate(() => {
+          const btn = document.querySelector('.launcher-panel button[type="submit"]');
+          if (!btn || btn.disabled) return { ok: false, why: 'Connect missing or disabled' };
+          btn.scrollIntoView({ block: 'nearest' });
+          const r = btn.getBoundingClientRect();
+          const vw = document.documentElement.clientWidth;
+          const vh = document.documentElement.clientHeight;
+          const inView = r.width > 0 && r.left >= 0 && r.right <= vw + 1 && r.top >= 0 && r.bottom <= vh + 1;
+          return { ok: inView, why: inView ? '' : `rect ${JSON.stringify(r)} vs ${vw}x${vh}` };
+        });
+        assert.ok(reachable.ok, `${label}: private Connect is reachable (${reachable.why})`);
+      } finally {
+        await page.close();
+        await context.close();
+      }
+    }
   }
 }
 
@@ -1229,6 +1614,12 @@ try {
     ['scenario 17 (failed Forget and failed lookup show their error exactly once)', scenario17],
     ['scenario 18 (https is a direct connection, [::1] is this computer)', scenario18],
     ['scenario 19 (choice Back returns to the card without connecting)', scenario19],
+    ['scenario 20 (private choice opens its form gated and keeps typed values)', scenario20],
+    ['scenario 21 (private address validation, connect request, VPN hint and focus)', scenario21],
+    ['scenario 22 (refused This computer offers no token field and retries empty)', scenario22],
+    ['scenario 23 (SSH empty fields name their field, focus it and make no call)', scenario23],
+    ['scenario 24 (saved retry without a rejected token sends an empty token)', scenario24],
+    ['scenario 25 (private form never scrolls sideways, Connect stays reachable)', scenarioPrivateLayout],
   ];
   for (const [name, run] of scenarios) {
     try {

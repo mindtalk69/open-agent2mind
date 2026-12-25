@@ -3,7 +3,19 @@
 // form via onLoaded and never connects.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadSaved, connectArgs, savedToForm, localConnectArgs, savedConnectArgs, savedSubtitle } from '../tauri/ui/src/launcher-flow.ts';
+import { readFileSync } from 'node:fs';
+import {
+  loadSaved,
+  connectArgs,
+  savedToForm,
+  localConnectArgs,
+  savedConnectArgs,
+  savedSubtitle,
+  TOKEN_REJECTED,
+  isTokenRejected,
+  PRIVATE_ADDRESS_HINT,
+  normalizePrivateServer,
+} from '../tauri/ui/src/launcher-flow.ts';
 
 const DIRECT_SAVED = { server: 'http://mlk-server:7317', tunnel: null };
 
@@ -134,8 +146,8 @@ test('saved loopback records are subtitled this computer', () => {
   assert.equal(savedSubtitle(LOCALHOST_SAVED), 'this computer');
 });
 
-test('saved plain addresses warn they are not encrypted', () => {
-  assert.equal(savedSubtitle(DIRECT_SAVED), 'not encrypted, use SSH instead');
+test('saved plain addresses are private-network only', () => {
+  assert.equal(savedSubtitle(DIRECT_SAVED), 'private network only, such as Tailscale');
 });
 
 test('saved tunnel records keep the SSH subtitle', () => {
@@ -160,6 +172,42 @@ test('saved [::1] records are this computer', () => {
 
 test('saved http loopback records are this computer', () => {
   assert.equal(savedSubtitle({ server: 'http://127.0.0.1:7317', tunnel: null }), 'this computer');
+});
+
+test('token-rejected constant matches the Rust 401 message in connect.rs', () => {
+  const source = readFileSync(new URL('../crates/a2m-connect/src/connect.rs', import.meta.url), 'utf8');
+  assert.ok(source.includes('The token was rejected'), 'connect.rs still returns the exact refused-token text');
+  assert.equal(TOKEN_REJECTED, 'The token was rejected');
+  assert.ok(isTokenRejected('The token was rejected'));
+  assert.ok(!isTokenRejected('invalid token'));
+  assert.ok(!isTokenRejected(''));
+});
+
+test('private address keeps host and port with and without a scheme', () => {
+  assert.equal(normalizePrivateServer('100.64.0.10:7317'), 'http://100.64.0.10:7317');
+  assert.equal(normalizePrivateServer('http://100.64.0.10:7317'), 'http://100.64.0.10:7317');
+});
+
+test('private address without a port gains 7317, except https keeps its default', () => {
+  assert.equal(normalizePrivateServer('100.64.0.10'), 'http://100.64.0.10:7317');
+  assert.equal(normalizePrivateServer('http://mlk-server'), 'http://mlk-server:7317');
+  assert.equal(normalizePrivateServer('https://mlk-server'), 'https://mlk-server');
+  assert.equal(normalizePrivateServer('https://mlk-server:8443'), 'https://mlk-server:8443');
+});
+
+test('private address handles bracketed IPv6', () => {
+  assert.equal(normalizePrivateServer('http://[::1]:7317'), 'http://[::1]:7317');
+  assert.equal(normalizePrivateServer('[::1]:7317'), 'http://[::1]:7317');
+  assert.equal(normalizePrivateServer('[::1]'), 'http://[::1]:7317');
+});
+
+test('private address rejects non-http(s) input', () => {
+  assert.equal(normalizePrivateServer(''), null);
+  assert.equal(normalizePrivateServer('   '), null);
+  assert.equal(normalizePrivateServer('ftp://mlk-server:21'), null);
+  assert.equal(normalizePrivateServer('not a host'), null);
+  assert.equal(normalizePrivateServer('http://'), null);
+  assert.equal(PRIVATE_ADDRESS_HINT, 'Enter an address like 100.64.0.10:7317');
 });
 
 test('saved card connects from the same record, retry adds the typed token', () => {
