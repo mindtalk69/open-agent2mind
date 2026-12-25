@@ -3,9 +3,13 @@
 // form via onLoaded and never connects.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadSaved, connectArgs, savedToForm } from '../tauri/ui/src/launcher-flow.ts';
+import { loadSaved, connectArgs, savedToForm, localConnectArgs, savedConnectArgs, savedSubtitle } from '../tauri/ui/src/launcher-flow.ts';
 
 const DIRECT_SAVED = { server: 'http://mlk-server:7317', tunnel: null };
+
+const LOCAL_SAVED = { server: 'http://127.0.0.1:7317', tunnel: null };
+
+const LOCALHOST_SAVED = { server: 'http://localhost:7317', tunnel: null };
 
 const SSH_SAVED = {
   server: '',
@@ -105,4 +109,76 @@ test('connectArgs builds the manual-submit request from the live form', () => {
 test('savedToForm leaves the token empty so Rust uses the keychain copy', () => {
   assert.equal(savedToForm(DIRECT_SAVED).token, '');
   assert.equal(savedToForm(SSH_SAVED).token, '');
+});
+
+test('this-computer choice sends the exact loopback request once', () => {
+  assert.deepEqual(localConnectArgs(), {
+    server: 'http://127.0.0.1:7317',
+    token: '',
+    remember: true,
+    tunnel: null,
+  });
+});
+
+test('this-computer retry sends the typed token with the same request', () => {
+  assert.deepEqual(localConnectArgs('typed-token'), {
+    server: 'http://127.0.0.1:7317',
+    token: 'typed-token',
+    remember: true,
+    tunnel: null,
+  });
+});
+
+test('saved loopback records are subtitled this computer', () => {
+  assert.equal(savedSubtitle(LOCAL_SAVED), 'this computer');
+  assert.equal(savedSubtitle(LOCALHOST_SAVED), 'this computer');
+});
+
+test('saved plain addresses warn they are not encrypted', () => {
+  assert.equal(savedSubtitle(DIRECT_SAVED), 'not encrypted, use SSH instead');
+});
+
+test('saved tunnel records keep the SSH subtitle', () => {
+  assert.equal(savedSubtitle(SSH_SAVED), 'via SSH, port 7317');
+});
+
+test('saved https records are a direct connection, not an encryption warning', () => {
+  assert.equal(
+    savedSubtitle({ server: 'https://mlk-server:7317', tunnel: null }),
+    'direct connection',
+  );
+  assert.equal(
+    savedSubtitle({ server: 'https://100.64.100.100:7317/', tunnel: null }),
+    'direct connection',
+  );
+});
+
+test('saved [::1] records are this computer', () => {
+  assert.equal(savedSubtitle({ server: 'http://[::1]:7317', tunnel: null }), 'this computer');
+  assert.equal(savedSubtitle({ server: 'https://[::1]:7317', tunnel: null }), 'this computer');
+});
+
+test('saved http loopback records are this computer', () => {
+  assert.equal(savedSubtitle({ server: 'http://127.0.0.1:7317', tunnel: null }), 'this computer');
+});
+
+test('saved card connects from the same record, retry adds the typed token', () => {
+  assert.deepEqual(savedConnectArgs(LOCAL_SAVED), {
+    server: 'http://127.0.0.1:7317',
+    token: '',
+    remember: true,
+    tunnel: null,
+  });
+  assert.deepEqual(savedConnectArgs(DIRECT_SAVED, 'typed-token'), {
+    server: 'http://mlk-server:7317',
+    token: 'typed-token',
+    remember: true,
+    tunnel: null,
+  });
+  assert.deepEqual(savedConnectArgs(SSH_SAVED, 'typed-token'), {
+    server: '',
+    token: 'typed-token',
+    remember: true,
+    tunnel: { ...SSH_SAVED.tunnel },
+  });
 });
