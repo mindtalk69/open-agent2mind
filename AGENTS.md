@@ -420,11 +420,11 @@ If any required field cannot be filled from real project/fleet evidence, stop an
 | `codex` | gpt-6.1-sol | core implementation | `--approve-for-me --model gpt-6.1-sol` |
 | `agy` | gemini-4-carbon-medium | UI & frontend | `--dangerously-skip-permissions --model gemini-4-carbon-medium` |
 | `dsh` | deepseek-flash | long-tail fixes | `--profile headless` |
-| `pi` | grok-4.7 | tests & CI | `--model azure/grok-4.7` |
+| `pi` | azure-fender-2765-resource/gpt-6.3-astra | tests & CI | `--model azure-fender-2765-resource/gpt-6.3-astra` |
 | `opencode` | opencode-go/glm-5.3-flash | API & integration | `-m opencode-go/glm-5.3-flash` |
 | `codebuddy` | kimi-k3.1-pro | review & second opinion | `--dangerously-skip-permissions --model kimi-k3.1-pro` |
 | `copilot` | fusion | core implementation | `--model fusion` |
-| `omp` | openrouter/tencent/hy4-flash | core implementation | `-p --auto-approve --model openrouter/tencent/hy4-flash` |
+| `omp` | azure-fender-2765-resource/grok-4.7 | core implementation | `-p --auto-approve --model azure-fender-2765-resource/grok-4.7` |
 | `kilocode` | gpt-6-astra | unassigned | `--model gpt-6-astra` |
 | `goose` | gpt-6-luna | core implementation | `—` |
 | `qwen` | qwen3.8-flash | core implementation | `--model qwen3.8-flash` |
