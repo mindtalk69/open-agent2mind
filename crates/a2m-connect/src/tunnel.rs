@@ -10,6 +10,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
 #[derive(Debug, Clone)]
 pub struct TunnelConfig {
     pub host: String,
@@ -138,12 +141,14 @@ pub fn start(cfg: &TunnelConfig) -> Result<Tunnel, TunnelError> {
     // SSH must bind the port itself. ExitOnForwardFailure handles a competing bind.
     drop(listener);
 
-    let child = Command::new("ssh")
+    let mut command = Command::new("ssh");
+    command
         .args(ssh_args(cfg, local_port))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()?;
+        .stderr(Stdio::piped());
+    hide_console_window(&mut command);
+    let child = command.spawn()?;
     // Establish ownership before any further fallible operation, including thread creation.
     let mut tunnel = Tunnel { child, local_port };
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -186,6 +191,22 @@ pub fn start(cfg: &TunnelConfig) -> Result<Tunnel, TunnelError> {
         );
     }
 }
+
+/// The app is a GUI program (`windows_subsystem = "windows"`), so a console
+/// program such as `ssh` would otherwise get a console window of its own.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Start `command` without a console window, so a console program does not
+/// open a black window over the dashboard.
+#[cfg(windows)]
+fn hide_console_window(command: &mut Command) {
+    command.creation_flags(CREATE_NO_WINDOW);
+}
+
+/// Other systems start the child in the parent's session without a console.
+#[cfg(not(windows))]
+fn hide_console_window(_command: &mut Command) {}
 
 fn last_stderr_line(stderr: impl Read, mut on_line: impl FnMut(&str)) -> String {
     let mut last = String::new();
@@ -488,5 +509,50 @@ mod tests {
             Err(TunnelError::SshExited(line)) => assert!(!line.is_empty()),
             other => panic!("expected SSH spawn or exit error, got {other:?}"),
         }
+    }
+
+    // Windows creates no console for this GUI program, so a console program
+    // started through the same helper as `ssh` must not get a console window.
+    // A child PowerShell checks its own console handle and window visibility.
+    #[cfg(windows)]
+    #[test]
+    fn console_program_starts_without_a_console_window() {
+        let mut command = Command::new("powershell.exe");
+        command
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                r#"$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class ConsoleWindow {
+    [DllImport("kernel32.dll")]
+    public static extern IntPtr GetConsoleWindow();
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindowVisible(IntPtr hWnd);
+}
+'@
+$handle = [ConsoleWindow]::GetConsoleWindow()
+if ($handle -ne [IntPtr]::Zero -and [ConsoleWindow]::IsWindowVisible($handle)) {
+    throw "Console window is visible: $handle"
+}
+"#,
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        hide_console_window(&mut command);
+        let child = command.spawn().expect("spawn powershell");
+        let output = child.wait_with_output().expect("read powershell output");
+        assert!(
+            output.status.success(),
+            "powershell exited: {}; stderr: {}; stdout: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr),
+            String::from_utf8_lossy(&output.stdout)
+        );
     }
 }

@@ -35,6 +35,9 @@ if (!playwright) {
   process.exit(2);
 }
 const DIST = new URL('../tauri/dist/', import.meta.url);
+const tauriConfig = JSON.parse(await readFile(new URL('../tauri/tauri.conf.json', import.meta.url), 'utf8'));
+const CSP = tauriConfig.app.security.csp;
+assert.ok(typeof CSP === 'string' && CSP.length > 0, 'Tauri CSP must be configured');
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -47,6 +50,7 @@ const TYPES = {
 
 async function serveDist() {
   const server = createServer(async (req, res) => {
+    res.setHeader('Content-Security-Policy', CSP);
     try {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
       let pathname = decodeURIComponent(url.pathname);
@@ -177,6 +181,7 @@ async function scenario1(browser, base) {
     await page.addInitScript({ content: mockIpc(null, { mode: 'pending' }) });
     await page.goto(`${base}/index.html`);
     await waitForHeading(page, 'Where do your projects live?');
+    assert.ok(await page.locator('.launcher-mark').evaluate((image) => image.naturalWidth > 0), 'landing logo loads under the app CSP');
     const state = await page.evaluate(() => ({
       group: !!document.querySelector('[role="radiogroup"]'),
       radios: [...document.querySelectorAll('input[name="place"]')].map((el) => ({
@@ -1390,7 +1395,11 @@ async function scenario22(browser, base) {
       token: !!document.getElementById('token'),
       buttons: [...document.querySelectorAll('.launcher-panel button')].map((b) => (b.textContent ?? '').trim()),
     }));
-    assert.match(state.panel, /Start it here, or connect to a server where it already runs/, 'the line names the two ways out');
+    assert.match(state.panel, /If it runs on a server, choose another place/, 'the line names the way out the page offers');
+    assert.ok(
+      !state.panel.includes('Start it here'),
+      'the line offers no start that the page cannot do',
+    );
     assert.match(state.panel, /connection refused/, 'the raw error text stays visible');
     assert.equal(state.token, false, 'no token field is offered when the token was not rejected');
     assert.ok(state.buttons.includes('Try again'), 'Try again is offered');
@@ -1687,6 +1696,14 @@ assert.ok(![7317, 7417].includes(address.port), 'must not use the app ports');
 const launchOpts = { headless: true, args: ['--no-sandbox'] };
 if (process.env.CHROMIUM_PATH) launchOpts.executablePath = process.env.CHROMIUM_PATH;
 const browser = await chromium.launch(launchOpts);
+const cspMessages = [];
+browser.on('context', (context) => {
+  context.on('page', (page) => {
+    page.on('console', (message) => {
+      if (message.text().includes('Content Security Policy')) cspMessages.push(message.text());
+    });
+  });
+});
 let failed = 0;
 try {
   const scenarios = [
@@ -1737,6 +1754,10 @@ try {
       failed += 1;
       console.log(`FAIL ${name}: ${err.message}`);
     }
+  }
+  for (const message of cspMessages) {
+    failed += 1;
+    console.log(`FAIL Content Security Policy: ${message}`);
   }
 } finally {
   await browser.close();

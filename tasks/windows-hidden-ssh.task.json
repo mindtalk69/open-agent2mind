@@ -1,0 +1,50 @@
+{
+  "id": "windows-hidden-ssh",
+  "project": "open-agent2mind",
+  "projectRoot": "/home/orca/projects/open-agent2mind",
+  "taskType": "core",
+  "capabilities": [
+    "core"
+  ],
+  "tools": [
+    "shell"
+  ],
+  "impact": "moderate",
+  "impactLevel": "moderate",
+  "routine": false,
+  "objective": "Hide the SSH console window on Windows and correct the text for \"This computer\".",
+  "deliverable": "The two corrections with tests.",
+  "files": [
+    "crates/a2m-connect/src/tunnel.rs",
+    "tauri/ui/src/App.tsx",
+    "tools/launcher-browser-check.mjs"
+  ],
+  "acceptance": [
+    "Follow every acceptance criterion in tasks/windows-hidden-ssh.md."
+  ],
+  "verify": "cargo fmt --all --check && cargo clippy -p a2m-connect --all-targets -- -D warnings && cargo test -p a2m-connect && (cd tauri/ui && npm ci && npm run build && npx tsc --noEmit) && node tools/check-tokens.mjs && node --test tools/*.test.mjs",
+  "brief": "/home/orca/projects/open-agent2mind/tasks/windows-hidden-ssh.md",
+  "base": "tasks/windows-hidden-ssh-base",
+  "timeout": "45m",
+  "dependsOn": [],
+  "permissions": [],
+  "constraints": [
+    "No new dependencies.",
+    "Do not touch tauri/src or the workflow.",
+    "Never touch port 7317."
+  ],
+  "recovery": {
+    "authorizedBy": "orchestrator",
+    "excludeAgents": [
+      "grok",
+      "kimi",
+      "dsh",
+      "codebuddy"
+    ]
+  },
+  "authorization": {
+    "by": "orchestrator",
+    "dispatch": true,
+    "note": "Operator reported both on 2026-12-26; operator submits."
+  }
+}
