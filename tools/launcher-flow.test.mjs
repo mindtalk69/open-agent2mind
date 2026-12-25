@@ -210,6 +210,43 @@ test('private address rejects non-http(s) input', () => {
   assert.equal(PRIVATE_ADDRESS_HINT, 'Enter an address like 100.64.0.10:7317');
 });
 
+for (const [input, expected] of [
+  ['100.64.0.10:80', 'http://100.64.0.10'],
+  ['http://100.64.0.10:80', 'http://100.64.0.10'],
+  ['[fd7a::1]:80', 'http://[fd7a::1]'],
+]) {
+  test(`private address preserves explicit port 80: ${input}`, () => {
+    assert.equal(normalizePrivateServer(input), expected);
+  });
+}
+
+for (const input of [
+  'https:/100.64.0.10',
+  'http:/x',
+  'https:100.64.0.10',
+  'http:x',
+  'ftp:/x',
+  'ftp://x',
+  'user@host',
+  'http://user:password@host',
+  'https://user@host',
+]) {
+  test(`private address rejects malformed schemes and credentials: ${input}`, () => {
+    assert.equal(normalizePrivateServer(input), null);
+  });
+}
+
+for (const [input, expected] of [
+  ['mlk-server:7317', 'http://mlk-server:7317'],
+  ['mlk-server', 'http://mlk-server:7317'],
+  ['100.64.0.10', 'http://100.64.0.10:7317'],
+  ['[fd7a::1]:7317', 'http://[fd7a::1]:7317'],
+]) {
+  test(`private address still accepts a bare host: ${input}`, () => {
+    assert.equal(normalizePrivateServer(input), expected);
+  });
+}
+
 test('saved card connects from the same record, retry adds the typed token', () => {
   assert.deepEqual(savedConnectArgs(LOCAL_SAVED), {
     server: 'http://127.0.0.1:7317',

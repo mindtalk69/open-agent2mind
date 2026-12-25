@@ -51,6 +51,7 @@ export default function App() {
   const [remotePort, setRemotePort] = React.useState("7317");
   const [sshPort, setSshPort] = React.useState("22");
   const [token, setToken] = React.useState("");
+  const tokenPlace = React.useRef<Place>("local");
   const [remember, setRemember] = React.useState(true);
 
   // Private-network form state. The encryption checkbox starts unticked and
@@ -208,6 +209,9 @@ export default function App() {
     (event: React.FormEvent) => {
       event.preventDefault();
       userInteracted.current = true;
+      // Back preserves the token; opening a different place must not reuse it.
+      if (tokenPlace.current !== place) setToken("");
+      tokenPlace.current = place;
       if (place === "ssh") {
         setStep("ssh");
         return;

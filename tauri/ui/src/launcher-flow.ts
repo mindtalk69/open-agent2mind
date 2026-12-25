@@ -45,6 +45,12 @@ export function normalizePrivateServer(input: string): string | null {
   const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)
     ? trimmed
     : `http://${trimmed}`;
+  const authority = withScheme.slice(withScheme.indexOf("://") + 3).split(/[/?#]/, 1)[0];
+  // Require a host (bracketed for IPv6) and an optional numeric port.
+  // This rejects credentials and malformed schemes before URL can repair them.
+  if (!/^(?:\[[^\]]+\]|[^:[\]@]+)(?::\d+)?$/.test(authority)) return null;
+  // URL removes an explicit default port, so check the typed authority.
+  const hasPort = /:\d+$/.test(authority);
   let url: URL;
   try {
     url = new URL(withScheme);
@@ -53,7 +59,7 @@ export function normalizePrivateServer(input: string): string | null {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
   if (!url.hostname) return null;
-  if (!url.port && url.protocol === "http:") {
+  if (!hasPort && url.protocol === "http:") {
     url.port = "7317";
   }
   return url.origin;

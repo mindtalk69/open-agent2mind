@@ -1584,6 +1584,101 @@ async function scenarioPrivateLayout(browser, base) {
   }
 }
 
+// 26. An explicit HTTP default port must never become the app's default.
+async function scenario26(browser, base, input, expected) {
+  const page = await browser.newPage();
+  try {
+    await page.addInitScript({ content: mockIpc(null, { mode: 'pending' }) });
+    await page.goto(`${base}/index.html`);
+    await waitForHeading(page, 'Where do your projects live?');
+    await page.check('input[name="place"][value="private"]');
+    await clickContinue(page);
+    await waitForHeading(page, 'Connect over your private network');
+    await page.fill('#private-address', input);
+    await page.fill('#token', 'typed-token');
+    await page.click('#private-ok');
+    await waitForSubmitEnabled(page);
+    await clickContinue(page);
+    await waitForConnectCount(page, 1);
+    assert.deepEqual(await connectCalls(page), [{
+      server: expected,
+      token: 'typed-token',
+      remember: true,
+      tunnel: null,
+    }], 'Connect sends exactly the typed server on port 80');
+  } finally {
+    await page.close();
+  }
+}
+
+// 27. A malformed scheme must show the address hint without sending a token.
+async function scenario27(browser, base) {
+  const page = await browser.newPage();
+  try {
+    await page.addInitScript({ content: mockIpc(null, { mode: 'pending' }) });
+    await page.goto(`${base}/index.html`);
+    await waitForHeading(page, 'Where do your projects live?');
+    await page.check('input[name="place"][value="private"]');
+    await clickContinue(page);
+    await waitForHeading(page, 'Connect over your private network');
+    await page.fill('#private-address', 'https:/100.64.0.10');
+    await page.fill('#token', 'typed-token');
+    await page.click('#private-ok');
+    await waitForSubmitEnabled(page);
+    await clickContinue(page);
+    await page.waitForFunction(() =>
+      (document.querySelector('.launcher-panel')?.textContent ?? '').includes('Enter an address like 100.64.0.10:7317')
+      || (window.__CALLS__ || []).some((call) => call.cmd === 'connect'),
+    );
+    assert.equal((await connectCalls(page)).length, 0, 'a malformed scheme makes zero connect calls');
+    assert.equal(await page.locator('.launcher-error').textContent(), 'Enter an address like 100.64.0.10:7317');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'private-address');
+  } finally {
+    await page.close();
+  }
+}
+
+// 28. Back keeps a token only when Continue opens the same place. Changing
+// the selected radio and changing it back must also keep the original token.
+async function scenario28(browser, base, from, to) {
+  const headings = { ssh: 'Connect to your server', private: 'Connect over your private network' };
+  const page = await browser.newPage();
+  try {
+    await page.addInitScript({ content: mockIpc(null, { mode: 'pending' }) });
+    await page.goto(`${base}/index.html`);
+    await waitForHeading(page, 'Where do your projects live?');
+    await page.check(`input[name="place"][value="${from}"]`);
+    await clickContinue(page);
+    await waitForHeading(page, headings[from]);
+    await page.fill('#token', 'typed-token');
+    await clickBack(page);
+    await waitForHeading(page, 'Where do your projects live?');
+    await page.check(`input[name="place"][value="${to}"]`);
+    await page.check(`input[name="place"][value="${from}"]`);
+    await clickContinue(page);
+    await waitForHeading(page, headings[from]);
+    assert.equal(await page.inputValue('#token'), 'typed-token', 'Continue to the same place keeps the token');
+    await clickBack(page);
+    await waitForHeading(page, 'Where do your projects live?');
+    await page.check(`input[name="place"][value="${to}"]`);
+    await clickContinue(page);
+    await waitForHeading(page, headings[to]);
+    assert.equal(await page.inputValue('#token'), '', 'Continue to a different place clears the token');
+    assert.equal((await connectCalls(page)).length, 0, 'changing places never connects');
+    await page.fill('#token', 'other-place-token');
+    await clickBack(page);
+    await waitForHeading(page, 'Where do your projects live?');
+    await page.check('input[name="place"][value="local"]');
+    await clickContinue(page);
+    await waitForConnectCount(page, 1);
+    assert.deepEqual(await connectCalls(page), [{
+      server: 'http://127.0.0.1:7317', token: '', remember: true, tunnel: null,
+    }], 'This computer Continue always sends an empty token');
+  } finally {
+    await page.close();
+  }
+}
+
 const { chromium } = playwright;
 const server = await serveDist();
 const address = server.address();
@@ -1620,6 +1715,19 @@ try {
     ['scenario 23 (SSH empty fields name their field, focus it and make no call)', scenario23],
     ['scenario 24 (saved retry without a rejected token sends an empty token)', scenario24],
     ['scenario 25 (private form never scrolls sideways, Connect stays reachable)', scenarioPrivateLayout],
+    ...[
+      ['100.64.0.10:80', 'http://100.64.0.10'],
+      ['http://100.64.0.10:80', 'http://100.64.0.10'],
+      ['[fd7a::1]:80', 'http://[fd7a::1]'],
+    ].map(([input, expected]) => [
+      `scenario 26 (explicit port 80: ${input})`,
+      (browser, base) => scenario26(browser, base, input, expected),
+    ]),
+    ['scenario 27 (malformed scheme shows the hint with zero connect calls)', scenario27],
+    ['scenario 28 (SSH to private clears the token; same place keeps it)',
+      (browser, base) => scenario28(browser, base, 'ssh', 'private')],
+    ['scenario 28 (private to SSH clears the token; same place keeps it)',
+      (browser, base) => scenario28(browser, base, 'private', 'ssh')],
   ];
   for (const [name, run] of scenarios) {
     try {
