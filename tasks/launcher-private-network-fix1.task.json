@@ -1,0 +1,50 @@
+{
+  "id": "launcher-private-network-fix1",
+  "project": "open-agent2mind",
+  "projectRoot": "/home/orca/projects/open-agent2mind",
+  "taskType": "ui",
+  "capabilities": [
+    "ui"
+  ],
+  "tools": [
+    "shell"
+  ],
+  "impact": "moderate",
+  "impactLevel": "moderate",
+  "routine": false,
+  "objective": "Correct address handling and token carry-over on the private network choice.",
+  "deliverable": "The three corrections with unit and browser checks.",
+  "files": [
+    "tauri/ui/src/App.tsx",
+    "tauri/ui/src/launcher-flow.ts",
+    "tools/launcher-flow.test.mjs",
+    "tools/launcher-browser-check.mjs"
+  ],
+  "acceptance": [
+    "Follow every acceptance criterion in tasks/launcher-private-network-fix1.md."
+  ],
+  "verify": "(cd tauri/ui && npm ci && npm run build && npx tsc --noEmit) && node tools/check-tokens.mjs && node --test tools/*.test.mjs",
+  "brief": "/home/orca/projects/open-agent2mind/tasks/launcher-private-network-fix1.md",
+  "base": "tasks/launcher-private-network-fix1-base",
+  "timeout": "45m",
+  "dependsOn": [],
+  "permissions": [],
+  "constraints": [
+    "No new dependencies.",
+    "Nothing connects until the user acts.",
+    "Do not touch tauri/src or crates."
+  ],
+  "recovery": {
+    "authorizedBy": "orchestrator",
+    "excludeAgents": [
+      "grok",
+      "kimi",
+      "aider"
+    ]
+  },
+  "authorization": {
+    "by": "orchestrator",
+    "dispatch": true,
+    "note": "Correction of the kilocode review of an operator-approved task (2026-12-25); operator submits."
+  }
+}

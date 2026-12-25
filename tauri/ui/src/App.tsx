@@ -10,8 +10,11 @@ import { FleetCanvas } from "./fleet/FleetCanvas";
 import type { FleetMode } from "./fleet/fleetField.js";
 import {
   connectArgs,
+  isTokenRejected,
   loadSaved,
   localConnectArgs,
+  normalizePrivateServer,
+  PRIVATE_ADDRESS_HINT,
   savedConnectArgs,
   savedSubtitle,
   savedToForm,
@@ -27,8 +30,8 @@ function savedTitle(saved: SavedServer): string {
   return saved.server;
 }
 
-type Place = "local" | "ssh";
-type Attempt = "local" | "ssh" | "saved";
+type Place = "local" | "ssh" | "private";
+type Attempt = "local" | "ssh" | "saved" | "private";
 
 export default function App() {
   const [saved, setSaved] = React.useState<SavedServer | null | undefined>(undefined);
@@ -38,7 +41,7 @@ export default function App() {
 
   // Choice step state. "This computer" is preselected.
   const [place, setPlace] = React.useState<Place>("local");
-  const [step, setStep] = React.useState<"choose" | "ssh">("choose");
+  const [step, setStep] = React.useState<"choose" | "ssh" | "private">("choose");
   // Showing the choice flow below the saved card ("Use another connection").
   const [useAnother, setUseAnother] = React.useState(false);
 
@@ -48,14 +51,32 @@ export default function App() {
   const [remotePort, setRemotePort] = React.useState("7317");
   const [sshPort, setSshPort] = React.useState("22");
   const [token, setToken] = React.useState("");
+  const tokenPlace = React.useRef<Place>("local");
   const [remember, setRemember] = React.useState(true);
+
+  // Private-network form state. The encryption checkbox starts unticked and
+  // unticks itself whenever the address changes, so Connect stays gated on
+  // an explicit confirmation for the address shown.
+  const [privateAddress, setPrivateAddress] = React.useState("");
+  const [privateConfirmed, setPrivateConfirmed] = React.useState(false);
+  const [privateAddressError, setPrivateAddressError] = React.useState("");
+
+  // SSH field errors: empty Server/Username block the request, name the
+  // field beside it, and focus it.
+  const [sshHostError, setSshHostError] = React.useState("");
+  const [sshUserError, setSshUserError] = React.useState("");
 
   const userInteracted = React.useRef(false);
   const busyRef = React.useRef(false);
   const tokenRef = React.useRef<HTMLInputElement>(null);
+  const hostRef = React.useRef<HTMLInputElement>(null);
+  const userRef = React.useRef<HTMLInputElement>(null);
+  const privateAddressRef = React.useRef<HTMLInputElement>(null);
+  const retryRef = React.useRef<HTMLButtonElement>(null);
   const savedTokenRef = React.useRef<HTMLInputElement>(null);
   const savedConnectRef = React.useRef<HTMLButtonElement>(null);
   const focusTokenAfterError = React.useRef(false);
+  const focusRetryAfterError = React.useRef(false);
 
   // macOS overlay titlebar leaves no drag space without this, as before.
   React.useEffect(() => {
@@ -82,24 +103,36 @@ export default function App() {
     } catch (err) {
       // Show the Rust message verbatim; never guess which hop failed.
       // setBusy(false) does not re-enable the fieldset synchronously, so
-      // the token field is focused from the effect below once the non-busy
-      // render commits instead of here.
-      setError(typeof err === "string" ? err : String(err));
+      // the focus target is focused from the effect below once the non-busy
+      // render commits instead of here. The token field only helps when the
+      // token was rejected; any other error focuses Try again instead.
+      const message = typeof err === "string" ? err : String(err);
+      const rejected = isTokenRejected(message);
+      setError(message);
       busyRef.current = false;
       setBusy(false);
-      focusTokenAfterError.current = true;
+      focusTokenAfterError.current = rejected;
+      focusRetryAfterError.current = !rejected;
     }
   }, []);
 
   // Runs after the non-busy render commits, when the fieldset is enabled
-  // again, so focus()/select() land on an enabled token input. The saved
-  // retry has its own field; every other failure lands on the flow field.
+  // again, so focus()/select() land on enabled controls. The saved retry
+  // has its own token field; every other token failure lands on the flow
+  // field. Non-token failures land on Try again.
   React.useEffect(() => {
-    if (focusTokenAfterError.current && !busy && error) {
+    if (busy || !error) return;
+    if (focusTokenAfterError.current) {
       focusTokenAfterError.current = false;
+      focusRetryAfterError.current = false;
       const target = attempt === "saved" ? savedTokenRef.current : tokenRef.current;
       target?.focus();
       target?.select();
+      return;
+    }
+    if (focusRetryAfterError.current) {
+      focusRetryAfterError.current = false;
+      retryRef.current?.focus();
     }
   }, [busy, error, attempt]);
 
@@ -156,6 +189,11 @@ export default function App() {
     userInteracted.current = true;
   }, []);
 
+  const clearErrorFocusFlags = React.useCallback(() => {
+    focusTokenAfterError.current = false;
+    focusRetryAfterError.current = false;
+  }, []);
+
   const resetFlow = React.useCallback(() => {
     setStep("choose");
     setAttempt(null);
@@ -163,15 +201,23 @@ export default function App() {
     setToken("");
   }, []);
 
-  // Choice Continue: SSH only opens the form; This computer connects at
-  // once with the fixed loopback request. Either way this is the user's
-  // click, so it marks interaction against a late saved_server lookup.
+  // Choice Continue: SSH and the private network only open their form; This
+  // computer connects at once with the fixed loopback request. Either way
+  // this is the user's click, so it marks interaction against a late
+  // saved_server lookup.
   const handleChoose = React.useCallback(
     (event: React.FormEvent) => {
       event.preventDefault();
       userInteracted.current = true;
+      // Back preserves the token; opening a different place must not reuse it.
+      if (tokenPlace.current !== place) setToken("");
+      tokenPlace.current = place;
       if (place === "ssh") {
         setStep("ssh");
+        return;
+      }
+      if (place === "private") {
+        setStep("private");
         return;
       }
       setAttempt("local");
@@ -180,19 +226,54 @@ export default function App() {
     [doConnect, place],
   );
 
+  // Whether the current error is a refused token. Only then does a token
+  // field (and a token-bearing retry) make sense; any other error retries
+  // with an empty token.
+  const tokenRejected = isTokenRejected(error);
+
   const handleLocalRetry = React.useCallback(
     (event: React.FormEvent) => {
       event.preventDefault();
       userInteracted.current = true;
-      void doConnect(localConnectArgs(token));
+      void doConnect(localConnectArgs(tokenRejected ? token : ""));
     },
-    [doConnect, token],
+    [doConnect, token, tokenRejected],
+  );
+
+  const handlePrivateSubmit = React.useCallback(
+    (event: React.FormEvent) => {
+      event.preventDefault();
+      userInteracted.current = true;
+      const normalized = normalizePrivateServer(privateAddress);
+      if (!normalized) {
+        setPrivateAddressError(PRIVATE_ADDRESS_HINT);
+        privateAddressRef.current?.focus();
+        return;
+      }
+      setPrivateAddressError("");
+      setAttempt("private");
+      void doConnect({
+        server: normalized,
+        token,
+        remember,
+        tunnel: null,
+      });
+    },
+    [doConnect, privateAddress, token, remember],
   );
 
   const handleSshSubmit = React.useCallback(
     (event: React.FormEvent) => {
       event.preventDefault();
       userInteracted.current = true;
+      const hostError = host.trim() ? "" : "Enter the server name";
+      const userError = user.trim() ? "" : "Enter your username";
+      setSshHostError(hostError);
+      setSshUserError(userError);
+      if (hostError || userError) {
+        (hostError ? hostRef : userRef).current?.focus();
+        return;
+      }
       setAttempt("ssh");
       void doConnect(
         connectArgs({
@@ -223,9 +304,9 @@ export default function App() {
       event.preventDefault();
       if (!saved) return;
       userInteracted.current = true;
-      void doConnect(savedConnectArgs(saved, token));
+      void doConnect(savedConnectArgs(saved, tokenRejected ? token : ""));
     },
-    [doConnect, saved, token],
+    [doConnect, saved, token, tokenRejected],
   );
 
   const handleForget = React.useCallback(async () => {
@@ -244,6 +325,11 @@ export default function App() {
     setKeyPath("");
     setRemotePort("7317");
     setSshPort("22");
+    setPrivateAddress("");
+    setPrivateConfirmed(false);
+    setPrivateAddressError("");
+    setSshHostError("");
+    setSshUserError("");
     setPlace("local");
     resetFlow();
   }, [resetFlow]);
@@ -254,15 +340,18 @@ export default function App() {
   const showFlow = !saved || useAnother;
   const showLocalRetry = showFlow && attempt === "local" && !!error;
   const showSsh = showFlow && step === "ssh" && !showLocalRetry;
-  const showChoose = showFlow && !showSsh && !showLocalRetry;
+  const showPrivate = showFlow && step === "private" && !showLocalRetry;
+  const showChoose = showFlow && !showSsh && !showPrivate && !showLocalRetry;
 
   // Each failure with its own retry step already renders its alert there
-  // (local retry, SSH form, saved retry). Any other error — a failed
-  // Forget, a failed saved_server lookup — has no retry step, so the
+  // (local retry, private form, SSH form, saved retry). Any other error — a
+  // failed Forget, a failed saved_server lookup — has no retry step, so the
   // fallback below shows it exactly once instead of swallowing it.
   const savedRetryShown = !!showSavedCard && attempt === "saved" && !!error && !busy;
   const sshErrorShown = showSsh && !!error;
-  const showFallbackError = !!error && !busy && !showLocalRetry && !savedRetryShown && !sshErrorShown;
+  const privateErrorShown = showPrivate && !!error;
+  const showFallbackError =
+    !!error && !busy && !showLocalRetry && !savedRetryShown && !sshErrorShown && !privateErrorShown;
 
   const copy = (() => {
     if (busy) {
@@ -271,15 +360,29 @@ export default function App() {
         lede:
           attempt === "local"
             ? "Reaching this computer and checking its access token."
-            : attempt === "ssh"
-              ? "Opening the SSH tunnel and checking your token."
-              : "Reaching your saved connection and checking its token.",
+            : attempt === "private"
+              ? "Reaching your server over your private network."
+              : attempt === "ssh"
+                ? "Opening the SSH tunnel and checking your token."
+                : "Reaching your saved connection and checking its token.",
       };
     }
     if (showLocalRetry) {
+      if (tokenRejected) {
+        return {
+          title: "This computer needs an access token",
+          lede: "Enter the access token for this computer.",
+        };
+      }
       return {
-        title: "Couldn't connect to this computer",
-        lede: "Fix the details below, or go back to choose another place.",
+        title: "agent2mind isn't running on this computer",
+        lede: "Start it here, or connect to a server where it already runs.",
+      };
+    }
+    if (showPrivate) {
+      return {
+        title: "Connect over your private network",
+        lede: "Your private network must be connected on both machines. On ordinary Wi-Fi or the internet, use SSH instead.",
       };
     }
     if (showSsh) {
@@ -363,21 +466,23 @@ export default function App() {
                 <AlertTitle>Couldn&apos;t connect</AlertTitle>
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
-              <div className="launcher-field">
-                <Label htmlFor="saved-token">Access token</Label>
-                <Input
-                  id="saved-token"
-                  ref={savedTokenRef}
-                  type="password"
-                  autoComplete="current-password"
-                  value={token}
-                  onChange={(event) => {
-                    markInteracted();
-                    setToken(event.target.value);
-                  }}
-                />
-              </div>
-              <Button variant="primary" size="block" type="submit">
+              {tokenRejected && (
+                <div className="launcher-field">
+                  <Label htmlFor="saved-token">Access token</Label>
+                  <Input
+                    id="saved-token"
+                    ref={savedTokenRef}
+                    type="password"
+                    autoComplete="current-password"
+                    value={token}
+                    onChange={(event) => {
+                      markInteracted();
+                      setToken(event.target.value);
+                    }}
+                  />
+                </div>
+              )}
+              <Button ref={retryRef} variant="primary" size="block" type="submit">
                 Try again
               </Button>
             </fieldset>
@@ -398,7 +503,7 @@ export default function App() {
               setAttempt(null);
               setError("");
               setToken("");
-              focusTokenAfterError.current = false;
+              clearErrorFocusFlags();
             }}
           >
             Use another connection
@@ -412,11 +517,13 @@ export default function App() {
               Connecting to{" "}
               {attempt === "local"
                 ? "this computer"
-                : attempt === "ssh"
-                  ? host.trim() || "your server"
-                  : saved
-                    ? savedTitle(saved)
-                    : "your server"}
+                : attempt === "private"
+                  ? privateAddress.trim() || "your server"
+                  : attempt === "ssh"
+                    ? host.trim() || "your server"
+                    : saved
+                      ? savedTitle(saved)
+                      : "your server"}
               …
             </span>
           </div>
@@ -462,6 +569,22 @@ export default function App() {
                     <small>Projects on another machine, using your SSH login.</small>
                   </span>
                 </label>
+                <label className="launcher-choice">
+                  <input
+                    type="radio"
+                    name="place"
+                    value="private"
+                    checked={place === "private"}
+                    onChange={() => {
+                      markInteracted();
+                      setPlace("private");
+                    }}
+                  />
+                  <span>
+                    <b>Server on my private network</b>
+                    <small>Tailscale, WireGuard or a company VPN.</small>
+                  </span>
+                </label>
               </div>
               <Button variant="primary" size="block" type="submit">
                 {busy ? "Connecting…" : "Continue"}
@@ -479,7 +602,7 @@ export default function App() {
                     setAttempt(null);
                     setError("");
                     setToken("");
-                    focusTokenAfterError.current = false;
+                    clearErrorFocusFlags();
                   }}
                 >
                   Back
@@ -496,6 +619,66 @@ export default function App() {
                 <AlertTitle>Couldn&apos;t connect</AlertTitle>
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
+              {tokenRejected && (
+                <div className="launcher-field">
+                  <Label htmlFor="token">Access token</Label>
+                  <Input
+                    id="token"
+                    ref={tokenRef}
+                    type="password"
+                    autoComplete="current-password"
+                    value={token}
+                    onChange={(event) => setToken(event.target.value)}
+                  />
+                </div>
+              )}
+              <Button ref={retryRef} variant="primary" size="block" type="submit">
+                {busy ? "Connecting…" : "Try again"}
+              </Button>
+              <Button
+                variant="ghost"
+                size="block"
+                type="button"
+                onClick={() => {
+                  markInteracted();
+                  resetFlow();
+                  clearErrorFocusFlags();
+                }}
+              >
+                {tokenRejected ? "Back" : "Choose another place"}
+              </Button>
+            </fieldset>
+          </form>
+        )}
+
+        {showPrivate && (
+          <form className="launcher-form" onSubmit={handlePrivateSubmit} onInput={markInteracted} noValidate>
+            <fieldset disabled={busy} className="launcher-fieldset">
+              <div className="launcher-field">
+                <Label htmlFor="private-address">Server address</Label>
+                <Input
+                  id="private-address"
+                  ref={privateAddressRef}
+                  data-mono
+                  placeholder="100.64.0.10:7317"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={privateAddress}
+                  onChange={(event) => {
+                    // A new address needs a fresh confirmation: whatever was
+                    // true for the old address says nothing about this one.
+                    markInteracted();
+                    setPrivateAddress(event.target.value);
+                    setPrivateConfirmed(false);
+                    if (privateAddressError) setPrivateAddressError("");
+                  }}
+                />
+                {privateAddressError && (
+                  <span className="launcher-error" role="alert">
+                    {privateAddressError}
+                  </span>
+                )}
+              </div>
               <div className="launcher-field">
                 <Label htmlFor="token">Access token</Label>
                 <Input
@@ -507,16 +690,64 @@ export default function App() {
                   onChange={(event) => setToken(event.target.value)}
                 />
               </div>
-              <Button variant="primary" size="block" type="submit">
-                {busy ? "Connecting…" : "Try again"}
+
+              <label className="launcher-check" htmlFor="private-ok">
+                <Checkbox
+                  id="private-ok"
+                  checked={privateConfirmed}
+                  onCheckedChange={(checked) => {
+                    markInteracted();
+                    setPrivateConfirmed(checked === true);
+                  }}
+                />
+                This address is on Tailscale or another encrypted private network
+              </label>
+
+              <label className="launcher-check" htmlFor="remember-private">
+                <Checkbox
+                  id="remember-private"
+                  checked={remember}
+                  onCheckedChange={(checked) => {
+                    markInteracted();
+                    setRemember(checked === true);
+                  }}
+                />
+                Remember on this computer
+              </label>
+
+              {error && (
+                <Alert>
+                  <AlertTitle>Couldn&apos;t connect</AlertTitle>
+                  <AlertDescription>
+                    <div>{error}</div>
+                    {!tokenRejected && (
+                      <div>Check that Tailscale or your VPN is connected on this computer.</div>
+                    )}
+                  </AlertDescription>
+                </Alert>
+              )}
+
+              <Button
+                ref={retryRef}
+                variant="primary"
+                size="block"
+                type="submit"
+                disabled={busy || !privateConfirmed || !privateAddress.trim()}
+              >
+                {busy ? "Connecting…" : error ? "Try again" : "Connect"}
               </Button>
               <Button
                 variant="ghost"
                 size="block"
                 type="button"
                 onClick={() => {
+                  // Back keeps what was typed: the address, the token and
+                  // the confirmation survive the round trip to the choice.
                   markInteracted();
-                  resetFlow();
+                  setStep("choose");
+                  setError("");
+                  setPrivateAddressError("");
+                  clearErrorFocusFlags();
                 }}
               >
                 Back
@@ -532,24 +763,42 @@ export default function App() {
                 <Label htmlFor="host">Server</Label>
                 <Input
                   id="host"
+                  ref={hostRef}
                   data-mono
-                  placeholder="mlk-server"
+                  placeholder="for example mlk-server"
                   autoComplete="off"
                   spellCheck={false}
                   value={host}
-                  onChange={(event) => setHost(event.target.value)}
+                  onChange={(event) => {
+                    setHost(event.target.value);
+                    if (sshHostError) setSshHostError("");
+                  }}
                 />
+                {sshHostError && (
+                  <span className="launcher-error" role="alert">
+                    {sshHostError}
+                  </span>
+                )}
               </div>
               <div className="launcher-field">
                 <Label htmlFor="user">Username</Label>
                 <Input
                   id="user"
+                  ref={userRef}
                   data-mono
                   autoComplete="username"
                   spellCheck={false}
                   value={user}
-                  onChange={(event) => setUser(event.target.value)}
+                  onChange={(event) => {
+                    setUser(event.target.value);
+                    if (sshUserError) setSshUserError("");
+                  }}
                 />
+                {sshUserError && (
+                  <span className="launcher-error" role="alert">
+                    {sshUserError}
+                  </span>
+                )}
               </div>
               <div className="launcher-field">
                 <Label htmlFor="token">Access token</Label>
@@ -627,7 +876,7 @@ export default function App() {
                 </Alert>
               )}
 
-              <Button variant="primary" size="block" type="submit">
+              <Button ref={retryRef} variant="primary" size="block" type="submit">
                 {busy ? "Connecting…" : error ? "Try again" : "Connect"}
               </Button>
               <Button
@@ -638,6 +887,7 @@ export default function App() {
                   markInteracted();
                   setStep("choose");
                   setError("");
+                  clearErrorFocusFlags();
                 }}
               >
                 Back

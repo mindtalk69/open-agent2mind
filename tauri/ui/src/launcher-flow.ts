@@ -21,6 +21,50 @@ export interface LauncherForm {
 // another machine over unencrypted HTTP.
 export const LOCAL_SERVER = "http://127.0.0.1:7317";
 
+// The exact Rust message for a refused token (a 401 in
+// `crates/a2m-connect/src/connect.rs`). The launcher shows the token field
+// only for this error; every other error keeps the raw text visible but
+// offers a token-free retry instead.
+export const TOKEN_REJECTED = "The token was rejected";
+
+export function isTokenRejected(error: string): boolean {
+  return error === TOKEN_REJECTED;
+}
+
+// Hint shown beside the private-network address field when it does not
+// parse as an http(s) address. No `connect` call is made in that case.
+export const PRIVATE_ADDRESS_HINT = "Enter an address like 100.64.0.10:7317";
+
+// Normalize what the user typed into the private-network address field to
+// the `server` the `connect` command expects. A missing scheme means
+// `http://`; a missing port means 7317, except for `https://`, which keeps
+// its default. Returns null when the input is not a valid http(s) address.
+export function normalizePrivateServer(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed || /\s/.test(trimmed)) return null;
+  const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)
+    ? trimmed
+    : `http://${trimmed}`;
+  const authority = withScheme.slice(withScheme.indexOf("://") + 3).split(/[/?#]/, 1)[0];
+  // Require a host (bracketed for IPv6) and an optional numeric port.
+  // This rejects credentials and malformed schemes before URL can repair them.
+  if (!/^(?:\[[^\]]+\]|[^:[\]@]+)(?::\d+)?$/.test(authority)) return null;
+  // URL removes an explicit default port, so check the typed authority.
+  const hasPort = /:\d+$/.test(authority);
+  let url: URL;
+  try {
+    url = new URL(withScheme);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (!url.hostname) return null;
+  if (!hasPort && url.protocol === "http:") {
+    url.port = "7317";
+  }
+  return url.origin;
+}
+
 // The exact request the "This computer" choice sends: an empty token means
 // "use the saved one", exactly like the manual form.
 export function localConnectArgs(token = ""): ConnectArgs {
@@ -54,7 +98,7 @@ export function savedConnectArgs(saved: SavedServer, token = ""): ConnectArgs {
 
 // Subtitle for a saved record on the welcome-back card. A loopback address
 // is "this computer"; any other plain http address still connects from the
-// card but warns that it is not encrypted, while a non-loopback https
+// card but is only safe over a private network, while a non-loopback https
 // address is a direct connection.
 export function savedSubtitle(saved: SavedServer): string {
   if (saved.tunnel) {
@@ -78,7 +122,7 @@ export function savedSubtitle(saved: SavedServer): string {
   if (protocol === "https:") {
     return "direct connection";
   }
-  return "not encrypted, use SSH instead";
+  return "private network only, such as Tailscale";
 }
 
 // The exact request object the previous page sent to `connect`: an empty
