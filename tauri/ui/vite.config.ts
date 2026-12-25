@@ -16,6 +16,8 @@ export default defineConfig({
     strictPort: true,
   },
   build: {
+    // Inline data URLs are blocked by the app's content security policy.
+    assetsInlineLimit: 0,
     outDir: "../dist",
     emptyOutDir: true,
     target: "es2022",

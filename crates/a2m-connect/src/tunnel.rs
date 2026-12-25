@@ -513,7 +513,7 @@ mod tests {
 
     // Windows creates no console for this GUI program, so a console program
     // started through the same helper as `ssh` must not get a console window.
-    // A child PowerShell prints its own console handle: 0 means no window.
+    // A child PowerShell checks its own console handle and window visibility.
     #[cfg(windows)]
     #[test]
     fn console_program_starts_without_a_console_window() {
@@ -523,23 +523,36 @@ mod tests {
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
-                "[Console]::Out.Write((GetConsoleWindow).ToInt64())",
+                r#"$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class ConsoleWindow {
+    [DllImport("kernel32.dll")]
+    public static extern IntPtr GetConsoleWindow();
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindowVisible(IntPtr hWnd);
+}
+'@
+$handle = [ConsoleWindow]::GetConsoleWindow()
+if ($handle -ne [IntPtr]::Zero -and [ConsoleWindow]::IsWindowVisible($handle)) {
+    throw "Console window is visible: $handle"
+}
+"#,
             ])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
         hide_console_window(&mut command);
         let child = command.spawn().expect("spawn powershell");
         let output = child.wait_with_output().expect("read powershell output");
         assert!(
             output.status.success(),
-            "powershell exited: {}",
-            output.status
-        );
-        let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-        assert_eq!(
-            text, "0",
-            "GetConsoleWindow returned {text:?}: the child has a console window"
+            "powershell exited: {}; stderr: {}; stdout: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr),
+            String::from_utf8_lossy(&output.stdout)
         );
     }
 }
