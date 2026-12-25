@@ -376,7 +376,7 @@ export default function App() {
       }
       return {
         title: "agent2mind isn't running on this computer",
-        lede: "Start it here, or connect to a server where it already runs.",
+        lede: "If it runs on a server, choose another place.",
       };
     }
     if (showPrivate) {

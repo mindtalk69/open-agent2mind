@@ -1390,7 +1390,11 @@ async function scenario22(browser, base) {
       token: !!document.getElementById('token'),
       buttons: [...document.querySelectorAll('.launcher-panel button')].map((b) => (b.textContent ?? '').trim()),
     }));
-    assert.match(state.panel, /Start it here, or connect to a server where it already runs/, 'the line names the two ways out');
+    assert.match(state.panel, /If it runs on a server, choose another place/, 'the line names the way out the page offers');
+    assert.ok(
+      !state.panel.includes('Start it here'),
+      'the line offers no start that the page cannot do',
+    );
     assert.match(state.panel, /connection refused/, 'the raw error text stays visible');
     assert.equal(state.token, false, 'no token field is offered when the token was not rejected');
     assert.ok(state.buttons.includes('Try again'), 'Try again is offered');
