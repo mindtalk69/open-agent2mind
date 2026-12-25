@@ -16,6 +16,71 @@ export interface LauncherForm {
   remember: boolean;
 }
 
+// The address the "This computer" choice connects to. It is fixed: this
+// page never offers a free address field, so the token cannot leak to
+// another machine over unencrypted HTTP.
+export const LOCAL_SERVER = "http://127.0.0.1:7317";
+
+// The exact request the "This computer" choice sends: an empty token means
+// "use the saved one", exactly like the manual form.
+export function localConnectArgs(token = ""): ConnectArgs {
+  return {
+    server: LOCAL_SERVER,
+    token,
+    remember: true,
+    tunnel: null,
+  };
+}
+
+// The exact request for a saved record, with a caller-supplied token. The
+// card connects with an empty token (the OS keychain copy); after a failure
+// the retry sends the typed token for that same record.
+export function savedConnectArgs(saved: SavedServer, token = ""): ConnectArgs {
+  if (saved.tunnel) {
+    return {
+      server: "",
+      token,
+      remember: true,
+      tunnel: { ...saved.tunnel },
+    };
+  }
+  return {
+    server: saved.server,
+    token,
+    remember: true,
+    tunnel: null,
+  };
+}
+
+// Subtitle for a saved record on the welcome-back card. A loopback address
+// is "this computer"; any other plain http address still connects from the
+// card but warns that it is not encrypted, while a non-loopback https
+// address is a direct connection.
+export function savedSubtitle(saved: SavedServer): string {
+  if (saved.tunnel) {
+    return `via SSH, port ${saved.tunnel.remote_port}`;
+  }
+  let protocol = "";
+  let host = "";
+  try {
+    const url = new URL(saved.server);
+    protocol = url.protocol.toLowerCase();
+    host = url.hostname.toLowerCase();
+  } catch {
+    // An unparseable address is not a known loopback: warn, like any other
+    // plain address.
+  }
+  // URL keeps the brackets on a literal IPv6 loopback; match it bare.
+  const bare = host.replace(/^\[/, "").replace(/\]$/, "");
+  if (bare === "127.0.0.1" || bare === "localhost" || bare === "::1") {
+    return "this computer";
+  }
+  if (protocol === "https:") {
+    return "direct connection";
+  }
+  return "not encrypted, use SSH instead";
+}
+
 // The exact request object the previous page sent to `connect`: an empty
 // server means "tunnel mode", and an empty token means "use the saved one".
 export function connectArgs(form: LauncherForm): ConnectArgs {

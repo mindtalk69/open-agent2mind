@@ -202,6 +202,79 @@ body {
   gap: 12px;
 }
 
+/* Place choice: two radio cards. Native inputs keep keyboard support and
+   announce the group; every colour comes from the shared tokens. */
+.launcher-choices {
+  display: grid;
+  gap: 10px;
+}
+
+.launcher-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.launcher-choice:has(input:checked) {
+  border-color: var(--selection);
+  background: var(--selection-soft);
+}
+
+.launcher-choice input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--selection);
+}
+
+.launcher-choice span {
+  min-width: 0;
+}
+
+.launcher-choice b {
+  display: block;
+}
+
+.launcher-choice small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+/* SSH advanced fields: closed until the user opens them. */
+.launcher-advanced {
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  padding: 0 12px;
+  min-width: 0;
+}
+
+.launcher-advanced summary {
+  cursor: pointer;
+  padding: 10px 0;
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+
+.launcher-advanced[open] {
+  padding-bottom: 14px;
+}
+
+.launcher-advanced-body {
+  display: grid;
+  gap: 14px;
+}
+
 .launcher-hint {
   font-size: 12.5px;
   color: var(--muted-foreground);
