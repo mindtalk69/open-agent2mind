@@ -102,30 +102,36 @@
       "agent": "pi",
       "enabled": true,
       "lane": "tests & CI",
-      "model": "azure-malky-misqeot6-eastus2/gpt-6.3-astra",
+      "model": "azure-fender-2765-resource/gpt-6.3-astra",
       "effort": null,
       "fallbackModels": [],
-      "flags": "--model azure-malky-misqeot6-eastus2/gpt-6.3-astra",
+      "flags": "--model azure-fender-2765-resource/gpt-6.3-astra",
       "ready": true,
       "verified": null,
       "dispatchable": true,
       "usedHere": true,
       "caveats": [],
-      "note": "2026-12-10: pi switched to azure gpt-6.1-sol (operator); one-line probe answered. Earlier: azure gpt-6-astra. 2026-12-13: operator set pi to azure/gpt-6.1-sol (same model as codex) as the fallback implementer after codex fix round 2 failed verify; the working-tree grok-4.7 (prefix stripped by a fleet Apply) replaced; re-verified by probe.",
+      "note": "2026-12-10: pi switched to azure gpt-6.1-sol (operator); one-line probe answered. Earlier: azure gpt-6-astra. 2026-12-13: operator set pi to azure/gpt-6.1-sol (same model as codex) as the fallback implementer after codex fix round 2 failed verify; the working-tree grok-4.7 (prefix stripped by a fleet Apply) replaced; re-verified by probe. 2026-12-22: repinned from azure-malky-misqeot6-eastus2 (key rejected: invalid subscription key) to azure-mlk-foundry, matching agent2mind (operator). 2026-12-26: pinned to fender gpt-6.3-astra (operator); unbound so Apply keeps shared AZURE_* on mlk-foundry.",
       "capabilities": [
         "core",
         "tests"
       ],
-      "verifiedBy": "probe 2026-12-13T09:23:32.051Z",
-      "provider": "azure-openai-1",
+      "verifiedBy": "probe 2026-12-25T18:37:06.275Z",
+      "provider": "",
       "providerFallback": [],
       "providerModels": {
         "azure-foundry": "gpt-6.1-sol",
-        "openrouter": "upstage/solar-mini-4-5",
-        "native": "z-ai/glm-5.3:free",
-        "azure-openai-1": "gpt-6.3-astra"
+        "openrouter": "~deepseek/deepseek-pro-latest",
+        "native": "gpt-6.3-astra",
+        "azure-openai-1": "gpt-6.3-astra",
+        "aoi-ruang-koreksi": "gpt-6.1-sol-2"
       },
-      "verifiedAt": "2026-12-18T10:47:04.472Z"
+      "bindingRevision": 1,
+      "verifiedAt": "2026-12-25T18:37:06.276Z",
+      "binding": {
+        "provider": "native",
+        "deployment": "azure-fender-2765-resource/gpt-6.3-astra"
+      }
     },
     {
       "agent": "opencode",
@@ -196,10 +202,10 @@
       "agent": "omp",
       "enabled": true,
       "lane": "core implementation",
-      "model": "openrouter/tencent/hy4-flash",
+      "model": "azure-fender-2765-resource/grok-4.7",
       "effort": null,
       "fallbackModels": [],
-      "flags": "-p --auto-approve --model openrouter/tencent/hy4-flash",
+      "flags": "-p --auto-approve --model azure-fender-2765-resource/grok-4.7",
       "ready": true,
       "verified": "2026-12-10",
       "dispatchable": true,
@@ -208,8 +214,13 @@
       "capabilities": [
         "core"
       ],
-      "note": "2026-12-10: operator asked to use omp (hy4-flash). agent-dispatch runs it via env.sh A2M_RUN_OMP + OMP_FLAGS (template, no built-in branch); headless probe answered. Verified 2026-12-10T12:28Z: orchestrator ran `omp -p --auto-approve --model openrouter/tencent/hy4-flash \"Reply with exactly: ok\"` headless; it answered ok (exit 0).",
-      "verifiedAt": "2026-12-10T12:28:00Z"
+      "note": "2026-12-10: operator asked to use omp (hy4-flash). agent-dispatch runs it via env.sh A2M_RUN_OMP + OMP_FLAGS (template, no built-in branch); headless probe answered. Verified 2026-12-10T12:28Z: orchestrator ran `omp -p --auto-approve --model openrouter/tencent/hy4-flash \"Reply with exactly: ok\"` headless; it answered ok (exit 0). 2026-12-26: pinned to fender grok-4.7 via ~/.omp/agent/models.yml (operator); manual fallbacks azure-fender-2765-resource/gpt-6.1-sol, openrouter/tencent/hy4-flash.",
+      "verifiedAt": "2026-12-25T18:37:18.498Z",
+      "binding": {
+        "provider": "native",
+        "deployment": "azure-fender-2765-resource/grok-4.7"
+      },
+      "verifiedBy": "probe 2026-12-25T18:37:18.498Z"
     },
     {
       "agent": "kilocode",
