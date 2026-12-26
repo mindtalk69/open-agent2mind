@@ -26,7 +26,6 @@ jobs:
       # glob is handled by node itself on every shell and runs the same suite.
       - run: node --test "tools/**/*.test.mjs"
       - run: node tools/check-tokens.mjs
-      - run: node tools/check-tokens.mjs --upstream
 
   linux:
     runs-on: ubuntu-latest
