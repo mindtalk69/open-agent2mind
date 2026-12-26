@@ -21,8 +21,35 @@ const MAIN_WINDOW: &str = "main";
 const WINDOW_STATE_FLAGS: StateFlags = StateFlags::SIZE
     .union(StateFlags::POSITION)
     .union(StateFlags::MAXIMIZED);
+const RELOAD_ID: &str = "reload";
 const CHANGE_SERVER_ID: &str = "change-server";
 const FORGET_TOKEN_ID: &str = "forget-saved-token";
+
+fn initialization_script(platform: &str) -> String {
+    let native_frame = matches!(platform, "windows" | "linux");
+    format!(
+        "window.__OA2M__ = {{ shell: true, platform: \"{platform}\", nativeFrame: {native_frame} }};"
+    )
+}
+
+fn server_menu<R: tauri::Runtime>(app: &impl Manager<R>) -> tauri::Result<Submenu<R>> {
+    let reload = MenuItem::with_id(app, RELOAD_ID, "Reload", true, Some("CmdOrCtrl+R"))?;
+    let change_server =
+        MenuItem::with_id(app, CHANGE_SERVER_ID, "Change server", true, None::<&str>)?;
+    let forget_token = MenuItem::with_id(
+        app,
+        FORGET_TOKEN_ID,
+        "Forget saved token",
+        true,
+        None::<&str>,
+    )?;
+    Submenu::with_items(
+        app,
+        "Server",
+        true,
+        &[&reload, &change_server, &forget_token],
+    )
+}
 
 /// The bundled connect page URL, captured at setup before any navigation away.
 struct ConnectPageUrl(url::Url);
@@ -84,15 +111,11 @@ fn disconnect<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(), String
             .cancel();
     }
     app.state::<window::DashboardAccess>().clear();
-    let decorations = app
-        .get_webview_window(MAIN_WINDOW)
-        .map(|main| window::set_chrome_ready(&main, false))
-        .unwrap_or(Ok(()));
     *app.state::<ActiveTunnel>()
         .0
         .lock()
         .unwrap_or_else(|error| error.into_inner()) = None;
-    decorations
+    Ok(())
 }
 
 fn tunnel_saved_identity(settings: &TunnelSettings) -> url::Url {
@@ -434,28 +457,24 @@ pub fn run() {
         .manage(ActiveTunnel::default())
         .manage(ConnectionAttempts::default())
         .menu(|app| {
-            let change_server =
-                MenuItem::with_id(app, CHANGE_SERVER_ID, "Change server", true, None::<&str>)?;
-            let forget_token = MenuItem::with_id(
-                app,
-                FORGET_TOKEN_ID,
-                "Forget saved token",
-                true,
-                None::<&str>,
-            )?;
-            let server =
-                Submenu::with_items(app, "Server", true, &[&change_server, &forget_token])?;
+            let server = server_menu(app)?;
             let menu = Menu::default(app)?;
             menu.append(&server)?;
             Ok(menu)
         })
         .on_menu_event(|app, event| {
-            if event.id() == CHANGE_SERVER_ID {
+            if event.id() == RELOAD_ID {
+                if let Some(main) = app.get_webview_window(MAIN_WINDOW)
+                    && let Err(error) = main.reload()
+                {
+                    eprintln!("Could not reload page: {error}");
+                }
+            } else if event.id() == CHANGE_SERVER_ID {
                 if let Err(error) = show_connect_page(app) {
                     eprintln!("Could not change server: {error}");
                 }
             } else if event.id() == FORGET_TOKEN_ID {
-                let _ = disconnect(app); // Decoration failures are logged at the setter.
+                let _ = disconnect(app);
                 if let Err(error) = forget_saved_inner() {
                     eprintln!("Could not forget saved token: {error}");
                 }
@@ -482,29 +501,7 @@ pub fn run() {
                 .find(|window| window.label == MAIN_WINDOW)
                 .ok_or_else(|| std::io::Error::other("The main window is not configured"))?;
             let main = WebviewWindowBuilder::from_config(app, config)?
-                .initialization_script(format!(
-                    "window.__OA2M__ = {{ shell: true, platform: \"{platform}\" }};"
-                ))
-                // Tauri 2.13.0 webview_window.rs:266,421 forwards these native
-                // hooks. Navigation restores before leaving (and can cancel on
-                // failure); page-load start also covers reload/history. On
-                // WebKitGTK Started is emitted at commit, so use both hooks.
-                .on_navigation({
-                    let app = app.handle().clone();
-                    move |url| {
-                        app.get_webview_window(MAIN_WINDOW)
-                            .is_none_or(|main| window::document_chrome(&main, url, true).is_ok())
-                    }
-                })
-                .on_page_load(|main, payload| {
-                    // Do not undo a dashboard handshake at Finished. Foreign
-                    // and bundled documents must retain native controls then.
-                    let _ = window::document_chrome(
-                        &main,
-                        payload.url(),
-                        payload.event() == tauri::webview::PageLoadEvent::Started,
-                    ); // Setter logs sanitized failures; callback has no result.
-                })
+                .initialization_script(initialization_script(platform))
                 .build()?;
             main.restore_state(WINDOW_STATE_FLAGS)?;
             clamp_main_geometry(&main)?;
@@ -530,7 +527,7 @@ pub fn run() {
     match app {
         Ok(app) => app.run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
-                let _ = disconnect(app); // Decoration failures are logged at the setter.
+                let _ = disconnect(app);
             }
         }),
         Err(error) => {
@@ -549,6 +546,38 @@ mod tests {
         path::PathBuf,
         sync::atomic::{AtomicU64, Ordering},
     };
+
+    #[test]
+    fn initialization_script_selects_native_frame_for_each_platform() {
+        for (platform, native_frame) in [("windows", true), ("linux", true), ("macos", false)] {
+            assert_eq!(
+                initialization_script(platform),
+                format!(
+                    "window.__OA2M__ = {{ shell: true, platform: \"{platform}\", nativeFrame: {native_frame} }};"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn server_menu_items_have_expected_ids_and_labels() {
+        let app = tauri::test::mock_builder()
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let server = server_menu(&app).unwrap();
+        assert_eq!(server.text().unwrap(), "Server");
+        let items = server.items().unwrap();
+        assert_eq!(items.len(), 3);
+        for (item, (id, label)) in items.iter().zip([
+            ("reload", "Reload"),
+            ("change-server", "Change server"),
+            ("forget-saved-token", "Forget saved token"),
+        ]) {
+            let item = item.as_menuitem().unwrap();
+            assert_eq!(item.id().as_ref(), id);
+            assert_eq!(item.text().unwrap(), label);
+        }
+    }
 
     #[test]
     fn maximized_borders_are_not_clamped_at_any_dpi() {

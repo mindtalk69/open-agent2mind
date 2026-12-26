@@ -1,5 +1,6 @@
 //! The remote dashboard's complete IPC surface. ACL grants persist, so the
 //! recorded origin is checked independently on every call and cleared on leave.
+//! Native window chrome remains visible; chrome-ready is a compatibility no-op.
 //!
 //! Tauri 2.13.0 `ipc::CommandItem<'a, R>::acl` is
 //! `&'a Option<Vec<tauri::utils::acl::resolved::ResolvedCommand>>`.
@@ -67,107 +68,8 @@ impl<'de, R: tauri::Runtime> CommandArg<'de, R> for CallerAcl {
     }
 }
 
-fn native_chrome_visible(platform: &str, chrome_ready: bool) -> bool {
-    !matches!(platform, "windows" | "linux") || !chrome_ready
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum MenuAction {
-    Remove,
-    Restore,
-    Nothing,
-}
-
-fn menu_action(
-    platform: &str,
-    chrome_ready: bool,
-    window_has_menu: bool,
-    app_has_menu: bool,
-) -> MenuAction {
-    if !matches!(platform, "windows" | "linux") {
-        MenuAction::Nothing
-    } else if !native_chrome_visible(platform, chrome_ready) {
-        MenuAction::Remove
-    } else if !window_has_menu && app_has_menu {
-        MenuAction::Restore
-    } else {
-        MenuAction::Nothing
-    }
-}
-
-fn decoration_result(result: tauri::Result<()>) -> Result<(), String> {
-    result.map_err(|_| {
-        // Native errors can contain document details. Log only this fixed message.
-        let message = "Could not update the main window decorations";
-        eprintln!("{message}");
-        message.to_owned()
-    })
-}
-
-pub(super) fn set_chrome_ready<R: tauri::Runtime>(
-    window: &WebviewWindow<R>,
-    chrome_ready: bool,
-) -> Result<(), String> {
-    let platform = std::env::consts::OS;
-    if matches!(platform, "windows" | "linux") {
-        decoration_result(window.set_decorations(native_chrome_visible(platform, chrome_ready)))?;
-        // Removing a window menu leaves the app-wide menu available for reuse.
-        let app_menu = window.app_handle().menu();
-        let menu_result = match menu_action(
-            platform,
-            chrome_ready,
-            window.menu().is_some(),
-            app_menu.is_some(),
-        ) {
-            MenuAction::Remove => window.remove_menu().map(|_| ()),
-            MenuAction::Restore => window.set_menu(app_menu.unwrap()).map(|_| ()),
-            MenuAction::Nothing => Ok(()),
-        };
-        menu_result.map_err(|_| {
-            let message = "Could not update the main window menu";
-            eprintln!("{message}");
-            message.to_owned()
-        })?;
-    }
-    // MockRuntime neither tracks decorations nor implements native menu handles.
-    // Observe the real setter so disconnect wiring can still be regression-tested.
-    #[cfg(test)]
-    if let Some(access) = window.try_state::<DashboardAccess>() {
-        access
-            .chrome_ready
-            .store(chrome_ready, std::sync::atomic::Ordering::Relaxed);
-    }
-    Ok(())
-}
-
-fn should_restore_chrome(
-    label: &str,
-    url: &Url,
-    recorded: Option<&Origin>,
-    new_document: bool,
-) -> bool {
-    label == super::MAIN_WINDOW
-        && (new_document || recorded.is_none() || dashboard_origin(url).as_ref() != recorded)
-}
-
-pub(super) fn document_chrome<R: tauri::Runtime>(
-    window: &WebviewWindow<R>,
-    url: &Url,
-    new_document: bool,
-) -> Result<(), String> {
-    let access = window.state::<DashboardAccess>();
-    // Poisoning must fail safe: without trusted origin evidence, restore chrome.
-    let recorded = access.origin.lock().ok().and_then(|origin| origin.clone());
-    if should_restore_chrome(window.label(), url, recorded.as_ref(), new_document) {
-        set_chrome_ready(window, false)?;
-    }
-    Ok(())
-}
-
 #[derive(Default)]
 pub(super) struct DashboardAccess {
-    #[cfg(test)]
-    chrome_ready: std::sync::atomic::AtomicBool,
     origin: Arc<Mutex<Option<Origin>>>,
     added_capabilities: Mutex<HashSet<String>>,
 }
@@ -316,7 +218,7 @@ pub(super) fn oa2m_chrome_ready<R: tauri::Runtime>(
     acl: CallerAcl,
 ) -> Result<(), String> {
     check_caller(&window, &acl)?;
-    set_chrome_ready(&window, true)
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -540,73 +442,23 @@ mod tests {
     }
 
     #[test]
-    fn navigation_hooks_reset_each_document_but_preserve_completed_handshake() {
-        let recorded = url("https://b.example/").origin();
-        for target in [
-            "tauri://localhost/index.html",
-            "tauri://localhost/index.html?manual=1",
-            "http://tauri.localhost/index.html?manual=1",
-            "https://a.example/",
-            "about:blank",
-        ] {
-            for new_document in [true, false] {
-                assert!(should_restore_chrome(
-                    "main",
-                    &url(target),
-                    Some(&recorded),
-                    new_document
-                ));
-            }
-        }
-        let current = url("https://b.example/dashboard");
-        assert!(should_restore_chrome(
-            "main",
-            &current,
-            Some(&recorded),
-            true
-        ));
-        assert!(!should_restore_chrome(
-            "main",
-            &current,
-            Some(&recorded),
-            false
-        ));
-        assert!(should_restore_chrome("main", &current, None, false));
-        assert!(!should_restore_chrome("other", &current, None, true));
-        // MockRuntime does not deliver native navigation/page-load callbacks.
-        // Exercise the exact hook body with its URL + event inputs directly.
+    fn chrome_ready_accepts_trusted_dashboard_without_effects() {
         let app = mock_builder()
             .manage(DashboardAccess::default())
-            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .invoke_handler(tauri::generate_handler![super::oa2m_chrome_ready])
+            .build(crate::app_context())
             .unwrap();
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
-        app.state::<DashboardAccess>().record(recorded.clone());
-        for target in [
-            "https://b.example/",
-            "tauri://localhost/index.html?manual=1",
-        ] {
-            document_chrome(&window, &url(target), true).unwrap();
-            document_chrome(&window, &url(target), false).unwrap();
-        }
-        assert_eq!(
-            app.state::<DashboardAccess>()
-                .origin
-                .lock()
-                .unwrap()
-                .as_ref(),
-            Some(&recorded)
-        );
-    }
-
-    #[test]
-    fn decoration_failure_is_sanitized_and_never_success() {
-        assert_eq!(decoration_result(Ok(())), Ok(()));
-        assert_eq!(
-            decoration_result(Err(tauri::Error::AssetNotFound("sensitive-url".into()))),
-            Err("Could not update the main window decorations".into())
-        );
+        let dashboard = url("https://trusted.example/dashboard");
+        let origin = dashboard.origin();
+        app.add_capability(dashboard_capability(&origin)).unwrap();
+        app.state::<DashboardAccess>().record(origin);
+        window.navigate(dashboard.clone()).unwrap();
+        let before = snapshot(&window);
+        assert!(get_ipc_response(&window, request("oa2m_chrome_ready", dashboard)).is_ok());
+        assert_eq!(snapshot(&window), before);
     }
 
     #[test]
@@ -681,103 +533,6 @@ mod tests {
         oa2m_forget_saved,
         oa2m_chrome_ready,
     );
-
-    #[test]
-    fn native_decorations_until_chrome_ready_and_again_on_connect_page() {
-        for platform in ["windows", "linux"] {
-            assert!(native_chrome_visible(platform, false));
-            assert!(!native_chrome_visible(platform, true));
-            assert!(native_chrome_visible(platform, false));
-        }
-        assert!(native_chrome_visible("macos", false));
-        assert!(native_chrome_visible("macos", true));
-    }
-
-    #[test]
-    fn native_menu_visible_before_chrome_ready_on_every_platform() {
-        for platform in ["windows", "linux", "macos"] {
-            assert!(native_chrome_visible(platform, false), "{platform}");
-        }
-    }
-
-    #[test]
-    fn native_menu_hidden_after_chrome_ready_except_on_macos() {
-        assert!(!native_chrome_visible("windows", true));
-        assert!(!native_chrome_visible("linux", true));
-        assert!(native_chrome_visible("macos", true));
-    }
-
-    #[test]
-    fn native_menu_restored_on_connect_page_on_every_platform() {
-        for (platform, expected) in [
-            ("windows", [true, false, true]),
-            ("linux", [true, false, true]),
-            ("macos", [true, true, true]),
-        ] {
-            // Connect page -> dashboard ready -> connect page again.
-            let visible = [false, true, false].map(|ready| native_chrome_visible(platform, ready));
-            assert_eq!(visible, expected, "{platform}");
-        }
-    }
-
-    #[test]
-    fn menu_decision_restores_only_a_missing_window_menu() {
-        for platform in ["windows", "linux", "macos"] {
-            for ready in [false, true] {
-                for window_has_menu in [false, true] {
-                    for app_has_menu in [false, true] {
-                        let expected = match (platform, ready, window_has_menu, app_has_menu) {
-                            ("macos", _, _, _) => MenuAction::Nothing,
-                            (_, true, _, _) => MenuAction::Remove,
-                            (_, false, false, true) => MenuAction::Restore,
-                            _ => MenuAction::Nothing,
-                        };
-                        assert_eq!(
-                            menu_action(platform, ready, window_has_menu, app_has_menu),
-                            expected,
-                            "{platform}: ready={ready}, window={window_has_menu}, app={app_has_menu}"
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn disconnect_and_connect_page_reset_the_real_chrome_setter() {
-        let app = mock_builder()
-            .manage(DashboardAccess::default())
-            .manage(crate::ConnectionAttempts::default())
-            .manage(crate::ActiveTunnel::default())
-            .manage(crate::ConnectPageUrl(url("tauri://localhost/index.html")))
-            .build(tauri::test::mock_context(tauri::test::noop_assets()))
-            .unwrap();
-        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-            .build()
-            .unwrap();
-        let access = app.state::<DashboardAccess>();
-        for show_connect_page in [false, true] {
-            window.navigate(url("https://b.example/")).unwrap();
-            access.record(url("https://b.example/").origin());
-            set_chrome_ready(&window, true).unwrap();
-            assert!(access.chrome_ready.load(Ordering::Relaxed));
-
-            // No mock navigation hooks: only disconnect can reset the setter.
-            if show_connect_page {
-                crate::show_connect_page(app.handle()).unwrap();
-                assert_eq!(
-                    window.url().unwrap(),
-                    url("tauri://localhost/index.html?manual=1")
-                );
-            } else {
-                crate::disconnect(app.handle()).unwrap();
-            }
-            assert!(
-                !access.chrome_ready.load(Ordering::Relaxed),
-                "disconnect must restore chrome (show_connect_page={show_connect_page})"
-            );
-        }
-    }
 
     #[test]
     fn same_origin_allows_paths_queries_fragments_and_default_port() {
