@@ -1,0 +1,49 @@
+{
+  "id": "native-frame-app",
+  "project": "open-agent2mind",
+  "projectRoot": "/home/orca/projects/open-agent2mind",
+  "taskType": "core",
+  "capabilities": [
+    "core"
+  ],
+  "tools": [
+    "shell"
+  ],
+  "impact": "moderate",
+  "impactLevel": "moderate",
+  "routine": false,
+  "objective": "Keep the native window bar and menu on Windows and Linux.",
+  "deliverable": "The native frame with tests.",
+  "files": [
+    "tauri/src/lib.rs",
+    "tauri/src/window.rs"
+  ],
+  "acceptance": [
+    "Follow every acceptance criterion in tasks/native-frame-app.md."
+  ],
+  "verify": "(cd tauri/ui && npm ci && npm run build) && cargo fmt --manifest-path tauri/Cargo.toml --check && cargo clippy --manifest-path tauri/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path tauri/Cargo.toml",
+  "brief": "/home/orca/projects/open-agent2mind/tasks/native-frame-app.md",
+  "base": "tasks/native-frame-app-base",
+  "timeout": "60m",
+  "dependsOn": [],
+  "permissions": [],
+  "constraints": [
+    "No new dependencies.",
+    "Do not change permissions or capabilities.",
+    "Never touch port 7317."
+  ],
+  "recovery": {
+    "authorizedBy": "orchestrator",
+    "excludeAgents": [
+      "grok",
+      "kimi",
+      "dsh",
+      "codebuddy"
+    ]
+  },
+  "authorization": {
+    "by": "orchestrator",
+    "dispatch": true,
+    "note": "Operator chose the native menu on 2026-12-26; operator submits."
+  }
+}
